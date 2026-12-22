@@ -3,13 +3,16 @@
 
 import contextlib
 import io
+import itertools
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
+from unittest import mock
 
 import helpers  # noqa: F401  (sets sys.path)
 from masaudit import cli, detect, engine, profile, safety
@@ -203,19 +206,51 @@ class AttackRegressions(unittest.TestCase):
 
 
 class FuzzSmoke(unittest.TestCase):
-    def test_parsers_survive_mutated_fixtures(self):
-        # A short run of fuzz/fuzz_parsers.py on every CI job; the long run uses atheris.
+    def setUp(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "fuzz"))
         import fuzz_parsers
 
+        self.fuzz = fuzz_parsers
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def test_parsers_survive_mutated_fixtures(self):
+        # A short run of fuzz/fuzz_parsers.py on every CI job; the long run uses atheris.
         cwd = os.getcwd()
-        tmp = tempfile.mkdtemp()
         try:
-            os.chdir(tmp)              # a crashing input is saved to the working directory
-            self.assertEqual(fuzz_parsers.smoke(1500, seed=7, quiet=True), 0)
+            os.chdir(self.tmp)         # a crashing input is saved to the working directory
+            self.assertEqual(self.fuzz.smoke(1500, seed=7, quiet=True), 0)
         finally:
             os.chdir(cwd)
-            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _smoke_with_clocks(self, wall_step, cpu_step):
+        """Run a few inputs through a parser that does nothing, on clocks that jump at every reading."""
+        clocks = types.SimpleNamespace(monotonic=itertools.count(0, wall_step).__next__,
+                                       process_time=itertools.count(0, cpu_step).__next__)
+        with mock.patch.object(self.fuzz, "time", clocks), mock.patch.object(self.fuzz, "check"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return self.fuzz.smoke(3, quiet=True)
+
+    def test_a_stalled_machine_is_not_a_slow_input(self):
+        self.assertEqual(self._smoke_with_clocks(wall_step=60, cpu_step=0), 0)
+
+    def test_an_input_that_burns_cpu_is_slow(self):
+        self.assertEqual(self._smoke_with_clocks(wall_step=0, cpu_step=3), 1)
+
+    def test_seeds_come_in_the_same_order_on_every_machine(self):
+        for name in ("a", "b"):
+            os.mkdir(os.path.join(self.tmp, name))
+            with open(os.path.join(self.tmp, name, "f"), "w") as fh:
+                fh.write(name)
+
+        def walk(root):
+            dirs = ["b", "a"]
+            yield root, dirs, []
+            for name in dirs:
+                yield os.path.join(root, name), [], ["f"]
+
+        with mock.patch.object(self.fuzz.os, "walk", walk):
+            self.assertEqual(list(self.fuzz._seeds(self.tmp)), [b"a", b"b"])
 
 
 if __name__ == "__main__":
