@@ -154,7 +154,8 @@ def check(data: bytes) -> None:
 
 
 def _seeds(root: str):
-    for dirpath, _dirs, files in os.walk(root):
+    for dirpath, dirs, files in os.walk(root):
+        dirs.sort()          # the order decides what a seed generates, and it differs between file systems
         for name in sorted(files):
             with open(os.path.join(dirpath, name), "rb") as fh:
                 yield fh.read()
@@ -213,7 +214,7 @@ def smoke(runs: int, seed: int = 0, quiet: bool = False) -> int:
             data = json.dumps(_mutate_json(rng, sarif)).encode("utf-8", "surrogatepass")
         else:
             data = _mutate(rng, rng.choice(pool), pool)
-        start = time.monotonic()
+        start = time.process_time()          # CPU time: a stalled CI machine is not a slow input
         try:
             check(data)
         except Exception:  # noqa: BLE001
@@ -222,7 +223,7 @@ def smoke(runs: int, seed: int = 0, quiet: bool = False) -> int:
                 fh.write(data)
             print(f"Crash on input {n}, saved to {path}", file=sys.stderr)
             raise
-        if time.monotonic() - start > 2:
+        if time.process_time() - start > 2:
             print(f"Slow input {n} ({len(data)} bytes)", file=sys.stderr)
             return 1
     if not quiet:
