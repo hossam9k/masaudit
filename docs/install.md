@@ -3,7 +3,7 @@
 # Install and upgrade
 
 masaudit needs Python 3.9 or later and nothing else: it uses only Python's standard library. CI tests
-it on Linux, macOS, and Windows with Python 3.9 to 3.14.
+it on Linux and Windows with Python 3.9 to 3.14, and on macOS with 3.9 and 3.14.
 
 ## Ways to run it
 
