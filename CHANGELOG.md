@@ -3,10 +3,10 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.8.1 — 2026-12-25
 
 **Advice brought up to date, and links to the book's new sections.** Rules 2.4.1, 214 rules. No rule was
-added or removed, and no detector fires differently.
+added or removed, and no detector fires differently, so a baseline from 0.8.0 keeps matching.
 
 - **IOS-041** drops from medium to low. Apple ignores the App Attest environment entitlement in an app that
   is distributed through TestFlight, the App Store, or an enterprise program, so a leftover `development`
