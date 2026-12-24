@@ -6,7 +6,7 @@ metadata:
   author: Hossam Atef
   homepage: https://github.com/hossam9k/masaudit
   book: https://github.com/hossam9k/mobile-app-security
-  version: "0.8.0"
+  version: "0.8.1"
 ---
 
 # masaudit: risk-calibrated mobile security audits
