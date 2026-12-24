@@ -12,8 +12,8 @@
       "fix": "Keep short-lived tokens in memory. Store long-lived tokens and passwords with react-native-keychain or expo-secure-store, which use the Android Keystore and the iOS Keychain. For MMKV, pass an `encryptionKey` that you generate once and keep in the Keychain or Keystore. For redux-persist, leave the auth slice out of `whitelist` or persist it through encrypted storage.",
       "verify": "Sign in on an emulator, then run `adb shell run-as <package> ls -R databases files` and print the storage files (AsyncStorage uses `databases/RKStorage`, MMKV uses `files/mmkv`). Confirm no token or password appears in readable form.",
       "effort": "hours",
-      "book": "§6.4",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#64-the-uncomfortable-question-nobody-asked",
+      "book": "§34.2",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#342-storage-the-default-is-a-plain-file",
       "maswe": "MASWE-0001",
       "masvs": "MASVS-STORAGE-1",
       "mastg": [],
@@ -36,8 +36,8 @@
       "fix": "Rotate the secret first, because it has already shipped. Then move the call that needs it behind your backend. Keep build-only secrets in EAS environment variables with secret visibility or in your CI secret store, without the `EXPO_PUBLIC_` prefix, and don't copy them into `extra`. Public client identifiers, such as a Sentry DSN or a Firebase web `apiKey`, may stay.",
       "verify": "Build a release, unzip the APK or IPA, and search the JavaScript bundle (`index.android.bundle` or `main.jsbundle`), `BuildConfig`, and `Info.plist` for the secret's value. Nothing should come back.",
       "effort": "hours",
-      "book": "§15.2",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#152-secrets-classify-then-protect",
+      "book": "§34.1",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#341-what-ships-in-the-app-and-what-an-attacker-reads",
       "maswe": "MASWE-0004",
       "masvs": "MASVS-STORAGE-1",
       "mastg": [],
@@ -56,8 +56,8 @@
       "fix": "Add logging interceptors, redux-logger, and `startNetworkLogging()` only under `if (__DEV__)`. Log the method, URL, and status, never headers or bodies. Remove console calls from release builds with babel-plugin-transform-remove-console.",
       "verify": "Install a release build, sign in, and watch `adb logcat` or Console.app: no request headers, tokens, or response bodies should appear.",
       "effort": "minutes",
-      "book": "§6.6",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it",
+      "book": "§34.8",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#348-release-switches",
       "maswe": "MASWE-0005",
       "masvs": "MASVS-STORAGE-2",
       "mastg": [
@@ -83,8 +83,8 @@
       "fix": "Remove the option, or set it to `false`. For a local test server, trust its certificate in a debug-only network security config on Android or a debug-only trust setting on iOS. To pin certificates, pass `sslPinning: { certs: [...] }` to react-native-ssl-pinning, which keeps the normal checks.",
       "verify": "Send the app's traffic through a proxy whose CA the phone doesn't trust, and confirm these requests fail.",
       "effort": "hours",
-      "book": "§7.1",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline",
+      "book": "§34.5",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#345-network-and-pinning-who-checks-the-certificate",
       "maswe": "MASWE-0027",
       "masvs": "MASVS-NETWORK-1",
       "mastg": [],
@@ -107,8 +107,8 @@
       "fix": "Remove `allowFileAccess`, `allowFileAccessFromFileURLs` and `allowUniversalAccessFromFileURLs`. They are off by default. Pass bundled HTML with `source={{ html }}` or `require()`. On iOS, point `allowingReadAccessToURL` at the one folder that holds the page.",
       "verify": "Load a page that runs `fetch('file:///data/data/<your.package>/shared_prefs/')` and confirm the request fails.",
       "effort": "minutes",
-      "book": "§16.3",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#163-file-access-the-setting-nobody-remembers-changing",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0034",
       "masvs": "MASVS-PLATFORM-2",
       "mastg": [
@@ -136,8 +136,8 @@
       "fix": "Remove `originWhitelist` to keep the default (http and https), or list the exact origins you own, such as `['https://app.example.com']`. Keep `['*']` only for a WebView that shows your own HTML string.",
       "verify": "From the page, navigate to a URL outside the list and confirm the WebView doesn't load it inside the app.",
       "effort": "minutes",
-      "book": "§16.4",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0035",
       "masvs": "MASVS-PLATFORM-2",
       "mastg": [
@@ -163,8 +163,8 @@
       "fix": "Parse the URL with `new URL()`, require https, and compare the hostname with an exact allowlist before you render the WebView. Run the same check in `onShouldStartLoadWithRequest`.",
       "verify": "Open the screen with `https://evil.example/` as its URL param and confirm the WebView refuses it.",
       "effort": "hours",
-      "book": "§16.4",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0035",
       "masvs": "MASVS-PLATFORM-2",
       "mastg": [
@@ -191,8 +191,8 @@
       "fix": "In `onMessage`, check `new URL(event.nativeEvent.url).origin` against your origin, then validate the message. Send data to the page with `postMessage`, or encode it with `JSON.stringify` before you put it in a script.",
       "verify": "Load a page from another origin, call `window.ReactNativeWebView.postMessage(...)` from it, and confirm the app ignores the message.",
       "effort": "hours",
-      "book": "§16.2",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#162-the-javascript-bridge-and-why-its-the-sharpest-edge",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0033",
       "masvs": "MASVS-PLATFORM-2",
       "mastg": [
@@ -219,8 +219,8 @@
       "fix": "Parse the link with `new URL()` and compare `protocol` and `hostname` to a fixed allowlist before using it. Map link paths to screen names and plain IDs, never to raw URLs.",
       "verify": "Open `myapp://open?next=https://evil.example` (or `adb shell am start -d '<link>'` on Android). The app should refuse it and stay on a safe screen.",
       "effort": "hours",
-      "book": "§17.5",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#175-deep-links-and-the-verification-that-makes-them-safe",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0029",
       "masvs": "MASVS-PLATFORM-1",
       "mastg": [
@@ -247,8 +247,8 @@
       "fix": "Remove the runtime code. Parse data with `JSON.parse`, pick behavior from a fixed map of functions, and pass functions, not strings, to `setTimeout` and `setInterval`.",
       "verify": "Search the app's own code for `eval(`, `Function(`, and `setTimeout(` with a string. No call should take text that is built at runtime.",
       "effort": "hours",
-      "book": "§19.3",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0050",
       "masvs": "MASVS-CODE-4",
       "mastg": [],
@@ -271,8 +271,8 @@
       "fix": "Write `?` placeholders in the SQL and pass the values in the parameters array (`executeSql(sql, [a, b])`, `runAsync(sql, a, b)`). Pick table, column, and sort names from a fixed list.",
       "verify": "Pass a value such as `' OR '1'='1` through the code path and confirm the query treats it as plain text.",
       "effort": "hours",
-      "book": "§19.3",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug",
+      "book": "§34.2",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#342-storage-the-default-is-a-plain-file",
       "maswe": "MASWE-0050",
       "masvs": "MASVS-CODE-4",
       "mastg": [
@@ -297,8 +297,8 @@
       "fix": "Keep the secret in an item that only biometric authentication releases: react-native-keychain with `accessControl: ACCESS_CONTROL.BIOMETRY_CURRENT_SET`, or expo-secure-store with `requireAuthentication: true`. Or sign a server challenge with react-native-biometrics `createSignature`.",
       "verify": "Hook the prompt to return success with Frida (`frida -U -f <app>`). The protected data should stay locked, because no key was released.",
       "effort": "days",
-      "book": "§11.1",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/04-proving-who-is-calling.md#111-decorative-versus-real",
+      "book": "§34.3",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#343-biometrics-that-are-only-a-boolean",
       "maswe": "MASWE-0020",
       "masvs": "MASVS-AUTH-2",
       "mastg": [
@@ -325,8 +325,8 @@
       "fix": "Pass a random 256-bit key as a WordArray, kept in the Keychain or Keystore (for example through react-native-keychain), with a random IV for each message. Better, use native AES-GCM. If the key must come from a password, use PBKDF2 with SHA-256 and at least 600,000 iterations.",
       "verify": "Search for `AES.encrypt(` and `AES.decrypt(`. Each call should get a WordArray key and an `iv` option, never a string.",
       "effort": "hours",
-      "book": "Chapter 0.2",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-02-cryptography-you-actually-need",
+      "book": "§34.2",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#342-storage-the-default-is-a-plain-file",
       "maswe": "MASWE-0014",
       "masvs": "MASVS-CRYPTO-2",
       "mastg": [],
@@ -349,7 +349,7 @@
       "fix": "For expo-updates, generate a key pair with `npx expo-updates codesigning:generate`, then set `updates.codeSigningCertificate` and `updates.codeSigningMetadata` and sign each update. For CodePush, release with a private key and add `CodePushPublicKey` to Info.plist and strings.xml.",
       "verify": "Publish an update without the signature (or with a different key) to a test channel, and confirm the app refuses it and keeps running the embedded bundle.",
       "effort": "hours",
-      "book": "§19.5",
+      "book": "§34.6",
       "maswe": "MASWE-0049",
       "masvs": "MASVS-CODE-4",
       "mastg": [],
@@ -360,7 +360,7 @@
       "confidence": "high",
       "safe_fix": false,
       "detector": "rn_ota_unsigned",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#195-dynamic-code-loading"
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#346-over-the-air-updates"
     },
     {
       "id": "RN-015",
@@ -374,7 +374,7 @@
       "fix": "Add `babel-plugin-transform-remove-console` to the production env of your babel config (keep `error` and `warn` if you need them), or set metro's `minifierConfig.compress.drop_console` to true. Wrap the remaining debug logging in `if (__DEV__)`.",
       "verify": "Build a release bundle with `npx react-native bundle --dev false` (or `npx expo export`), and confirm `grep -c console.log` on the output finds none of your own log lines.",
       "effort": "minutes",
-      "book": "§6.6",
+      "book": "§34.8",
       "maswe": "MASWE-0005",
       "masvs": "MASVS-STORAGE-2",
       "mastg": [
@@ -388,7 +388,7 @@
       "confidence": "manual",
       "safe_fix": false,
       "detector": "rn_console_release",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it"
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#348-release-switches"
     },
     {
       "id": "RN-016",
@@ -402,7 +402,7 @@
       "fix": "Turn Hermes back on: `hermesEnabled=true` in android/gradle.properties, remove `:hermes_enabled => false` from the Podfile, and remove `\"jsEngine\": \"jsc\"` from app.json. Hermes is the default since React Native 0.70.",
       "verify": "Unzip the release APK and run `xxd -l 4 assets/index.android.bundle`: a Hermes bundle starts with the bytes `c61f bc03`, while a JavaScript bundle starts with readable text.",
       "effort": "minutes",
-      "book": "§14.3",
+      "book": "§34.1",
       "maswe": "MASWE-0059",
       "masvs": "MASVS-RESILIENCE-3",
       "mastg": [],
@@ -413,7 +413,7 @@
       "confidence": "high",
       "safe_fix": false,
       "detector": "rn_hermes_off",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/05-resilience.md#143-where-obfuscation-genuinely-helps"
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#341-what-ships-in-the-app-and-what-an-attacker-reads"
     },
     {
       "id": "RN-017",
@@ -427,14 +427,14 @@
       "fix": "Write source maps to the build folder, upload them to your crash reporter (Sentry, Bugsnag) from CI, and keep them out of the app's assets and Xcode resources.",
       "verify": "Run `unzip -l app-release.apk | grep '\\.map'` and list the .ipa's app folder: no `.map` file should appear.",
       "effort": "minutes",
-      "book": "§15.8",
+      "book": "§34.1",
       "maswe": "MASWE-0061",
       "masvs": "MASVS-RESILIENCE-3",
       "mastg": [],
       "confidence": "high",
       "safe_fix": false,
       "detector": "rn_sourcemap_shipped",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#158-build-configuration-in-code"
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#341-what-ships-in-the-app-and-what-an-attacker-reads"
     },
     {
       "id": "RN-018",
@@ -448,7 +448,7 @@
       "fix": "Start the tool only inside `if (__DEV__) { ... }`, and load its config file with `if (__DEV__) require('./ReactotronConfig')`. Keep `developmentClient: true` out of store build profiles in eas.json.",
       "verify": "Build a release bundle and search it for `reactotron`, `flipper`, and `remotedev`: none should be found, and the app should open no connection to port 9090 or 8000.",
       "effort": "minutes",
-      "book": "§14.1",
+      "book": "§34.8",
       "maswe": "MASWE-0063",
       "masvs": "MASVS-RESILIENCE-4",
       "mastg": [
@@ -461,7 +461,7 @@
       "confidence": "high",
       "safe_fix": false,
       "detector": "rn_debug_tool_release",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/05-resilience.md#141-the-cheap-things-which-you-should-simply-do"
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#348-release-switches"
     },
     {
       "id": "RN-019",
@@ -475,8 +475,8 @@
       "fix": "Pin git dependencies to a full commit SHA, or publish them to a registry. Use version ranges with a committed lockfile. Use an https registry, keep `strict-ssl` and `enableStrictSsl` on, and read registry tokens from the environment, for example `_authToken=${NPM_TOKEN}`.",
       "verify": "Check that every git dependency in package.json ends in `#` and a 40-character commit SHA, and that .npmrc and .yarnrc.yml have no `http://` registry, no `false` TLS setting, and no literal token. Then run `npm ci` or `yarn install --immutable` on a clean checkout.",
       "effort": "minutes",
-      "book": "§15.4",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs",
+      "book": "§34.7",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#347-dependencies",
       "mastg": [],
       "fix_code": {
         "lang": "ini",
@@ -497,8 +497,8 @@
       "fix": "Remove generic `exec` and `readFile` bridge methods. Expose only the specific action the app needs, take a name from a fixed list instead of a path, and check that the resolved canonical path stays inside the app's folder.",
       "verify": "Call the method from JavaScript with `../../databases/app.db` or `id; ls`. It should refuse both.",
       "effort": "hours",
-      "book": "§19.3",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug",
+      "book": "§34.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links",
       "maswe": "MASWE-0050",
       "masvs": "MASVS-CODE-4",
       "mastg": [],

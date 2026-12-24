@@ -781,8 +781,8 @@
       "fix": "Use `Level.BODY` only when `BuildConfig.DEBUG` is true and `Level.NONE` otherwise, or add the interceptor only in debug builds.",
       "verify": "Run the release build, sign in, and watch `adb logcat --pid=$(adb shell pidof -s <package>)`. No request bodies or tokens should appear.",
       "effort": "minutes",
-      "book": "§6.5",
-      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption",
+      "book": "§6.6",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it",
       "maswe": "MASWE-0005",
       "masvs": "MASVS-STORAGE-2",
       "mastg": [

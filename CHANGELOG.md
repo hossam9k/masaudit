@@ -3,6 +3,27 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+**Advice brought up to date, and links to the book's new sections.** Rules 2.4.1, 214 rules. No rule was
+added or removed, and no detector fires differently.
+
+- **IOS-041** drops from medium to low. Apple ignores the App Attest environment entitlement in an app that
+  is distributed through TestFlight, the App Store, or an enterprise program, so a leftover `development`
+  value doesn't weaken a release. The advice now says what does matter: your server must reject development
+  attestations.
+- **IOS-028:** Apple's advice is one App Attest key per user on each device, not one per install.
+- **XPL-014:** NIST's final timeline. It deprecates RSA and elliptic curves after 2030 and disallows them after
+  2035, so the advice no longer offers a larger RSA key for data that must stay secret beyond 2030.
+- **XPL-015:** the advice names OWASP's current PBKDF2 counts, 220,000 for HMAC-SHA512 and 1,400,000 for
+  HMAC-SHA1. The rule still accepts the earlier minimums, so code that followed them isn't reported.
+- **XPL-023:** which padding an RSA `Cipher` uses by default depends on the provider.
+- **CI-013:** Claude Code 2.1.257 and later ignore `bypassPermissions` in a project's settings. Older versions
+  still obey it.
+- **Book links:** the React Native and Flutter rules point to the book's new Chapter 34, and CI-009, CI-011,
+  CI-012, CI-013, and CI-014 to its new section on coding agents (§15.9). IOS-029 and AND-030 now point to
+  the section that covers them.
+
 ## 0.8.0 — 2026-11-12
 
 **Reports can't be hidden from, and a scan can't look cleaner than it was.** Rules 2.4.0, 214 rules. Several

@@ -25,7 +25,7 @@ export function loadToken(): Promise<string | null> {
 
 Verify: Sign in on an emulator, then run `adb shell run-as <package> ls -R databases files` and print the storage files (AsyncStorage uses `databases/RKStorage`, MMKV uses `files/mmkv`). Confirm no token or password appears in readable form.
 
-Book: [§6.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#64-the-uncomfortable-question-nobody-asked)
+Book: [§34.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#342-storage-the-default-is-a-plain-file)
 
 ## RN-003: HTTP requests or responses are logged in every build
 
@@ -46,7 +46,7 @@ if (__DEV__) {
 
 Verify: Install a release build, sign in, and watch `adb logcat` or Console.app: no request headers, tokens, or response bodies should appear.
 
-Book: [§6.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it)
+Book: [§34.8](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#348-release-switches)
 
 ## RN-004: JS networking library accepts any server certificate
 
@@ -68,7 +68,7 @@ export async function getProfile(): Promise<unknown> {
 
 Verify: Send the app's traffic through a proxy whose CA the phone doesn't trust, and confirm these requests fail.
 
-Book: [§7.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline)
+Book: [§34.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#345-network-and-pinning-who-checks-the-certificate)
 
 ## RN-005: WebView can read local files
 
@@ -86,7 +86,7 @@ Remove `allowFileAccess`, `allowFileAccessFromFileURLs` and `allowUniversalAcces
 
 Verify: Load a page that runs `fetch('file:///data/data/<your.package>/shared_prefs/')` and confirm the request fails.
 
-Book: [§16.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#163-file-access-the-setting-nobody-remembers-changing)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)
 
 ## RN-006: WebView may navigate to any origin or URL scheme
 
@@ -102,7 +102,7 @@ Remove `originWhitelist` to keep the default (http and https), or list the exact
 
 Verify: From the page, navigate to a URL outside the list and confirm the WebView doesn't load it inside the app.
 
-Book: [§16.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)
 
 ## RN-007: WebView loads a URL from navigation params or user input with no allowlist
 
@@ -135,7 +135,7 @@ export function HelpScreen({ route }) {
 
 Verify: Open the screen with `https://evil.example/` as its URL param and confirm the WebView refuses it.
 
-Book: [§16.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)
 
 ## RN-008: WebView bridge trusts the page
 
@@ -162,7 +162,7 @@ webViewRef.current?.postMessage(JSON.stringify({ userName }));
 
 Verify: Load a page from another origin, call `window.ReactNativeWebView.postMessage(...)` from it, and confirm the app ignores the message.
 
-Book: [§16.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#162-the-javascript-bridge-and-why-its-the-sharpest-edge)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)
 
 ## RN-009: Deep-link data reaches openURL, fetch, a WebView, or navigation without an allowlist
 
@@ -190,7 +190,7 @@ Linking.addEventListener('url', ({ url }) => {
 
 Verify: Open `myapp://open?next=https://evil.example` (or `adb shell am start -d '<link>'` on Android). The app should refuse it and stay on a safe screen.
 
-Book: [§17.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#175-deep-links-and-the-verification-that-makes-them-safe)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)
 
 ## RN-010: JavaScript code is built from a string at runtime
 
@@ -209,7 +209,7 @@ setTimeout(() => refresh(), 1000);
 
 Verify: Search the app's own code for `eval(`, `Function(`, and `setTimeout(` with a string. No call should take text that is built at runtime.
 
-Book: [§19.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)
 
 ## RN-011: SQLite query built by joining strings
 
@@ -225,7 +225,7 @@ const rows = await db.getAllAsync('SELECT * FROM notes WHERE folder = ? AND titl
 
 Verify: Pass a value such as `' OR '1'='1` through the code path and confirm the query treats it as plain text.
 
-Book: [§19.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug)
+Book: [§34.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#342-storage-the-default-is-a-plain-file)
 
 ## RN-012: React Native biometric check only returns a boolean
 
@@ -244,7 +244,7 @@ const creds = await Keychain.getGenericPassword({ authenticationPrompt: { title:
 
 Verify: Hook the prompt to return success with Frida (`frida -U -f <app>`). The protected data should stay locked, because no key was released.
 
-Book: [§11.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/04-proving-who-is-calling.md#111-decorative-versus-real)
+Book: [§34.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#343-biometrics-that-are-only-a-boolean)
 
 ## RN-013: crypto-js derives the AES key from a passphrase string
 
@@ -262,7 +262,7 @@ const stored = iv.toString() + ':' + ct.toString();     // keep the IV with the 
 
 Verify: Search for `AES.encrypt(` and `AES.decrypt(`. Each call should get a WordArray key and an `iv` option, never a string.
 
-Book: [Chapter 0.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-02-cryptography-you-actually-need)
+Book: [§34.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#342-storage-the-default-is-a-plain-file)
 
 ## RN-014: Over-the-air JavaScript updates are not signature-checked
 
@@ -282,7 +282,7 @@ For expo-updates, generate a key pair with `npx expo-updates codesigning:generat
 
 Verify: Publish an update without the signature (or with a different key) to a test channel, and confirm the app refuses it and keeps running the embedded bundle.
 
-Book: [§19.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#195-dynamic-code-loading)
+Book: [§34.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#346-over-the-air-updates)
 
 ## RN-015: JavaScript console output ships in release builds
 
@@ -302,7 +302,7 @@ module.exports = {
 
 Verify: Build a release bundle with `npx react-native bundle --dev false` (or `npx expo export`), and confirm `grep -c console.log` on the output finds none of your own log lines.
 
-Book: [§6.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it)
+Book: [§34.8](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#348-release-switches)
 
 ## RN-016: Hermes is turned off
 
@@ -315,7 +315,7 @@ hermesEnabled=true
 
 Verify: Unzip the release APK and run `xxd -l 4 assets/index.android.bundle`: a Hermes bundle starts with the bytes `c61f bc03`, while a JavaScript bundle starts with readable text.
 
-Book: [§14.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/05-resilience.md#143-where-obfuscation-genuinely-helps)
+Book: [§34.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#341-what-ships-in-the-app-and-what-an-attacker-reads)
 
 ## RN-018: Debug tooling connects in release builds
 
@@ -330,7 +330,7 @@ if (__DEV__) {
 
 Verify: Build a release bundle and search it for `reactotron`, `flipper`, and `remotedev`: none should be found, and the app should open no connection to port 9090 or 8000.
 
-Book: [§14.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/05-resilience.md#141-the-cheap-things-which-you-should-simply-do)
+Book: [§34.8](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#348-release-switches)
 
 ## RN-019: npm dependencies can be swapped at the source or in transit
 
@@ -345,7 +345,7 @@ strict-ssl=true
 
 Verify: Check that every git dependency in package.json ends in `#` and a 40-character commit SHA, and that .npmrc and .yarnrc.yml have no `http://` registry, no `false` TLS setting, and no literal token. Then run `npm ci` or `yarn install --immutable` on a clean checkout.
 
-Book: [§15.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs)
+Book: [§34.7](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#347-dependencies)
 
 ## RN-020: Native module runs a shell command or opens a file path sent from JavaScript
 
@@ -365,4 +365,4 @@ fun readConfig(name: String, promise: Promise) {
 
 Verify: Call the method from JavaScript with `../../databases/app.db` or `id; ls`. It should refuse both.
 
-Book: [§19.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug)
+Book: [§34.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#344-the-native-bridge-webviews-and-links)

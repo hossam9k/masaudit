@@ -1,7 +1,7 @@
 # Security audit: acme-wallet
 
 - **Date:** 2026-01-01
-- **Scanner:** masaudit 0.8.0, rules 2.4.0
+- **Scanner:** masaudit 0.8.0, rules 2.4.1
 - **Platforms:** Android, iOS, CI/CD pipeline
 - **App profile:** content (News, video, music, reading, or learning); MAS-L1+P; from --app-type
 - **Code clues (suggestions only, not applied):**
@@ -327,7 +327,7 @@ val logging = HttpLoggingInterceptor().apply {
 
 **How to verify:** Run the release build, sign in, and watch `adb logcat --pid=$(adb shell pidof -s <package>)`. No request bodies or tokens should appear.
 
-**Effort:** minutes · **IDs:** MASWE-0005 · MASVS-STORAGE-2 · MASTG-TEST-0203 · MASTG-TEST-0231 · **Book:** [§6.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption)
+**Effort:** minutes · **IDs:** MASWE-0005 · MASVS-STORAGE-2 · MASTG-TEST-0203 · MASTG-TEST-0231 · **Book:** [§6.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it)
 
 ### 10. Action is pinned to a tag or branch, not a commit SHA
 

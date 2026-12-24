@@ -565,7 +565,7 @@ Book: [§18.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07
 
 ## IOS-028: App Attest isn't integrated
 
-Generate and attest a key once per install with DCAppAttestService, send an assertion with sensitive requests, and verify both on the server. In React Native, use @react-native-firebase/app-check with the App Attest provider, or react-native-device-attest.
+Generate and attest one key per user on each device with DCAppAttestService, send an assertion with sensitive requests, and verify both on the server. In React Native, use @react-native-firebase/app-check with the App Attest provider, or react-native-device-attest.
 
 ```swift
 import DeviceCheck

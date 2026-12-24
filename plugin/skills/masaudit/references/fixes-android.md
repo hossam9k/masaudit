@@ -581,7 +581,7 @@ val logging = HttpLoggingInterceptor().apply {
 
 Verify: Run the release build, sign in, and watch `adb logcat --pid=$(adb shell pidof -s <package>)`. No request bodies or tokens should appear.
 
-Book: [§6.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption)
+Book: [§6.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it)
 
 ## AND-032: Java deserialization with ObjectInputStream
 
@@ -1110,7 +1110,7 @@ val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(sp
 spec.clearPassword()
 ```
 
-Verify: Confirm the iteration count meets OWASP's minimum for the PRF: 600,000 for HMAC-SHA-256, 210,000 for HMAC-SHA-512, 1,300,000 for HMAC-SHA-1.
+Verify: Confirm the iteration count meets OWASP's minimum for the PRF: 600,000 for HMAC-SHA-256, 220,000 for HMAC-SHA-512, 1,400,000 for HMAC-SHA-1.
 
 Book: [Chapter 0.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-02-cryptography-you-actually-need)
 
