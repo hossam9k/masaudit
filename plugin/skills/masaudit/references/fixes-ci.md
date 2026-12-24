@@ -163,7 +163,7 @@ Pin each server to an exact version (`name@1.2.3` for npx, `name==1.2.3` for uvx
 
 Verify: Open the MCP config: every `npx`, `uvx`, `pipx run`, and `docker run` entry names an exact version or an `@sha256:` digest.
 
-Book: [§15.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs)
+Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)
 
 ## CI-010: Secret is written into a committed MCP server config
 
@@ -191,7 +191,7 @@ Remove the setting from the committed file. Allow specific commands instead (`Ba
 
 Verify: Open the agent in the repository and ask it to run a command the allow list doesn't name: it asks first.
 
-Book: [§15.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#153-hardening-the-workflow)
+Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)
 
 ## CI-014: Committed agent hook downloads and runs code
 
@@ -207,4 +207,4 @@ Commit the hook's script into the repository and run that file, or pin the tool 
 
 Verify: Read each `command` in the hooks block: it runs a file in the repository or a pinned tool, and fetches nothing to execute.
 
-Book: [§15.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs)
+Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)

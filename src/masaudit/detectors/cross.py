@@ -1822,7 +1822,8 @@ def small_key(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 # ---------------------------------------------------------------------------- XPL-015 / XPL-016
 
-# OWASP Password Storage Cheat Sheet minimums for PBKDF2, by PRF.
+# Accepted PBKDF2 minimums, by PRF. OWASP now asks for 1,400,000 (SHA-1) and 220,000 (SHA-512), and the rule
+# text says so; code that meets OWASP's previous numbers is within 8% of them, so it isn't reported.
 _PBKDF2_MIN = {"sha1": 1_300_000, "sha256": 600_000, "sha512": 210_000}
 _PRF_IN = re.compile(r"(?i)(?:hmac[_\s]?|PRFHmacAlg|\.sha2\(\.|Hmac\.)(sha-?1|sha-?256|sha-?512)\b|"
                      r"PBKDF2WithHmac(SHA1|SHA256|SHA512)|\b(SHA1|SHA256|SHA512)Digest\b|\.(sha1|sha256|sha512)\b")

@@ -330,7 +330,7 @@
         "L1"
       ],
       "why": "RSA, DSA, and DH keys below 2,048 bits, curves below 224 bits, and symmetric keys below 128 bits can be broken with today's hardware, which exposes everything they protect or sign.",
-      "fix": "Use P-256 (EC) keys generated in the Keystore or Secure Enclave. If you need RSA, use at least 2,048 bits, and 3,072 for keys that must last beyond 2030.",
+      "fix": "Use P-256 (EC) keys generated in the Keystore or Secure Enclave. If you need RSA, use at least 2,048 bits. For data that must stay secret after 2030, a larger RSA key isn't enough: NIST deprecates RSA and elliptic curves after 2030 and disallows them after 2035, so plan a move to post-quantum algorithms.",
       "verify": "For each key generator, confirm the size is at least 2,048 bits for RSA, a curve of at least P-256, or at least 128 bits for AES.",
       "effort": "hours",
       "book": "Chapter 0.2",
@@ -354,7 +354,7 @@
       ],
       "why": "A password-derived key is only as strong as the work an attacker must repeat per guess. With few PBKDF2 iterations, a stolen salt and hash or ciphertext falls to a GPU dictionary attack in hours.",
       "fix": "Prefer Argon2id. If PBKDF2 is required, use HMAC-SHA-256 with at least 600,000 iterations. For a short PIN, gate a Keystore or Secure Enclave key with user authentication instead.",
-      "verify": "Confirm the iteration count meets OWASP's minimum for the PRF: 600,000 for HMAC-SHA-256, 210,000 for HMAC-SHA-512, 1,300,000 for HMAC-SHA-1.",
+      "verify": "Confirm the iteration count meets OWASP's minimum for the PRF: 600,000 for HMAC-SHA-256, 220,000 for HMAC-SHA-512, 1,400,000 for HMAC-SHA-1.",
       "effort": "hours",
       "book": "Chapter 0.2",
       "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-02-cryptography-you-actually-need",
@@ -547,7 +547,7 @@
       "profiles": [
         "L1"
       ],
-      "why": "PKCS #1 v1.5 encryption padding is open to padding-oracle attacks that recover the plaintext, and raw RSA with no padding is deterministic and malleable. `Cipher.getInstance(\"RSA\")` picks PKCS #1 v1.5.",
+      "why": "PKCS #1 v1.5 encryption padding is open to padding-oracle attacks that recover the plaintext, and raw RSA with no padding is deterministic and malleable. `Cipher.getInstance(\"RSA\")` leaves the padding to the provider, and Java's standard provider picks PKCS #1 v1.5.",
       "fix": "Use `RSA/ECB/OAEPWithSHA-256AndMGF1Padding` (on the Keystore, set the MGF1 digest to SHA-1), or better, ECDH with AES-GCM.",
       "verify": "Search for `\"RSA\"`, `PKCS1Padding`, `NoPadding`, and `rsaEncryptionPKCS1`; only OAEP should remain.",
       "effort": "hours",
