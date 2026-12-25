@@ -16,10 +16,11 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025]
         python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
-        # GitHub cancels jobs that wait too long for a Mac, so macOS runs only the oldest and newest Python.
-        include:
-          - {os: macos-15, python: "3.9"}
-          - {os: macos-15, python: "3.14"}
+        # GitHub cancels jobs that wait about 15 minutes for a Mac, which marks the whole run as failed. So macOS
+        # runs only the oldest and newest Python, and only on pull requests.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os": "macos-15", "python": "3.9"}, {"os": "macos-15", "python": "3.14"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
