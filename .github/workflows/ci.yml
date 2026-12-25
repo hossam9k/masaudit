@@ -17,9 +17,10 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
         python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
         # GitHub cancels jobs that wait about 15 minutes for a Mac, which marks the whole run as failed. So macOS
-        # runs only the oldest and newest Python, and only on pull requests.
+        # runs only the oldest and newest Python, and only on pull requests that Dependabot didn't open.
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
+          && github.event.pull_request.user.login != 'dependabot[bot]'
           && '[{"os": "macos-15", "python": "3.9"}, {"os": "macos-15", "python": "3.14"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     permissions:
