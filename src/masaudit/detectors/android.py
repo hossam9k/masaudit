@@ -275,20 +275,35 @@ def _function_at(blank: str, idx: int) -> Tuple[int, int, str]:
 _CLASS_HEAD = re.compile(r"\b(?:class|object|interface)\s+(?P<name>[A-Z]\w*)")
 
 
+def _class_starts(blank: str) -> Tuple[List[int], List[str]]:
+    """Offsets where the innermost class changes, and its name from there on ("" outside any class)."""
+    spans, brace, semi = [], -1, -1
+    for m in _CLASS_HEAD.finditer(blank):
+        if brace < m.end():
+            brace = blank.find("{", m.end())
+            if brace == -1:
+                break
+        if semi < m.end():
+            semi = blank.find(";", m.end())
+            semi = len(blank) if semi == -1 else semi
+        if semi < brace and "(" not in blank[m.end():semi]:
+            continue
+        spans.append((brace, _match(blank, brace, "{", "}"), m.group("name")))
+    starts, names, still_open = [0], [""], []
+    for start, end, name in spans + [(len(blank) + 1, 0, "")]:
+        while still_open and still_open[-1][0] <= start:
+            starts.append(still_open.pop()[0])
+            names.append(still_open[-1][1] if still_open else "")
+        still_open.append((end, name))
+        starts.append(start)
+        names.append(name)
+    return starts, names
+
+
 def _class_at(blank: str, idx: int) -> str:
     """Name of the innermost class or object declared around idx (blank = strings blanked)."""
-    best = ""
-    for m in _CLASS_HEAD.finditer(blank, 0, idx):
-        brace = blank.find("{", m.end())
-        if brace == -1 or brace > idx:
-            # a class header whose body starts after idx can't enclose it
-            continue
-        semi = blank.find(";", m.end(), brace)
-        if semi != -1 and "(" not in blank[m.end():semi]:
-            continue
-        if _match(blank, brace, "{", "}") > idx:
-            best = m.group("name")
-    return best
+    starts, names = text_memo(blank, ("class_starts",), lambda: _class_starts(blank))
+    return names[bisect.bisect_right(starts, idx) - 1]
 
 
 def _module_of(path: str) -> str:
@@ -3158,7 +3173,8 @@ def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
     if not m:
         return False
     var, getter = re.escape(m.group(1)), m.group(2)
-    types = {a or b for a, b in re.findall(rf"\b([A-Z]\w*)(?:<[^<>;(){{}}]*>)?\s+{var}\b|\b{var}\s*:\s*([A-Z]\w*)", code)}
+    declared_as = re.compile(rf"\b([A-Z]\w*)(?:<[^<>;(){{}}]*>)?\s+{var}\b|\b{var}\s*:\s*([A-Z]\w*)")
+    types = text_memo(code, ("declared_types", var), lambda: {a or b for a, b in declared_as.findall(code)})
     if not types or len(types) > _MAX_SAME_NAME:
         return False
     prop = m.group(3).lower() + m.group(4)

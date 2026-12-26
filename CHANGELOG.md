@@ -9,6 +9,7 @@ their own version (`rules_version`), shown in every report.
   number, but it looked for the getter in the whole file that declares the class. A numeric `getId()` in another
   class of that file, in a nested class, or in an overload hid a `getId()` that returns text. It now reads only the
   class's own members.
+- **Faster on crafted files:** a file with thousands of classes and queries no longer slows AND-020 down.
 
 ## 0.8.2 — 2026-12-26
 

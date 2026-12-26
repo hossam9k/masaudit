@@ -41,7 +41,7 @@ CASES = [  # (rule, files, Android project, time before the fix)
                     + 'fun f() { db.rawQuery("SELECT * FROM t WHERE a=" + cols, null) }\n'}, True, "never finished"),
     ("AND-020", {"app/src/main/java/A.java": "class A{long getId(){return 1;}" * (N // 40)
                     + 'void f(){' + 'db.rawQuery("SELECT * FROM t WHERE a=" + a.getId(), null);' * 200 + "}A a;"}, True,
-     "not measured"),
+     "0.9 s; 4.3 s on a CI runner"),
     ("AND-074", {K: "val b = KeyGenParameterSpec.Builder(a, 1).setUserAuthenticationRequired(true)"
                     ".setUserAuthenticationValidityDurationSeconds(" + "9" * 5000 + ")\n"}, True, "ValueError"),
     ("XPL-009", {K: "".join(f'val a{i} = "http://"\n' for i in range(N // 18))
