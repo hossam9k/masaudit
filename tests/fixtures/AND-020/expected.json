@@ -1,1 +1,1 @@
-{"clean": 0,"clean_identifiers_and_numbers": 0,"clean_migration": 0,"clean_query_builder": 0,"from_variable": 1,"vulnerable": 3,"vulnerable_migration_db_value": 1,"vulnerable_provider_uri": 1,"vulnerable_query_builder": 2,"vulnerable_values": 4}
+{"clean": 0,"clean_identifiers_and_numbers": 0,"clean_migration": 0,"clean_query_builder": 0,"clean_values_without_text": 0,"from_variable": 1,"from_variable_lines": 3,"vulnerable": 3,"vulnerable_migration_db_value": 1,"vulnerable_provider_uri": 1,"vulnerable_query_builder": 2,"vulnerable_text_id": 2,"vulnerable_values": 4}

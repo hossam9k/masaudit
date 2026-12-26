@@ -598,8 +598,12 @@
   "XPL-039": 1,
   "XPL-040": 1
  },
+ "AND-020/clean_values_without_text": {},
  "AND-020/from_variable": {
   "AND-020": 1
+ },
+ "AND-020/from_variable_lines": {
+  "AND-020": 3
  },
  "AND-020/vulnerable": {
   "AND-020": 3
@@ -622,6 +626,9 @@
   "XPL-038": 1,
   "XPL-039": 1,
   "XPL-040": 1
+ },
+ "AND-020/vulnerable_text_id": {
+  "AND-020": 2
  },
  "AND-020/vulnerable_values": {
   "AND-020": 4
