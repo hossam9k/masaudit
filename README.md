@@ -86,7 +86,7 @@ Top fixes:
 [CI guide](https://github.com/hossam9k/masaudit/blob/main/docs/ci.md) has the complete workflow:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.8.2
+- uses: hossam9k/masaudit@<commit-sha> # v0.8.3
   with:
     app-type: banking
     fail-on: high

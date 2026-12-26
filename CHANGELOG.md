@@ -3,13 +3,21 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.8.3 — 2026-12-27
 
-- **AND-020 missed SQL injection that 0.8.1 reported.** 0.8.2 skips `user.getId()` when the getter returns a
-  number, but it looked for the getter in the whole file that declares the class. A numeric `getId()` in another
-  class of that file, in a nested class, or in an overload hid a `getId()` that returns text. It now reads only the
-  class's own members.
+**Reports SQL injection that 0.8.2 missed. If you use 0.8.2, upgrade and scan again.** Rules 2.4.3, 214 rules.
+No rule was added or removed. A baseline from 0.8.2 keeps matching, but a scan can report AND-020 findings that
+0.8.2 hid.
+
+- **AND-020** skips `user.getId()` when the getter returns a number. 0.8.2 looked for that getter in the whole
+  file that declares the class, so a numeric `getId()` in another class of the file, in a nested class, or in an
+  overload hid a `getId()` that returns text. It now reads only the class's own members. 0.8.1 didn't have this
+  bug.
 - **Faster on crafted files:** a file with thousands of classes and queries no longer slows AND-020 down.
+- **README:** shorter and clearer, with a current demo and a corrected comparison with other tools.
+- **[LICENSING.md](LICENSING.md)** names the works the explanations are adapted from, and what was changed.
+- **[Accuracy and speed](docs/precision.md#082-compared-with-081)** lists the ten apps, commits, and results
+  behind the 0.8.2 comparison.
 
 ## 0.8.2 — 2026-12-26
 
