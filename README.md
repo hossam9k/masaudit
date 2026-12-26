@@ -131,7 +131,7 @@ In GitHub Actions, the step looks like this; the [CI guide](https://github.com/h
 has the complete workflow:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.8.1
+- uses: hossam9k/masaudit@<commit-sha> # v0.8.2
   with:
     app-type: banking
     fail-on: high
