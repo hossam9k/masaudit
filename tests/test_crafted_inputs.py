@@ -37,6 +37,8 @@ CASES = [  # (rule, files, Android project, time before the fix)
                  "app/src/main/res/values/strings.xml": rep('<string name="a" ')}, True, "slow"),
     ("AND-020", {K: "class P {\nval qb = SQLiteQueryBuilder()\noverride fun query(u: Uri, p: X, " + "a" * 40_000
                     + "!, d: X, e: X): Cursor? {\nreturn qb.query(db)\n}\n}\n"}, True, "15 s"),
+    ("AND-020", {K: "val cols = " + " + ".join(f"KEY_COLUMN_NAME_{i}" for i in range(40)) + " + x\n"
+                    + 'fun f() { db.rawQuery("SELECT * FROM t WHERE a=" + cols, null) }\n'}, True, "never finished"),
     ("AND-074", {K: "val b = KeyGenParameterSpec.Builder(a, 1).setUserAuthenticationRequired(true)"
                     ".setUserAuthenticationValidityDurationSeconds(" + "9" * 5000 + ")\n"}, True, "ValueError"),
     ("XPL-009", {K: "".join(f'val a{i} = "http://"\n' for i in range(N // 18))

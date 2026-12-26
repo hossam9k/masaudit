@@ -7,7 +7,7 @@ their own version (`rules_version`), shown in every report.
 
 **Five cases where a report said less than it should.** Rules 2.4.1, 214 rules. No rule was added or
 removed, and no fingerprint changes, so a baseline from 0.8.1 keeps matching. A scan can report findings
-that 0.8.1 missed.
+that 0.8.1 missed, and drops some false alarms.
 
 - **Nothing to scan is no longer a pass.** A folder with no supported platform or CI files, such as one that
   holds only an APK, printed "No open findings to fix." and exited 0. The report now says nothing was
@@ -17,6 +17,10 @@ that 0.8.1 missed.
   `strings.xml` is reported.
 - **AND-020** follows a query built into a variable and then passed to `rawQuery` or `execSQL`, when the
   assignment is in the same function.
+  It also stops reporting values that can't hold text: a boolean turned into SQL (`boolToSql(seen)`), a
+  number by its declared type (`feed.getId()` when it returns `long`), and a constant or a multiplication
+  held in a variable.
+- **A scan could hang** on a query that uses a variable made of many joined constants (AND-020).
 - **XPL-010** recognises a fully qualified `android.util.Log.d(...)`.
 - **A symbolic link whose target is missing** was called a hard link and made `--fail-on-incomplete` fail.
   The report now lists it as a link, JSON has it in `scope.links_not_followed`, and it doesn't fail the run.

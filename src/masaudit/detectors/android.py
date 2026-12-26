@@ -2815,6 +2815,8 @@ _NUMERIC_TOKENS = {"id", "ids", "index", "count", "size", "limit", "offset", "ti
 _FRAGMENT_NAME = re.compile(r"(?i)where|clause|selection|select|query|sql|placeholder|columns|projection|fragment"
                             r"|subquery|condition|filter|order|join|statement|types$|set$")
 _CONST_TERM = r"(?:\"[^\"\n]*\"|(?:[A-Za-z_]\w*\.)*[A-Z][A-Z0-9_]*)"
+# The `+` between terms is required: an optional one splits a long name in exponentially many ways.
+_CONST_SUM = re.compile(r"\s*" + _CONST_TERM + r"(?:\s*\+\s*" + _CONST_TERM + r")*\s*(?:\+\s*)?")
 # Output that can't contain a quote: Base64, hex, UUIDs.
 _QUOTE_FREE = re.compile(r"Base64\s*\.\s*encode\w*\s*\(|encodeToString\s*\(|toHexString\s*\(|\.toHex\w*\(|randomUUID\(\)")
 
@@ -2840,7 +2842,7 @@ def _sql_is_constant(expr: str, code: str, blank: str = "", idx: int = -1) -> bo
         return True
     m = re.search(r"\b(?:const\s+val|val|var|String|final\s+String)\s+" + re.escape(segs[-1]) +
                   r"\s*(?::\s*String\s*)?=\s*((?:\"[^\"\n]*\"|[^;\n\"]|\+[ \t]*\n)+)", code)
-    if m and re.fullmatch(r"(?:\s*" + _CONST_TERM + r"\s*\+?)+\s*", m.group(1)):
+    if m and _CONST_SUM.fullmatch(m.group(1)):
         return True
     if m and len(segs) == 1:
         # val prefix = uidPrefixProvider.get(): a value an injected configuration object supplies
@@ -2890,8 +2892,26 @@ def _param_constant(name: str, code: str, blank: str, idx: int) -> bool:
     return calls > 0
 
 
+# SqlUtils.boolToSql(seen), booleanToInt(on): a boolean turned into SQL can only be one of two constants.
+_BOOL_TO_SQL = re.compile(r"(?:\w+\.)*bool(?:ean)?(?:To|As|2)[A-Z]\w*\([^()\"]*(?:\(\))?\)")
+
+
+_ENUM_OR_CONST = re.compile(r"(?:\w+\.)*[A-Z][A-Z0-9_]*(?:\.\w+)*(?:\(\))?")
+
+
+def _holds_no_text(name: str, code: str) -> bool:
+    """Every `val name = …` in the file is a constant (`Capability.SUPPORTED.serialize()`), or a multiplication
+    or shift, which can't give text."""
+    values = [v.strip() for v in re.findall(r"\b(?:val|var)\s+" + re.escape(name) + r"\s*=\s*([^\n;]+)", code)]
+    return bool(values) and all(
+        _ENUM_OR_CONST.fullmatch(v)
+        or (re.fullmatch(r"[\w\s.()*-]+", v) and re.search(r"\w\)?\s*\*\s*\(?\w|\bsh[lr]\b", v)) for v in values)
+
+
 def _sql_is_numeric(expr: str, code: str = "") -> bool:
     e = expr.strip().rstrip("!").strip()
+    if _BOOL_TO_SQL.fullmatch(e):
+        return True
     if code and re.fullmatch(r"\w+", e):
         if re.search(r"\b" + re.escape(e) + r"\s*:\s*(?:String|CharSequence)\b|\b(?:String|CharSequence)\s+"
                      + re.escape(e) + r"\b", code):
@@ -2901,6 +2921,8 @@ def _sql_is_numeric(expr: str, code: str = "") -> bool:
             return False                      # assigned text from a URI or an intent
         if re.search(r"\b" + re.escape(e) + r"\s*:\s*(?:Int|Long|Short|Byte|Double|Float|Boolean)\b|\b(?:int|long|short|"
                      r"byte|double|float|boolean|Integer|Long)\s+" + re.escape(e) + r"\b", code):
+            return True
+        if _holds_no_text(e, code):
             return True
     if re.fullmatch(r"-?\d[\d_]*L?|0[xX][0-9A-Fa-f_]+L?", e):
         return True
@@ -3074,6 +3096,39 @@ def _enum_typed(ctx: Context, expr: str, code: str) -> bool:
     return any(rx.search(ctx.code(f, False) or "") for f in files.get(tm.group(1), []))
 
 
+_JAVA_NUMBER = r"(?:int|long|short|byte|double|float|boolean|Integer|Long|Short|Byte|Double|Float|Boolean)"
+_KOTLIN_NUMBER = r"(?:Int|Long|Short|Byte|Double|Float|Boolean)"
+
+
+def _numeric_here(expr: str, blank: str, idx: int) -> bool:
+    """`expr` is declared as a number or boolean in the function around idx, whatever another function in the
+    file calls by the same name."""
+    name = expr.strip()
+    if not re.fullmatch(r"[A-Za-z_]\w*", name):
+        return False
+    lo, _hi, fn = _function_at(blank, idx)
+    if not fn:
+        return False
+    head = blank[max(0, lo - 400):lo]
+    scope = head[head.rfind(fn):] + blank[lo:idx]
+    if re.search(rf"\b(?:String|CharSequence)\s+{name}\b|\b{name}\s*:\s*(?:String|CharSequence)\b", scope):
+        return False
+    return bool(re.search(rf"\b{_JAVA_NUMBER}\s+{name}\b|\b{name}\s*:\s*{_KOTLIN_NUMBER}\b", scope))
+
+
+def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
+    """`feed.getId()` where every class `feed` is declared as in this file is in the project and returns a number."""
+    m = re.fullmatch(r"(\w+)\.(get([A-Z])(\w*))\(\)", expr.strip())
+    if not m:
+        return False
+    var, getter = re.escape(m.group(1)), m.group(2)
+    types = {a or b for a, b in re.findall(rf"\b([A-Z]\w*)(?:<[^<>;(){{}}]*>)?\s+{var}\b|\b{var}\s*:\s*([A-Z]\w*)", code)}
+    _subs, _sup, files = _class_index(ctx)
+    prop = m.group(3).lower() + m.group(4)
+    number = re.compile(rf"\b{_JAVA_NUMBER}\s+{getter}\s*\(|\bva[lr]\s+{prop}\s*:\s*{_KOTLIN_NUMBER}\b")
+    return bool(types) and all(any(number.search(ctx.code(f, False) or "") for f in files.get(t, [])) for t in types)
+
+
 _SQL_VAR = re.compile(r"\s*([A-Za-z_]\w*)\s*$")
 
 
@@ -3083,9 +3138,10 @@ def _sql_variable(argument: str) -> str:
     return m.group(1) if m else ""
 
 
-def _statement_end(code: str, blank: str, start: int) -> int:
-    """Where an assignment's value ends: the `;` (Java) or the line break (Kotlin), at depth 0."""
-    depth, i, n = 0, start, len(code)
+def _statement_end(blank: str, start: int, kotlin: bool) -> int:
+    """Where an assignment's value ends, at depth 0: the `;`, or in Kotlin also the line break. Java often
+    starts the next line with the `+`."""
+    depth, i, n = 0, start, min(len(blank), start + _MAX_ARGS_SPAN)
     while i < n:
         ch = blank[i]
         if ch == '"':
@@ -3102,7 +3158,7 @@ def _statement_end(code: str, blank: str, start: int) -> int:
             depth -= 1
         elif depth == 0 and ch == ";":
             return i
-        elif depth == 0 and ch == "\n":
+        elif kotlin and depth == 0 and ch == "\n":
             tail = blank[start:i].rstrip()
             if tail and tail[-1] not in "+,":
                 return i
@@ -3110,7 +3166,7 @@ def _statement_end(code: str, blank: str, start: int) -> int:
     return n
 
 
-def _sql_initializer(code: str, blank: str, name: str, at: int) -> Optional[Tuple[int, int]]:
+def _sql_initializer(blank: str, name: str, at: int, kotlin: bool) -> Optional[Tuple[int, int]]:
     """Span of the value the last assignment to `name` before `at` gives it, in the same function.
 
     A query built into a variable is the same query as one built inside the call:
@@ -3124,7 +3180,7 @@ def _sql_initializer(code: str, blank: str, name: str, at: int) -> Optional[Tupl
     if last is None:
         return None
     start = lo + last.end()
-    return start, _statement_end(code, blank, start)
+    return start, _statement_end(blank, start, kotlin)
 
 
 @detector("android_sql_concat")
@@ -3140,7 +3196,7 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
             a, b = spans[0]
             var = _sql_variable(blank[a:b])
             if var:
-                init = _sql_initializer(code, blank, var, m.start())
+                init = _sql_initializer(blank, var, m.start(), kotlin)
                 if init is not None:
                     a, b = init              # analyse what the variable holds, not the bare name
             fm = re.search(r"\bformat\s*\(", blank[a:b])
@@ -3190,7 +3246,8 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 sql_before = sql
                 sql += "X"
                 if _sql_is_constant(expr, code, blank, m.start()) or _sql_is_numeric(expr, code) \
-                        or _enum_typed(ctx, expr, code):
+                        or _enum_typed(ctx, expr, code) or _numeric_here(expr, blank, m.start()) \
+                        or _numeric_getter(ctx, expr, code):
                     continue
                 if quoted:
                     bad = expr
