@@ -18,7 +18,7 @@ way, type `uvx masaudit`, `pipx run masaudit`, or `python3 masaudit.pyz` in plac
 | `--format md\|json\|sarif\|text` | Output format. Without it, masaudit prints a summary and writes `SECURITY-AUDIT.md` in the scanned folder. |
 | `--output FILE` | Write the report to this file instead of the default. A relative path is relative to the current folder. |
 | `--fail-on critical\|high\|medium\|low\|none` | Exit with code 1 if an open finding to fix is at or above this severity. Default: `fail_on` in `.masaudit.ini`; if neither is set, findings never change the exit code. `none` never fails on findings, even when `.masaudit.ini` sets `fail_on`. |
-| `--fail-on-incomplete`, `--no-fail-on-incomplete` | Exit with code 1 if a file of a scanned type wasn't read: too large, binary content under a source file's name, a link, or past the file limit. Files your `exclude` setting leaves out don't count. Default: `fail_on_incomplete` in `.masaudit.ini`, else off. |
+| `--fail-on-incomplete`, `--no-fail-on-incomplete` | Exit with code 1 if a file of a scanned type wasn't read: too large, binary content under a source file's name, a link to a file outside the folder, or past the file limit. Files your `exclude` setting leaves out don't count, and neither do links whose target is missing. Default: `fail_on_incomplete` in `.masaudit.ini`, else off. |
 | `--import-sarif FILE [FILE ...]` | Add results from Android Lint, mobsfscan, Semgrep, zizmor, osv-scanner, or another tool's SARIF files. |
 | `--sarif-include-not-needed` | With `--format sarif`: include *Not needed* findings, as notes. |
 | `--no-color` | No colors in terminal output. |
@@ -36,7 +36,7 @@ way, type `uvx masaudit`, `pipx run masaudit`, or `python3 masaudit.pyz` in plac
 
 | Option | What it does |
 |---|---|
-| `--fix-safe` | Print a diff of the safe fixes. Changes nothing, and exits 0. |
+| `--fix-safe` | Print a diff of the safe fixes. Changes nothing, and exits 0, or 1 if nothing was scanned. |
 | `--write-patch [FILE]` | With `--fix-safe`: also save the diff (default `masaudit-fixes.patch`). |
 | `--yes` | With `--fix-safe`: apply the fixes in place. Needs a clean git tree; untracked files, including `SECURITY-AUDIT.md`, count as changes. Refuses if the repository's own `.git/config` sets a filter or diff command, because `git status` would run it. |
 
@@ -54,7 +54,7 @@ way, type `uvx masaudit`, `pipx run masaudit`, or `python3 masaudit.pyz` in plac
 | Code | Meaning |
 |---|---|
 | `0` | The scan finished, and no open finding is at or above the `--fail-on` level (or no level is set). |
-| `1` | At least one open finding is at or above `--fail-on`, or, with `--fail-on-incomplete`, a file of a scanned type wasn't read. masaudit prints which. |
+| `1` | At least one open finding is at or above `--fail-on`, or, with `--fail-on-incomplete`, a file of a scanned type wasn't read. Also when nothing was scanned because the folder holds no supported platform or CI files (an APK, for example), whatever the options. masaudit prints which. |
 | `2` | Tool error: for example a missing folder, an invalid `.masaudit.ini` or option, an unknown rule ID in `--explain`, `--yes` on a folder that isn't a clean git tree, or an internal error. |
 
 ## Where settings come from

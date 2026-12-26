@@ -321,7 +321,8 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
         raise ToolError(f"not a directory: {root}")
     cfg = cfg if cfg is not None else config.load(root)
     skipped: List[Tuple[str, str]] = []
-    files = safety.walk(root, skipped)
+    links: List[Tuple[str, str]] = []
+    files = safety.walk(root, skipped, links)
     excludes = list(cfg.get("exclude") or [])  # type: ignore[arg-type]
     excluded: Dict[str, int] = {g: 0 for g in excludes}   # every glob, so one that matches nothing shows as 0
     if excludes:
@@ -334,6 +335,7 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
                 excluded[glob] += 1
         files = kept
         skipped = [(p, why) for p, why in skipped if not config.is_excluded(p, excludes)]
+        links = [(p, why) for p, why in links if not config.is_excluded(p, excludes)]
     platforms = detect.platforms(files, root)
     clues = collect_clues(root, files)
     all_rules = rules if rules is not None else engine.load_rules()
@@ -341,7 +343,7 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
                            platforms)
 
     project = Project(root=root, platforms=platforms, files=files, exclude=excludes, skipped=skipped,
-                      excluded=excluded)
+                      excluded=excluded, links=links)
     findings = engine.run(project, all_rules, prof)       # adds files a rule found it couldn't read
     project.unknowns += _skipped_messages(project.skipped)
     notes: List[str] = []
@@ -416,10 +418,16 @@ def _dedupe(findings: List[Finding]) -> List[Finding]:
     return out
 
 
+NO_PLATFORM_EXIT = ("Exit 1: nothing was scanned: no Android, iOS, Kotlin Multiplatform, React Native, Flutter, "
+                     "or CI files were found, so a clean report here would say nothing about the app. Point masaudit "
+                     "at an app's source folder.\n")
+
+
 def incomplete(project: Project) -> bool:
-    """Files of a scanned type weren't read (a safety limit, binary content, a link). Files the user's exclude
-    globs leave out are a choice, not a gap."""
-    return bool(project.skipped)
+    """Files of a scanned type weren't read (a safety limit, binary content, a link), or nothing was scanned at
+    all because no supported platform was found. Files the user's exclude globs leave out are a choice, not a
+    gap, and so are symbolic links to files this checkout doesn't have."""
+    return bool(project.skipped) or not project.platforms
 
 
 def fails(findings: List[Finding], fail_on: Optional[str]) -> bool:
@@ -588,6 +596,9 @@ def _main(args) -> int:
                   baseline_reason=args.baseline_reason, baseline_expires=args.baseline_expires)
 
     if args.fix_safe:
+        if not result.project.platforms:
+            sys.stderr.write(NO_PLATFORM_EXIT)
+            return EXIT_FINDINGS
         return run_fix_safe(result, args)
 
     color = terminal.use_color(args.no_color)
@@ -623,7 +634,12 @@ def _main(args) -> int:
         sys.stderr.write(f"Exit 1: {n} open finding(s) at {fail_on} severity or above (--fail-on {fail_on}).\n")
         code = EXIT_FINDINGS
     gate = args.fail_on_incomplete if args.fail_on_incomplete is not None else cfg.get("fail_on_incomplete")
-    if gate and incomplete(result.project):
+    if not result.project.platforms:
+        # Nothing was scanned, so there is nothing to pass. --fail-on and --fail-on-incomplete both
+        # treat this as an incomplete scan; the exit code is the same either way.
+        sys.stderr.write(NO_PLATFORM_EXIT)
+        code = EXIT_FINDINGS
+    elif gate and incomplete(result.project):
         n = len(result.project.skipped)
         sys.stderr.write(f"Exit 1: {n} file(s) of a scanned type weren't read, so the scan is incomplete "
                          "(--fail-on-incomplete). See Residual risk in the report.\n")

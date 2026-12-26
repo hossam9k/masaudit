@@ -3074,6 +3074,59 @@ def _enum_typed(ctx: Context, expr: str, code: str) -> bool:
     return any(rx.search(ctx.code(f, False) or "") for f in files.get(tm.group(1), []))
 
 
+_SQL_VAR = re.compile(r"\s*([A-Za-z_]\w*)\s*$")
+
+
+def _sql_variable(argument: str) -> str:
+    """The name, when the query argument is a plain variable: `db.rawQuery(sql, null)`."""
+    m = _SQL_VAR.fullmatch(argument)
+    return m.group(1) if m else ""
+
+
+def _statement_end(code: str, blank: str, start: int) -> int:
+    """Where an assignment's value ends: the `;` (Java) or the line break (Kotlin), at depth 0."""
+    depth, i, n = 0, start, len(code)
+    while i < n:
+        ch = blank[i]
+        if ch == '"':
+            i += 1
+            while i < n and blank[i] != '"':
+                i += 2 if blank[i] == "\\" else 1
+            i += 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif depth == 0 and ch == ";":
+            return i
+        elif depth == 0 and ch == "\n":
+            tail = blank[start:i].rstrip()
+            if tail and tail[-1] not in "+,":
+                return i
+        i += 1
+    return n
+
+
+def _sql_initializer(code: str, blank: str, name: str, at: int) -> Optional[Tuple[int, int]]:
+    """Span of the value the last assignment to `name` before `at` gives it, in the same function.
+
+    A query built into a variable is the same query as one built inside the call:
+    `String sql = "SELECT … '" + user + "'";` then `db.rawQuery(sql, null)`. Only an assignment is
+    followed, never a value that arrives some other way.
+    """
+    lo, _hi, _fn = _function_at(blank, at)
+    last = None
+    for m in re.finditer(rf"(?<![\w.]){re.escape(name)}\s*=(?!=)", blank[lo:at]):
+        last = m
+    if last is None:
+        return None
+    start = lo + last.end()
+    return start, _statement_end(code, blank, start)
+
+
 @detector("android_sql_concat")
 def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, code, blank in _code_files_any(ctx, ("rawQuery", "execSQL")):
@@ -3085,6 +3138,11 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if not spans:
                 continue
             a, b = spans[0]
+            var = _sql_variable(blank[a:b])
+            if var:
+                init = _sql_initializer(code, blank, var, m.start())
+                if init is not None:
+                    a, b = init              # analyse what the variable holds, not the bare name
             fm = re.search(r"\bformat\s*\(", blank[a:b])
             pieces: List[Tuple[str, str]]
             if fm:

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Acme</string>
+    <string name="aws_access_key">{{FAKE_AWS_KEY_ID}}</string>
+    <string name="stripe_secret">{{FAKE_STRIPE_LIVE}}</string>
+</resources>

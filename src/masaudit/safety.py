@@ -75,25 +75,44 @@ def small_int(text: str) -> Optional[int]:
     return int(t)
 
 
+def _plain(path: str) -> str:
+    r"""A Windows path without its long-path prefix: `\\?\C:\app` and `C:\app` are the same place. realpath
+    can leave the prefix on a link whose target is missing."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\") and path[5:7] == ":\\":
+        return path[4:]
+    return path
+
+
 def is_within(root: str, path: str) -> bool:
-    root_real = os.path.realpath(root)
-    path_real = os.path.realpath(path)
+    root_real = _plain(os.path.realpath(root))
+    path_real = _plain(os.path.realpath(path))
     return path_real == root_real or path_real.startswith(root_real + os.sep)
 
 
-def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None) -> List[str]:
+def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
+         links: Optional[List[Tuple[str, str]]] = None) -> List[str]:
     """Return repo-relative paths (forward slashes) of files worth scanning.
 
     Files of a scanned type that are left out for safety go to `skipped` as (path, reason), so the
-    report can say what wasn't checked instead of looking clean.
+    report can say what wasn't checked instead of looking clean. Symbolic links whose target isn't in
+    this checkout go to `links` instead: they are links, not files that couldn't be read, so they
+    don't make the scan incomplete, but the report still names them.
     """
     out: List[str] = []
     root = os.path.abspath(root)
+    root_real = os.path.realpath(root)
 
     def skip(full: str, reason: str) -> None:
         if skipped is not None:
             rel = os.path.relpath(full, root).replace(os.sep, "/")
             skipped.append((clean_text(re.sub(r"[\x00-\x1f\x7f]", "?", rel)), reason))
+
+    def note_link(full: str, reason: str) -> None:
+        if links is not None:
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            links.append((clean_text(re.sub(r"[\x00-\x1f\x7f]", "?", rel)), reason))
 
     def unreadable(err: OSError) -> None:
         # A folder that can't be listed (no permission, a path too long) would otherwise vanish silently.
@@ -122,9 +141,17 @@ def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None) -> List[str
             if clean_text(rel) != rel:
                 skip(full, "name isn't valid UTF-8")    # it couldn't be written to a report
                 continue
-            if os.path.islink(full) and not is_within(root, full):
-                skip(full, "symbolic link to a file outside the folder")
-                continue
+            if os.path.islink(full):
+                # From the resolved root: on Windows, a link whose target is missing resolves to the spelling
+                # of the path it was reached by, such as a short name (RUNNER~1), and would look outside.
+                if not is_within(root_real, os.path.join(root_real, rel)):
+                    skip(full, "symbolic link to a file outside the folder")
+                    continue
+                if not os.path.exists(full):
+                    # The link points at something this checkout doesn't have: a generated folder, or
+                    # another repository beside this one. Nothing of this project's was skipped.
+                    note_link(full, "symbolic link to a file that isn't in this checkout")
+                    continue
             if _is_hard_link(full):
                 skip(full, "hard link")       # a hard link can point at any file on the same disk
                 continue
@@ -170,13 +197,12 @@ def walk_names(root: str) -> Tuple[List[str], Set[str], bool]:
 
 
 def _is_hard_link(full: str) -> bool:
-    """A file with more than one name: it, or the file a symlink points to, can be any file on the disk."""
+    """The file this name reaches has more than one name, so it, or the file a symlink points to, can be
+    any file on the disk. A symbolic link is judged by the file it names, not by itself."""
     try:
-        st = os.stat(full, follow_symlinks=False)
-        if stat.S_ISLNK(st.st_mode):
-            st = os.stat(full)
+        st = os.stat(full)
     except OSError:
-        return True
+        return False                      # a link whose target isn't here: named as a link, never read
     return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
 
 

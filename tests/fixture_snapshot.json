@@ -470,6 +470,12 @@
   "AND-046": 1,
   "AND-048": 1
  },
+ "AND-016/private_provider": {
+  "AND-016": 2,
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
+ },
  "AND-016/severity_tiers": {
   "AND-016": 4
  },
@@ -591,6 +597,9 @@
   "XPL-038": 1,
   "XPL-039": 1,
   "XPL-040": 1
+ },
+ "AND-020/from_variable": {
+  "AND-020": 1
  },
  "AND-020/vulnerable": {
   "AND-020": 3
@@ -3736,6 +3745,9 @@
   "XPL-042": 1
  },
  "XPL-001/clean": {},
+ "XPL-001/res_values": {
+  "XPL-001": 2
+ },
  "XPL-001/rn_clean": {},
  "XPL-001/rn_vulnerable": {
   "AND-007": 1,
@@ -3848,6 +3860,9 @@
  "XPL-010/clean": {},
  "XPL-010/debug": {
   "XPL-010": 2
+ },
+ "XPL-010/fully_qualified": {
+  "XPL-010": 1
  },
  "XPL-010/nearmiss_option_names": {},
  "XPL-010/rn_clean": {

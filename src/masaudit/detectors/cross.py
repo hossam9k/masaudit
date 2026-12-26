@@ -380,9 +380,14 @@ RESTRICTED: List[Tuple[Pattern[str], str]] = [
 ]
 
 
+def _android_value_resources(ctx: Context) -> List[str]:
+    """res/values*/**.xml: where a token gets pasted as a string resource, out of reach of a code scan."""
+    return [p for p in ctx.files(".xml") if re.search(r"/res/values[\w-]*/", "/" + p)]
+
+
 @detector("xpl_restricted_secret")
 def restricted_secret(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path in ctx.files(*CODE) + _rn_secret_files(ctx, config=True):
+    for path in ctx.files(*CODE) + _android_value_resources(ctx) + _rn_secret_files(ctx, config=True):
         if not holds_any(ctx, path, ("PRIVATE KEY", "AKIA", "ASIA", "sk-", "k_live_", "ghp_", "gho_", "ghu_", "ghs_",
                                      "ghr_", "github_pat_", "xox")):
             continue
@@ -1160,13 +1165,14 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
 # ---------------------------------------------------------------------------- XPL-010
 
 LOG_CALL = re.compile(
-    r"(?<![\w.])(?:Log\.(?:v|d|i|w|e|wtf)|Timber\.(?:v|d|i|w|e|wtf)|System\.(?:out|err)\.print(?:ln|f)?|"
-    r"println|print|debugPrint|NSLog|os_log)\s*\("
+    r"(?<![\w.])(?:android\.util\.)?(?:Log\.(?:v|d|i|w|e|wtf)|Timber\.(?:v|d|i|w|e|wtf)|"
+    r"System\.(?:out|err)\.print(?:ln|f)?|println|print|debugPrint|NSLog|os_log)\s*\("
 )
 DART_LOG_CALL = re.compile(r"(?<![\w.])(?:print|debugPrint|debugPrintSynchronously|log|developer\.log)\s*\(")
 # The literals each log-call match starts with (`print` also starts `println`, `debugPrint` also starts
 # `debugPrintSynchronously`); every match therefore contains one of them.
-_STARTS[LOG_CALL] = ("Log.", "Timber.", "System.", "print", "debugPrint", "NSLog", "os_log")
+_STARTS[LOG_CALL] = ("android.util.Log.", "Log.", "Timber.", "System.", "print", "debugPrint", "NSLog",
+                        "os_log")
 _STARTS[DART_LOG_CALL] = ("print", "debugPrint", "log", "developer.")
 SENSITIVE_WORD = re.compile(r"(?i)token|passw(?:or)?d|passwd|secret|authorization|bearer|card_?number|credit_?card|"
                             r"(?<![a-z])cvv|(?<![a-z])cvc(?![a-z])")

@@ -26,6 +26,13 @@ class Safety(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
 
+    def test_windows_long_path_prefix(self):
+        for path, plain in ((r"\\?\C:\app\a.txt", r"C:\app\a.txt"), (r"\\?\UNC\srv\share\a", r"\\srv\share\a"),
+                            (r"C:\app", r"C:\app"), ("/app/a.txt", "/app/a.txt"),
+                            (r"\\?\Volume{1b3b1146}\a", r"\\?\Volume{1b3b1146}\a")):
+            with self.subTest(path=path):
+                self.assertEqual(safety._plain(path), plain)
+
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
     def test_symlink_outside_root_is_not_read(self):
         secret = os.path.join(self.outside, "secret.xml")
