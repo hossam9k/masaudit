@@ -337,6 +337,9 @@ so that every rule runs. The numbers are all findings in the JSON report, in eve
 `ReaderBlogTable.java` lines 204, 212, and 243 in WordPress, and `SQLiteTileSource.java` line 428 in OsmAnd.
 An AI reviewer read each one in its source; no independent person has.
 
+In OsmAnd, 0.8.1 reports one XPL-020 finding at line 372 or 375 of `DownloadFileHelper.java`, at random. 0.8.2
+fixed that and always reports line 372, so your comparison can show that finding as moved.
+
 This compares two versions. It doesn't show how many of the other findings are right, and these apps have no
 example of the SQL injection that 0.8.2 misses (see the [changelog](https://github.com/hossam9k/masaudit/blob/main/CHANGELOG.md)).
 
