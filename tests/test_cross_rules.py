@@ -44,6 +44,13 @@ class Recall(unittest.TestCase):
                          [("strings.xml", 4), ("strings.xml", 5)])
 
 
+class Stability(unittest.TestCase):
+    def test_zip_entry_reports_the_first_use(self):
+        # One finding per function. Its line is in the fingerprint, so it can't depend on the order of a set.
+        hits = scan_dir(os.path.join(FIXTURES, "XPL-020", "several_names"), {"XPL-020"})
+        self.assertEqual([h.location.line for h in hits], [14])
+
+
 class Structure(unittest.TestCase):
     def test_enclosing_function_skips_control_blocks(self):
         code = "fun derive(p: String) {\n    if (p.isEmpty()) {\n        val x = 1\n    }\n}\n"

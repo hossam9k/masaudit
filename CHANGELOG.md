@@ -22,6 +22,9 @@ that 0.8.1 missed, and drops some false alarms.
   held in a variable.
 - **A scan could hang** on a query that uses a variable made of many joined constants (AND-020).
 - **XPL-010** recognises a fully qualified `android.util.Log.d(...)`.
+- **XPL-020** could report a different line on each run when a function used a zip entry's name more than once,
+  so a baseline entry sometimes didn't match. It now always reports the first use. If your baseline holds a
+  later line, the finding shows up once more: accept it again.
 - **A symbolic link whose target is missing** was called a hard link and made `--fail-on-incomplete` fail.
   The report now lists it as a link, JSON has it in `scope.links_not_followed`, and it doesn't fail the run.
 
