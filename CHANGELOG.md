@@ -7,10 +7,11 @@ their own version (`rules_version`), shown in every report.
 
 - **Card data in logs (XPL-010):** now recognizes card numbers, magnetic-stripe data, PIN blocks, and security
   codes by name (`track2`, `pinBlock`) or by label (`"cardNo: $value"`), and reads an app's own loggers
-  (`LogUtil.e`, `PosLogger.d`) for them. In 36 public payment projects this adds 35 findings in 6 of them. 33 are
-  full card numbers, stripe data, or PIN blocks; 2 may be encrypted copies.
+  (`LogUtil.e`, `PosLogger.d`) for them in Kotlin, Java, Objective-C, and Dart. In 35 public payment projects this
+  adds 35 findings, in 5 of them. 33 are full card numbers, stripe data, or PIN blocks; 2 may be encrypted copies.
 - **Fewer false alarms (XPL-010):** a masked number (`maskCardNo(pan)`, `strPanMask`, `card.last4`) and a method's
-  name (`"onConfirmCardNo[…]"`) are no longer reported as a card number.
+  name (`"onConfirmCardNo[…]"`) are no longer reported as a card number. That removes 10 false alarms from one of the
+  same projects.
 - **Square application secrets (XPL-001)** are reported. Live and sandbox ones are masked in every report.
 - **App type:** NFC smart-card code (`IsoDep`, `NFCTagReaderSession`) alone no longer suggests `identity`. Payment and
   hardware-wallet apps use it too.

@@ -3,6 +3,7 @@
 structural helpers find the right function."""
 
 import os
+import tempfile
 import unittest
 
 from fake_secrets import FAKES
@@ -56,8 +57,21 @@ class Recall(unittest.TestCase):
 
 
 class CardDataInLogs(unittest.TestCase):
-    """Found in 36 public payment apps on 2026-12-27: full card numbers and PIN blocks that were missed, and masked
+    """Found in 35 public payment apps on 2026-12-27: full card numbers and PIN blocks that were missed, and masked
     numbers that were reported."""
+
+    def _logged(self, line, name="F.kt", header="class Reader"):
+        """What XPL-010 says about one line of code in a file of its own, or None."""
+        folder = {"kt": "app/src/main/java/a", "swift": "ios/App", "dart": "lib"}[name.rsplit(".", 1)[1]]
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, folder))
+            with open(os.path.join(root, folder, name), "w", encoding="utf-8") as f:
+                f.write(f"{header} {{}}\nfun f() {{\n{line}\n}}\n")
+            if folder == "lib":
+                with open(os.path.join(root, "pubspec.yaml"), "w", encoding="utf-8") as f:
+                    f.write("name: t\ndependencies:\n  flutter:\n    sdk: flutter\n")
+            hits = scan_dir(root, {"XPL-010"})
+        return hits[0].message if hits else None
 
     def _messages(self, variant):
         return {(h.location.path.rsplit("/", 1)[-1], h.location.line): h.message
@@ -76,8 +90,51 @@ class CardDataInLogs(unittest.TestCase):
         self.assertEqual(carddata.kind("track2Data", True), carddata.TRACK)
         for name in ("track2", "pan", "trackData"):
             self.assertIsNone(carddata.kind(name, False))
-        for name in ("span", "panel", "expand", "isCardNo", "maskedPan", "giftCardNumber", "cardNumberLength", "discard_no"):
+        for name in ("span", "panel", "expand", "isCardNo", "maskedPan", "encryptedPinBlock", "giftCardNumber", "cardNumberLength", "discard_no"):
             self.assertIsNone(carddata.kind(name, True), name)
+
+
+    def test_masking_words_hide_only_masked_card_data(self):
+        for line in ('Log.d(TAG, "n " + cardToken)', 'Log.d(TAG, "n " + discardedToken)', "Log.d(TAG, mask(password))",
+                     'Log.d(TAG, "n " + unmaskedCardNumber)', 'Log.d(TAG, "n " + encryptor.decrypt(cardNumber))',
+                     'Log.d(TAG, "p " + hashMapOf("n" to cardNumber))', 'Log.d(TAG, "r " + TokenRequest(cardNumber))',
+                     'Log.d(TAG, "card number: " + number.replace(" ", ""))'):
+            self.assertIsNotNone(self._logged(line), line)
+        for line in ("Log.d(TAG, mask(cardNumber))", "Log.d(TAG, CardMask.apply(cardNumber))",
+                     'Log.d(TAG, "n " + cardNumber.masked())', 'Log.d(TAG, "n " + aes.encrypt(cardNumber))',
+                     'Log.d(TAG, mask("cardNo=$cardNo"))', 'Log.d(TAG, "n " + sha256(cardNumber))'):
+            self.assertIsNone(self._logged(line), line)
+
+    def test_label_before_a_value(self):
+        for line in ('Log.d(TAG, "Card number is: " + number)', 'Log.d(TAG, "CVV entered: " + code)',
+                     'Log.d(TAG, "debit card details: " + d)', 'Log.d(TAG, "business credit card number: " + cc)',
+                     'Log.d(TAG, "member $name, card number: $cc")'):
+            self.assertIsNotNone(self._logged(line), line)
+        for line in ('Log.d("CreditCard", msg)', 'Log.d("CVV", response)', 'Log.d(TAG, "cvv: $isRequired")',
+                     'Log.d(TAG, "Card no: $count")', 'Log.d(TAG, "pin block: " + ret)', 'Log.d(TAG, "gift card no: " + c)',
+                     'Log.d(TAG, "x " + TextUtils.isEmpty(cvv))', 'Log.d(TAG, "x " + R.string.card_number)',
+                     'Log.d(TAG, "x " + saveCardNo(orderId))'):
+            self.assertIsNone(self._logged(line), line)
+        self.assertEqual(self._logged('NSLog("credit card: %@ cvv: %@", num, code)', "F.swift"),
+                         "A card number (`num`) is written to the log.")
+
+    def test_own_loggers_are_read_for_card_data_only(self):
+        for secret in ("authToken", "password"):
+            self.assertIsNone(self._logged(f'LogUtil.d(TAG, "x " + {secret})'), secret)
+        for name, line in (("F.kt", 'LogUtils.dTag(TAG, "x " + cardNo)'), ("F.dart", "_logger.d('cardNo $cardNo');"),
+                           ("F.dart", "Logger().d('cardNo $cardNo');")):
+            self.assertIsNotNone(self._logged(line, name), line)
+        self.assertIsNone(self._logged('AppLog.d("card " + cardNumber)', "F.swift"))
+
+    def test_pan_and_track_labels_need_a_file_about_cards(self):
+        for line in ('Log.d(TAG, "pan: $x")', 'Log.d(TAG, "track 1: $x")', 'Log.d(TAG, "pan: " + pan)'):
+            self.assertIsNone(self._logged(line, header="class CardHolder(v: View)"), line)
+            self.assertIsNone(self._logged(line, header="class PinPadView"), line)
+            self.assertIsNotNone(self._logged(line, header="class EmvReader"), line)
+        for line in ('"x " + pinBlock.toHexString()', '"x " + pan.toHex()', '"x " + track2EquivalentData'):
+            self.assertIsNotNone(self._logged(f"Log.d(TAG, {line})", header="class EmvReader"), line)
+        for name in ("idCardNo", "healthCardNo", "sdCardNo", "busCardNo"):
+            self.assertIsNone(self._logged(f'Log.d(TAG, "x " + {name})'), name)
 
 
 class Stability(unittest.TestCase):

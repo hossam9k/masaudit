@@ -54,6 +54,8 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-010", {K: "// emv\nval x = " + "Log" * (N // 3) + "\nval y = " + "track2Pan" * (N // 9) + "\n"}, True, "new"),
     ("XPL-010", {K: "// emv\n" + rep("println(mask(cardNumber, ")}, True, "new"),
     ("XPL-010", {K: "// emv\n" + rep("Log.d(t, \"pan:\" + pan[")}, True, "new"),
+    ("XPL-010", {K: "// emv\n" + rep("aLog.d(\n" * 40 + ('"' + "$a" * 20 + '"') * 5 + ")" * 40 + "\n")}, True, "5.0 s"),
+    ("XPL-010", {K: "// emv\n" + rep("println(\n" * 50 + "!pan" * 48 + ")" * 50 + "\n")}, True, "2.5 s"),
     ("XPL-011", {K: "".join(f'fun f{i}(k: ByteArray) {{ SecretKeySpec(k, "AES") }}\n' for i in range(N // 50))}, True,
      "6.4 s"),
     ("XPL-015", {K: "".join(f"fun k{i}(p: CharArray, s: ByteArray, n: Int) {{ PBEKeySpec(p, s, n, 256) }}\n"

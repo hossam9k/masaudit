@@ -88,7 +88,8 @@ class Evidence(unittest.TestCase):
         # A payment app and a hardware-wallet app read cards with the same APIs.
         self.assertEqual(clues_for({"a/Tap.kt": "val card = IsoDep.get(tag)",
                                     "ios/App/Tap.swift": "session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self)"}), [])
-        for code in ('val aid = "A0000002471001".hexToBytes()', "val aid = byteArrayOf(0xA0, 0x00, 0x00, 0x02, 0x47, 0x10, 0x01)",
+        for code in ('val aid = "A0000002471001".hexToBytes()', "byte[] aid = {(byte) 0xA0, 0x00, 0x00, 0x02, 0x47, 0x10, 0x01};",
+                     "val aid = byteArrayOf(0xA0.toByte(), 0x00, 0x00, 0x02, 0x47, 0x10, 0x01)", '"A0 00 00 02 47 10 01"',
                      "import 'package:dmrtd/dmrtd.dart';", "import NFCPassportReader", 'let aid = "e80704007f00070302"'):
             with self.subTest(code=code):
                 self.assertEqual([c.app_type for c in clues_for({"app/src/main/java/a/Code.kt": code})], ["identity"])

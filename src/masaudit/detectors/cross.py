@@ -374,7 +374,7 @@ RESTRICTED: List[Tuple[Pattern[str], str]] = [
     (re.compile(r"(?<![\w])[sr]k_live_[0-9A-Za-z]{20,}"),
      "A live Stripe secret or restricted key; it can move money on your account."),
     # The live format only: a `sandbox-sq0cs…` secret reaches test data, like Stripe's `sk_test_`.
-    (re.compile(r"(?<![\w-])sq0csp-[0-9A-Za-z_\-]{20,}"),
+    (re.compile(r"(?<![\w-])sq0csp-(?=[A-Za-z_\-]*\d)[0-9A-Za-z_\-]{20,}"),
      "A Square application secret; with it, someone can act as your app and reach your sellers' accounts."),
     (re.compile(r"(?<![\w])(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})"),
      "A GitHub token; it can read or change your repositories."),
@@ -1174,8 +1174,8 @@ LOG_CALL = re.compile(
 DART_LOG_CALL = re.compile(r"(?<![\w.])(?:print|debugPrint|debugPrintSynchronously|log|developer\.log)\s*\(")
 # An app's own logger: `LogUtil.e(`, `PosLogger.d(`, `AppLog.w(`, `logger.info(`. Read for card data only: for
 # other secrets, most of what real apps pass to these is a push token, which isn't one.
-WRAPPED_LOG = re.compile(r"(?:Log(?:ger|Utils?)?|(?<!\w)(?:logger|log|LOG))\s{0,4}\.\s{0,4}(?:v|d|i|w|e|wtf|verbose|debug|"
-                         r"info|warn|warning|error|trace)\s{0,4}\(")
+WRAPPED_LOG = re.compile(r"(?:Log(?:ger|Utils?)?|(?<![A-Za-z0-9])(?:logger|log|LOG|LOGGER))(?:\(\s?\))?\s{0,4}\.\s{0,4}(?:[vdiwe]Tag|"
+                         r"v|d|i|w|e|wtf|verbose|debug|info|warn|warning|error|trace)\s{0,4}\(")
 # The literals each log-call match starts with (`print` also starts `println`, `debugPrint` also starts
 # `debugPrintSynchronously`); every match therefore contains one of them.
 _STARTS[LOG_CALL] = ("android.util.Log.", "Log.", "Timber.", "System.", "print", "debugPrint", "NSLog",
@@ -1184,7 +1184,9 @@ _STARTS[DART_LOG_CALL] = ("print", "debugPrint", "log", "developer.")
 _STARTS[WRAPPED_LOG] = ("Log", "log", "LOG")
 SENSITIVE_WORD = re.compile(r"(?i)token|passw(?:or)?d|passwd|secret|authorization|bearer|card_?number|credit_?card|"
                             r"(?<![a-z])cvv|(?<![a-z])cvc(?![a-z])")
-_CARD_NAME = re.compile(r"(?i)card|cv[vc]")
+_OTHER_SECRET = re.compile(r"(?i)token|passw|secret|authorization|bearer")
+# A log call inside another's arguments is read again on its own, down to this depth.
+_MAX_NESTED_LOGS = 3
 SENSITIVE_IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 INTERP = re.compile(r"\$\{([^}]*)\}|\$([A-Za-z_]\w*)|\\\(([^)]*)\)")
 # Derived values that reveal nothing: a length, a null check, a masked tail, an expiry date.
@@ -1239,7 +1241,7 @@ def _secret_expr(expr: str, before: str) -> bool:
         return False                  # a constant naming an option (`$kOptionAllowDeepLinkPassword`), not its value
     if _SAFE_SUFFIX.search(e) or _WRAPPED.search(before):
         return False
-    if _CARD_NAME.search(secret_part) and carddata.is_masked(e):
+    if not _OTHER_SECRET.search(secret_part) and carddata.is_masked(e):
         return False
     if re.search(r"\bR\.string\.\w*$|getString\s*\(\s*R\.string\.\s*$", before + head):
         return False                  # an Android string resource ID, not a value
@@ -1304,14 +1306,20 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
         # os.Logger hides the values it logs by default, so Swift's own loggers aren't read.
         wrapped = [] if path.endswith(".swift") else [m for m in _finditer(WRAPPED_LOG, bare) if m.end() not in opened]
         calls = sorted(direct + wrapped, key=lambda m: m.start())
+        around: List[int] = []                  # where each log call around this one ends
         for k, m in enumerate(calls):
             line = ctx.line_of(bare, m.start())
             if line in seen:
                 continue                                    # this line is already reported
+            while around and around[-1] <= m.start():
+                around.pop()
+            if len(around) >= _MAX_NESTED_LOGS:
+                continue
             open_at = m.end() - 1
             close = _close_paren(bare, open_at)
             if bare[close:close + 1] != ")" and k + 1 < len(calls):
                 close = min(close, calls[k + 1].start())    # unclosed: its arguments end where the next call starts
+            around.append(close)
             if m.group(0).startswith("os_log") and "{public}" not in full[open_at:close]:
                 continue                                    # os_log redacts dynamic values by default
             args_code = bare[open_at:close]
@@ -1321,7 +1329,7 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
             # Sensitive names used as values (outside string literals).
             for w in SENSITIVE_IDENT.finditer(args_code) if m.end() in opened else ():
                 if not SENSITIVE_WORD.search(w.group(0)) or w.group(0) == "TAG" \
-                        or _CARD_NAME.search(w.group(0)) and carddata.is_masked("", w.start(), masked):
+                        or not _OTHER_SECRET.search(w.group(0)) and carddata.is_masked("", w.start(), masked):
                     continue
                 # Take the whole expression the name heads: `token.get().length()`, `x != null`.
                 rest = args_code[w.start():]
@@ -4439,22 +4447,28 @@ def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
         seen: Set[int] = set()
         lexical: Optional[bool] = None
         calls = list(JS_CONSOLE.finditer(bare))
+        around: List[int] = []
         for k, m in enumerate(calls):
             if m.group(1) in stripped:
                 continue                      # the release bundle drops this call
             line = ctx.line_of(bare, m.start())
             if line in seen:
                 continue                      # this line is already reported
+            while around and around[-1] <= m.start():
+                around.pop()
+            if len(around) >= _MAX_NESTED_LOGS:
+                continue
             open_at = m.end() - 1
             close = _close_paren(bare, open_at)
             if bare[close:close + 1] != ")" and k + 1 < len(calls):
                 close = min(close, calls[k + 1].start())    # unclosed: its arguments end where the next call starts
+            around.append(close)
             args_code, args_text = bare[open_at:close], full[open_at:close]
             masked = carddata.masked_ranges(args_code)
             names: List[str] = []
             for w in re.finditer(r"[A-Za-z_$][\w$]*", args_code):
                 if not SENSITIVE_WORD.search(w.group(0)) \
-                        or _CARD_NAME.search(w.group(0)) and carddata.is_masked("", w.start(), masked):
+                        or not _OTHER_SECRET.search(w.group(0)) and carddata.is_masked("", w.start(), masked):
                     continue
                 rest = args_code[w.start():]
                 expr = re.match(r"[\w$.]+(?:\(\s*\))?(?:\.[\w$]+(?:\(\s*\d*\s*\))?)*(?:\s*[!=]==?\s*\w+)?", rest)
