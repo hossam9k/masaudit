@@ -113,9 +113,10 @@ class Cli(unittest.TestCase):
         out = os.path.join(self.dir, "r.json")
         args = (proj, "--app-type", "banking", "--format", "json", "--output", out)
         code, _o, err = run_cli(*args, "--fail-on", "none", "--fail-on-incomplete")
+        scope = json.loads(read(out))["scope"]
+        self.assertEqual(scope["not_read"], [])
         self.assertEqual(code, 0)
         self.assertNotIn("weren't read", err)
-        scope = json.loads(read(out))["scope"]
         self.assertTrue(scope["complete"])
         self.assertEqual(scope["files_not_read"], 0)
         self.assertEqual([link["path"] for link in scope["links_not_followed"]], ["app/store-notes.txt"])

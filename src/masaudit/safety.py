@@ -75,9 +75,19 @@ def small_int(text: str) -> Optional[int]:
     return int(t)
 
 
+def _plain(path: str) -> str:
+    r"""A Windows path without its long-path prefix: `\\?\C:\app` and `C:\app` are the same place. realpath
+    can leave the prefix on a link whose target is missing."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\") and path[5:7] == ":\\":
+        return path[4:]
+    return path
+
+
 def is_within(root: str, path: str) -> bool:
-    root_real = os.path.realpath(root)
-    path_real = os.path.realpath(path)
+    root_real = _plain(os.path.realpath(root))
+    path_real = _plain(os.path.realpath(path))
     return path_real == root_real or path_real.startswith(root_real + os.sep)
 
 
