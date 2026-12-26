@@ -314,6 +314,45 @@ brackets, huge single lines, xcconfig files that include each other many times) 
 scans in well under a second. Audits since 0.6.0 found 18 such inputs that took from 3 seconds to
 hours; more may exist in code no audit has reached. `scripts/benchmark.py` times a scan per rule.
 
+## 0.8.2 compared with 0.8.1
+
+Ten open-source Android apps, scanned with both versions on 2026-12-26, whole repository, as a banking app
+so that every rule runs. The numbers are all findings in the JSON report, in every bucket.
+
+| App | Commit | 0.8.1 | 0.8.2 |
+|---|---|---|---|
+| [Anki-Android](https://github.com/ankidroid/Anki-Android) | [`7f00fe0548`](https://github.com/ankidroid/Anki-Android/tree/7f00fe0548fb9288dfa23e5ba8603bb3f51a19ce) | 69 | 69 |
+| [AntennaPod](https://github.com/AntennaPod/AntennaPod) | [`e696b5cb6a`](https://github.com/AntennaPod/AntennaPod/tree/e696b5cb6a2360c369443afd09e6449dc7d54725) | 43 | 43 |
+| [Catima](https://github.com/CatimaLoyalty/Android) | [`291ce79b70`](https://github.com/CatimaLoyalty/Android/tree/291ce79b70fceabc73042bf7613fb13060af00fc) | 45 | 45 |
+| [DuckDuckGo](https://github.com/duckduckgo/Android) | [`a6bc491bc0`](https://github.com/duckduckgo/Android/tree/a6bc491bc06cf7b5b057db24ade62796196001c8) | 448 | 448 |
+| [NewPipe](https://github.com/TeamNewPipe/NewPipe) | [`da0f329abc`](https://github.com/TeamNewPipe/NewPipe/tree/da0f329abcd316aa57122bc96034376ab0a8926f) | 68 | 68 |
+| [Nextcloud](https://github.com/nextcloud/android) | [`14d0a9fddd`](https://github.com/nextcloud/android/tree/14d0a9fddd806ae32d9c4e77e8bd8157b5aa0782) | 41 | 41 |
+| [OsmAnd](https://github.com/osmandapp/OsmAnd) | [`1355fa3a83`](https://github.com/osmandapp/OsmAnd/tree/1355fa3a8356e8e5cd8ddf001f9f866d033046e7) | 121 | 120 |
+| [Signal](https://github.com/signalapp/Signal-Android) | [`c05596c69b`](https://github.com/signalapp/Signal-Android/tree/c05596c69b6af86bd7383ff32c30090f6d80d0d2) | 36 | 36 |
+| [Thunderbird](https://github.com/thunderbird/thunderbird-android) | [`fb74f0127d`](https://github.com/thunderbird/thunderbird-android/tree/fb74f0127de26d34b8ce0ea5897ed500ec32c389) | 55 | 55 |
+| [WordPress](https://github.com/wordpress-mobile/WordPress-Android) | [`8bc976c197`](https://github.com/wordpress-mobile/WordPress-Android/tree/8bc976c19713780a8d92012935427e4491d872d9) | 60 | 57 |
+| **Total** | | **986** | **982** |
+
+0.8.2 adds no finding. The four that are gone are AND-020 false alarms, a boolean or a number in a query:
+`ReaderBlogTable.java` lines 204, 212, and 243 in WordPress, and `SQLiteTileSource.java` line 428 in OsmAnd.
+An AI reviewer read each one in its source; no independent person has.
+
+In OsmAnd, 0.8.1 reports one XPL-020 finding at line 372 or 375 of `DownloadFileHelper.java`, at random. 0.8.2
+fixed that and always reports line 372, so your comparison can show that finding as moved.
+
+This compares two versions. It doesn't show how many of the other findings are right, and these apps have no
+example of the SQL injection that 0.8.2 misses (see the [changelog](https://github.com/hossam9k/masaudit/blob/main/CHANGELOG.md)).
+
+To repeat it for one app, with the versions on PyPI:
+
+```bash
+git init app && cd app
+git fetch --depth 1 https://github.com/wordpress-mobile/WordPress-Android 8bc976c19713780a8d92012935427e4491d872d9
+git checkout FETCH_HEAD
+uvx masaudit@0.8.1 . --app-type banking --format json --output ../old.json
+uvx masaudit@0.8.2 . --app-type banking --format json --output ../new.json
+```
+
 ## What this doesn't measure
 
 - **Recall on real apps.** The recall apps above are deliberately vulnerable samples. No scanner sees

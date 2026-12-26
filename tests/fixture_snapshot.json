@@ -627,6 +627,9 @@
   "XPL-039": 1,
   "XPL-040": 1
  },
+ "AND-020/vulnerable_sibling_getter": {
+  "AND-020": 3
+ },
  "AND-020/vulnerable_text_id": {
   "AND-020": 2
  },
