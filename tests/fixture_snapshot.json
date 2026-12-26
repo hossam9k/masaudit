@@ -3780,6 +3780,9 @@
   "XPL-039": 1,
   "XPL-040": 1
  },
+ "XPL-001/square": {
+  "XPL-001": 1
+ },
  "XPL-001/vulnerable": {
   "XPL-001": 9
  },
@@ -3866,6 +3869,17 @@
  },
  "XPL-009/vulnerable_after_namespaces": {
   "XPL-009": 1
+ },
+ "XPL-010/card_data": {
+  "XPL-010": 9
+ },
+ "XPL-010/card_data_clean": {},
+ "XPL-010/card_data_js": {
+  "RN-015": 1,
+  "XPL-010": 3
+ },
+ "XPL-010/card_data_js_clean": {
+  "RN-015": 1
  },
  "XPL-010/clean": {},
  "XPL-010/debug": {

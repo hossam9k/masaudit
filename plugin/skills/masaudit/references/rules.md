@@ -2471,11 +2471,11 @@ Rules version 2.4.3, 214 rules. Severity applies when the app's profile includes
 
 **Severity:** medium · **Profiles:** MAS-L1 · **Confidence:** manual · **Effort:** minutes
 
-**Why it matters:** A token in a log line is a token on disk. Logs reach `adb logcat`, bug reports, and crash reporters that upload recent lines.
+**Why it matters:** A secret in a log line is a secret on disk. Logs reach `adb logcat`, bug reports, and crash reporters that upload recent lines. Payment-card data is worse: PCI DSS counts logs as storage, and it forbids keeping a security code, magnetic-stripe data, or a PIN block after the payment is authorized.
 
-**Fix:** Remove the value from the message. Plant a release logging tree that drops everything below error, and strip `Log.v/d/i` with R8's `-assumenosideeffects`. On iOS, remove debug logging from release builds; where a log line stays, use `Logger` and leave dynamic values at the default `.private` privacy, never `privacy: .public` for a token.
+**Fix:** Remove the value from the message; for a card, log at most the last four digits. Plant a release logging tree that drops everything below error, and strip `Log.v/d/i` with R8's `-assumenosideeffects`. On iOS, remove debug logging from release builds; where a log line stays, use `Logger` and leave dynamic values at the default `.private` privacy, never `privacy: .public` for a token.
 
-**Verify:** Install a release build, sign in, and watch `adb logcat` (or Console.app on iOS): no token or password should appear.
+**Verify:** Install a release build, sign in (and take a test payment, if the app accepts cards), and watch `adb logcat` or, on iOS, Console.app: no token, password, or full card number should appear.
 
 **IDs:** MASWE-0005 · MASVS-STORAGE-2 · MASTG-TEST-0203 · MASTG-TEST-0231 · MASTG-TEST-0296 · MASTG-TEST-0297
 

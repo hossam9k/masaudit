@@ -40,6 +40,7 @@ CASES = [  # (rule, files)
     ("XPL-043", {J: "const PASS = 'x1y2z3';\n" + rep("p === PASS;\n")}),
     ("XPL-009", {J: rep("fetch('http://a.b") + rep("'http://' + ")}),
     ("XPL-010", {J: rep("console.log('token =', token, ") + rep("console.log(")}),
+    ("XPL-010", {J: "// emv\n" + rep("console.log('pan', mask(cardNumber, pan, ")}),
     ("XPL-012", {J: "import Clipboard from '@react-native-clipboard/clipboard';\n" + rep("Clipboard.setString(t")
                  + rep("const t = 1;\nClipboard.setString(t);\n")}),
     ("XPL-004", {J: rep("mode.ECB ")}),

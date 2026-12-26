@@ -286,7 +286,7 @@ def has_control(path: str) -> bool:
     return bool(_CONTROL.search(path)) or "\n" in path or "\r" in path
 _KNOWN_TOKEN = re.compile(
     r"(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{35}|sk-[A-Za-z0-9_\-]{20,}"
-    r"|gh[pousr]_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{10,}"
+    r"|gh[pousr]_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]{10,}|(?:sandbox-)?sq0cs[pb]-[0-9A-Za-z_\-]{20,}"
 )
 _LONG_VALUE = re.compile(r"[A-Za-z0-9+/_\-]{32,}={0,2}")
 # Values next to a name that says they are secret, whatever detector matched the line: a quoted value

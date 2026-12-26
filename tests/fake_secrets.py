@@ -16,6 +16,8 @@ FAKES = {
     "FAKE_RN002_SENTRY": "sntrys_" + "eyJpYXQiOjE3MDAwMDAwMDB9" + "_Qm9n5Tz2Lr8Vx4Kc7Wd1Ys",
     "FAKE_RN019_NPM": "npm_" + "Zq8Lr2Vt6Yx1Nc4Bm7Ka9Wd3Fs5Gh0Jp4Tx2",
     "FAKE_GITHUB_TOKEN": "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+    "FAKE_SQUARE_SECRET": "sq0" + "csp-" + "Zq8Lr2Vt6Yx1Nc4Bm7Ka9Wd3Fs5Gh0Jp-_4Tx2Rw6Uy",
+    "FAKE_SQUARE_SANDBOX": "sandbox-sq0" + "csb-" + "Zq8Lr2Vt6Yx1Nc4Bm7Ka9Wd3Fs5Gh0Jp",
     "FAKE_SLACK_BOT": "xoxb-" + "1234567890-abcdefghij",
 }
 
