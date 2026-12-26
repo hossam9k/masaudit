@@ -3,6 +3,24 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+**Five cases where a report said less than it should.** Rules 2.4.1, 214 rules. No rule was added or
+removed, and no fingerprint changes, so a baseline from 0.8.1 keeps matching. A scan can report findings
+that 0.8.1 missed.
+
+- **Nothing to scan is no longer a pass.** A folder with no supported platform or CI files, such as one that
+  holds only an APK, printed "No open findings to fix." and exited 0. The report now says nothing was
+  scanned, `scope.complete` is `false`, and masaudit exits with code 1, with or without `--fail-on`. **A CI
+  job that scans such a folder will start to fail:** point it at the app's source folder.
+- **XPL-001** also reads Android value resources (`res/values*/*.xml`), so a secret pasted into
+  `strings.xml` is reported.
+- **AND-020** follows a query built into a variable and then passed to `rawQuery` or `execSQL`, when the
+  assignment is in the same function.
+- **XPL-010** recognises a fully qualified `android.util.Log.d(...)`.
+- **A symbolic link whose target is missing** was called a hard link and made `--fail-on-incomplete` fail.
+  The report now lists it as a link, JSON has it in `scope.links_not_followed`, and it doesn't fail the run.
+
 ## 0.8.1 — 2026-12-25
 
 **Advice brought up to date, and links to the book's new sections.** Rules 2.4.1, 214 rules. No rule was

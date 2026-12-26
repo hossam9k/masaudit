@@ -2637,68 +2637,34 @@ def _referenced_xml(ctx: Context, meta_name: str) -> Set[str]:
 
 
 _EXTERNAL_PATHS = {"external-path", "external-cache-path", "external-media-path", "external-files-path"}
-_NOT_EXPORTED = (" The provider is declared android:exported=\"false\", so another app can only read a URI this "
-                 "app grants it, which narrows the exposure to what it chooses to share.")
-
-
-def _private_file_providers(ctx: Context) -> Set[str]:
-    """xml resource names whose FileProvider is declared android:exported=\"false\".
-
-    Only an explicit `false` counts: a provider with no intent filter defaults to not exported too, but
-    saying so in the manifest is the deliberate choice this reads."""
-    def compute() -> Set[str]:
-        out: Set[str] = set()
-        for _path, root in _manifests(ctx):
-            for c in manifest.components(root, ("provider",)):
-                exported = c.get("android:exported")
-                if exported is None or xmlsafe.is_true(exported):
-                    continue
-                for md in c.children:
-                    if md.tag == "meta-data" and md.get("android:name") == "android.support.FILE_PROVIDER_PATHS":
-                        res = (md.get("android:resource") or "").strip()
-                        if res.startswith("@xml/"):
-                            out.add(res[5:])
-        return out
-    return _memo(ctx, "private_file_providers", compute)
-
-
-def _paths_message(el, raw: str, p: str) -> Tuple[Optional[str], str]:
-    """The finding for one <paths> child, and a severity when it's lower than the rule's ("" keeps it)."""
-    if el.tag == "root-path":
-        if re.match(r"(?:storage|sdcard|mnt)(?:/|$)", p):
-            return (f"<root-path path=\"{raw}\"> shares /{p} and every file under it "
-                    "(lower impact: shared storage isn't private to the app).", "medium")
-        if p:
-            return f"<root-path path=\"{raw}\"> shares /{p} and every file under it.", ""
-        return "<root-path> shares the whole device filesystem.", ""
-    if p == "" and el.tag in _EXTERNAL_PATHS:
-        return (f"<{el.tag} path=\"{raw}\"> shares an entire external storage directory (lower impact: "
-                "files there aren't private to the app).", "medium")
-    if p == "" and el.tag in ("files-path", "cache-path"):
-        return f"<{el.tag} path=\"{raw}\"> shares the app's whole private {el.tag[:-5]} directory.", ""
-    return None, ""
 
 
 @detector("android_file_provider_paths")
 def file_provider_paths(ctx: Context, rule: Rule) -> Iterable[Hit]:
     referenced = _referenced_xml(ctx, "android.support.FILE_PROVIDER_PATHS")
-    private = _private_file_providers(ctx)
     for path, root in _res_xml(ctx, "paths"):
-        name = path.rsplit("/", 1)[-1][:-4]
-        if referenced and name not in referenced:
+        if referenced and path.rsplit("/", 1)[-1][:-4] not in referenced:
             continue
-        narrowed = name in private
         for el in root.children:
             raw = el.get("path") or ""
             p = re.sub(r"^(?:\./?|/+)", "", raw.strip()).rstrip("/")
             p = "" if p == "." else p
-            message, severity = _paths_message(el, raw, p)
-            if message is None:
-                continue
-            if narrowed:
-                yield _hit(ctx, path, el.line, message + _NOT_EXPORTED, severity="medium")
-            else:
-                yield _hit(ctx, path, el.line, message, severity=severity)
+            if el.tag == "root-path":
+                if re.match(r"(?:storage|sdcard|mnt)(?:/|$)", p):
+                    yield _hit(ctx, path, el.line, f"<root-path path=\"{raw}\"> shares /{p} and every file under it "
+                                                   "(lower impact: shared storage isn't private to the app).",
+                               severity="medium")
+                elif p:
+                    yield _hit(ctx, path, el.line, f"<root-path path=\"{raw}\"> shares /{p} and every file under it.")
+                else:
+                    yield _hit(ctx, path, el.line, "<root-path> shares the whole device filesystem.")
+            elif p == "" and el.tag in _EXTERNAL_PATHS:
+                yield _hit(ctx, path, el.line,
+                           f"<{el.tag} path=\"{raw}\"> shares an entire external storage directory (lower impact: "
+                           "files there aren't private to the app).", severity="medium")
+            elif p == "" and el.tag in ("files-path", "cache-path"):
+                yield _hit(ctx, path, el.line,
+                           f"<{el.tag} path=\"{raw}\"> shares the app's whole private {el.tag[:-5]} directory.")
 
 
 _START = re.compile(r"\b(?:startActivit(?:y|yForResult|ies)|startService|startForegroundService|sendBroadcast"

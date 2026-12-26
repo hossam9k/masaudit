@@ -121,7 +121,7 @@ def scope_dict(project) -> dict:
         "links_not_followed": [{"path": _shown(p), "reason": why}
                                for p, why in list(getattr(project, "links", []))[:MAX_LISTED_SKIPS]],
         "excluded_by_pattern": [{"pattern": g, "files": c} for g, c in getattr(project, "excluded", {}).items()],
-        "complete": not skipped,
+        "complete": not skipped and bool(project.platforms),
     }
 
 

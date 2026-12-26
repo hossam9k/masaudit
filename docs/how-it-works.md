@@ -109,7 +109,10 @@ finding.
   larger repository, scan each app's folder separately. A file with a source file's name but binary
   content isn't read either. The report's *Residual risk* section lists every source or config file it
   skipped, and why, and how many files each `exclude` glob left out; `--fail-on-incomplete` turns a
-  skipped file into a failed run.
+  skipped file into a failed run. A symbolic link whose target is missing is listed there too, but it
+  doesn't fail the run, because there is no file to read.
+- **Nothing to scan:** a folder with no supported platform or CI files, such as one that holds only an
+  APK, is never a clean result. The report says nothing was scanned, and masaudit exits with code 1.
 - **Where it runs:** see [Install and upgrade](install.md).
 
 It can't see your server, how the app behaves at runtime, or your business logic, which is where many
