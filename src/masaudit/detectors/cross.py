@@ -2257,7 +2257,7 @@ def zip_slip(ctx: Context, rule: Rule) -> Iterable[Hit]:
         entries = {g for m in _ZIP_ENTRY_VAR.finditer(blank) for g in m.groups() if g}
         if not entries:
             continue
-        reported: Set[int] = set()
+        first: Dict[int, int] = {}            # function -> its first use of an entry's name, the one reported
         guarded: dict = {}                    # (start, end) of a function -> it checks the path; once each
         for entry in entries:
             name_vars = {entry + r"\s*\.\s*(?:name|getName\s*\(\s*\))"}
@@ -2275,10 +2275,9 @@ def zip_slip(ctx: Context, rule: Rule) -> Iterable[Hit]:
                             r"contains\s*\(\s*\"\.\.\"", code[start:end]))
                     if guarded[(start, end)]:
                         continue
-                    if start in reported:
-                        continue
-                    reported.add(start)
-                    yield _hit_at(ctx, path, code, m.start(), msg, blank)
+                    first[start] = min(m.start(), first.get(start, m.start()))
+        for at in sorted(first.values()):
+            yield _hit_at(ctx, path, code, at, msg, blank)
     for path, code, blank in _files_with(ctx, DART, ("package:archive",)):
         for m in re.finditer(r"\bjoin\s*\([^;\n]*?\b(\w+)\s*\.\s*name\b|['\"][^'\"\n]*\$\{?\w+\}?/\$\{(\w+)\.name\}",
                              code):

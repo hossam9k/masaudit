@@ -3977,6 +3977,9 @@
   "XPL-019": 4
  },
  "XPL-020/clean": {},
+ "XPL-020/several_names": {
+  "XPL-020": 1
+ },
  "XPL-020/vulnerable": {
   "XPL-020": 3
  },
