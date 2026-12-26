@@ -3116,6 +3116,42 @@ def _numeric_here(expr: str, blank: str, idx: int) -> bool:
     return bool(re.search(rf"\b{_JAVA_NUMBER}\s+{name}\b|\b{name}\s*:\s*{_KOTLIN_NUMBER}\b", scope))
 
 
+_CONSTRUCTOR = re.compile(r"\s*(?:<[^<>(){}]*>\s*)?(?:(?:(?:private|protected|internal|public)\s+)?constructor\s*)?\(")
+_NO_CLASS_BODY = re.compile(r"[;}=]|\b(?:class|interface|object|enum|fun|val|var|typealias)\b")
+_MAX_SAME_NAME = 8            # more classes or types of one name than this is crafted code
+
+
+def _own_members(blank: str, name: str) -> List[str]:
+    """For each class `name` declared in the text: its constructor and the top level of its body, without the
+    code of its methods or nested classes."""
+    out: List[str] = []
+    for m in re.finditer(rf"\b(?:class|object|interface)\s+{re.escape(name)}\b", blank):
+        if len(out) > _MAX_SAME_NAME:
+            break
+        parts, at = [], m.end()
+        ctor = _CONSTRUCTOR.match(blank, at)
+        if ctor:
+            at = _match(blank, ctor.end() - 1, "(", ")") + 1
+            parts.append(blank[ctor.end():at - 1])
+        brace = blank.find("{", at, at + _MAX_ARGS_SPAN)
+        if brace != -1 and not _NO_CLASS_BODY.search(blank, at, brace):
+            depth, start = 1, brace + 1
+            for b in re.compile(r"[{}]").finditer(blank, brace + 1):
+                if b.group() == "{":
+                    if depth == 1:
+                        parts.append(blank[start:b.start()])
+                    depth += 1
+                else:
+                    depth -= 1
+                    if depth == 0:
+                        parts.append(blank[start:b.start()])
+                        break
+                    if depth == 1:
+                        start = b.end()
+        out.append("\n".join(parts))
+    return out
+
+
 def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
     """`feed.getId()` where every class `feed` is declared as in this file is in the project and returns a number."""
     m = re.fullmatch(r"(\w+)\.(get([A-Z])(\w*))\(\)", expr.strip())
@@ -3123,10 +3159,20 @@ def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
         return False
     var, getter = re.escape(m.group(1)), m.group(2)
     types = {a or b for a, b in re.findall(rf"\b([A-Z]\w*)(?:<[^<>;(){{}}]*>)?\s+{var}\b|\b{var}\s*:\s*([A-Z]\w*)", code)}
-    _subs, _sup, files = _class_index(ctx)
+    if not types or len(types) > _MAX_SAME_NAME:
+        return False
     prop = m.group(3).lower() + m.group(4)
-    number = re.compile(rf"\b{_JAVA_NUMBER}\s+{getter}\s*\(|\bva[lr]\s+{prop}\s*:\s*{_KOTLIN_NUMBER}\b")
-    return bool(types) and all(any(number.search(ctx.code(f, False) or "") for f in files.get(t, [])) for t in types)
+    number = re.compile(rf"\b{_JAVA_NUMBER}\s+{getter}\s*\(\s*\)|\bva[lr]\s+{prop}\s*:\s*{_KOTLIN_NUMBER}\b")
+    _subs, _sup, files = _class_index(ctx)
+
+    def returns_number(cls: str) -> bool:
+        paths = sorted(set(files.get(cls, [])))
+        if not paths or len(paths) > _MAX_SAME_NAME:
+            return False
+        declared = [own for f in paths for own in _own_members(ctx.code(f, False) or "", cls)]
+        return 0 < len(declared) <= _MAX_SAME_NAME and all(number.search(own) for own in declared)
+
+    return all(_memo(ctx, ("numeric_getter", t, getter), lambda t=t: returns_number(t)) for t in sorted(types))
 
 
 _SQL_VAR = re.compile(r"\s*([A-Za-z_]\w*)\s*$")

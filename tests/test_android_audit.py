@@ -48,6 +48,10 @@ class Precision(unittest.TestCase):
         # The same shapes with text types: a String getId(), and a name another function uses for a number.
         self.assertEqual(severities("AND-020", "vulnerable_text_id"),
                          {("Notes.java", 7): "high", ("Notes.java", 11): "high"})
+        # A getter that returns a number in another class of the same file, in a nested class, or in an overload
+        # says nothing about this one. The numeric getters next to them stay quiet.
+        self.assertEqual(severities("AND-020", "vulnerable_sibling_getter"),
+                         {("Store.java", 23): "high", ("Orders.java", 7): "high", ("Accounts.java", 7): "high"})
 
     def test_file_provider_not_exported_stays_high(self):
         # AndroidX's FileProvider throws unless it is android:exported="false", so that attribute says nothing

@@ -3,11 +3,19 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+- **AND-020 missed SQL injection that 0.8.1 reported.** 0.8.2 skips `user.getId()` when the getter returns a
+  number, but it looked for the getter in the whole file that declares the class. A numeric `getId()` in another
+  class of that file, in a nested class, or in an overload hid a `getId()` that returns text. It now reads only the
+  class's own members.
+
 ## 0.8.2 — 2026-12-26
 
 **A scan can't hang or change between runs, and a report no longer looks cleaner than it should.** Rules 2.4.2,
 214 rules. No rule was added or removed. A baseline from 0.8.1 keeps matching, except for some XPL-020
-findings (below). On ten open-source apps, 0.8.2 adds no finding and drops four false alarms.
+findings (below). On ten open-source apps, 0.8.2 adds no finding and drops four false alarms
+([apps, commits, and results](docs/precision.md#082-compared-with-081)).
 
 ### Before you upgrade
 
