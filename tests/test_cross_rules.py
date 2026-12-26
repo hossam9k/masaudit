@@ -119,8 +119,8 @@ class CardDataInLogs(unittest.TestCase):
                          "A card number (`num`) is written to the log.")
 
     def test_own_loggers_are_read_for_card_data_only(self):
-        for secret in ("authToken", "password"):
-            self.assertIsNone(self._logged(f'LogUtil.d(TAG, "x " + {secret})'), secret)
+        for variable in ("authToken", "password"):
+            self.assertIsNone(self._logged(f'LogUtil.d(TAG, "x " + {variable})'), variable)
         for name, line in (("F.kt", 'LogUtils.dTag(TAG, "x " + cardNo)'), ("F.dart", "_logger.d('cardNo $cardNo');"),
                            ("F.dart", "Logger().d('cardNo $cardNo');")):
             self.assertIsNotNone(self._logged(line, name), line)
