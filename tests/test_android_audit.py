@@ -35,6 +35,19 @@ class Precision(unittest.TestCase):
     def test_sql_built_in_a_variable(self):
         # The query is assembled into a String, then handed to rawQuery: the same query as one built inline.
         self.assertEqual(severities("AND-020", "from_variable"), {("Dao.java", 8): "high"})
+        # Java often starts the next line with the `+`; the value goes on to the `;`.
+        self.assertEqual(severities("AND-020", "from_variable_lines"),
+                         {("Search.java", 10): "high", ("Search.java", 16): "high", ("Labels.kt", 7): "high"})
+
+    def test_sql_values_that_cannot_hold_text(self):
+        # Booleans turned into SQL, a multiplication, a constant, and numbers by their declared type, as in
+        # WordPress, Signal, and AntennaPod.
+        self.assertEqual(severities("AND-020", "clean_values_without_text"), {})
+
+    def test_sql_id_that_is_text(self):
+        # The same shapes with text types: a String getId(), and a name another function uses for a number.
+        self.assertEqual(severities("AND-020", "vulnerable_text_id"),
+                         {("Notes.java", 7): "high", ("Notes.java", 11): "high"})
 
     def test_file_provider_not_exported_stays_high(self):
         # AndroidX's FileProvider throws unless it is android:exported="false", so that attribute says nothing
