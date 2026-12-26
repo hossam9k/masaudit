@@ -106,7 +106,10 @@ class Cli(unittest.TestCase):
         shutil.copytree(VULN, proj)
         os.makedirs(os.path.join(proj, "store-metadata"))
         # Points inside the checkout, at a file only the release job generates: a link, not an unread file.
-        os.symlink("../store-metadata/notes.txt", os.path.join(proj, "app", "store-notes.txt"))
+        try:
+            os.symlink("../store-metadata/notes.txt", os.path.join(proj, "app", "store-notes.txt"))
+        except OSError:
+            self.skipTest("symlinks unavailable")
         out = os.path.join(self.dir, "r.json")
         args = (proj, "--app-type", "banking", "--format", "json", "--output", out)
         code, _o, err = run_cli(*args, "--fail-on", "none", "--fail-on-incomplete")

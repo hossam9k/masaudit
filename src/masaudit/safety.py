@@ -92,6 +92,7 @@ def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
     """
     out: List[str] = []
     root = os.path.abspath(root)
+    root_real = os.path.realpath(root)
 
     def skip(full: str, reason: str) -> None:
         if skipped is not None:
@@ -131,7 +132,9 @@ def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
                 skip(full, "name isn't valid UTF-8")    # it couldn't be written to a report
                 continue
             if os.path.islink(full):
-                if not is_within(root, full):
+                # From the resolved root: on Windows, a link whose target is missing resolves to the spelling
+                # of the path it was reached by, such as a short name (RUNNER~1), and would look outside.
+                if not is_within(root_real, os.path.join(root_real, rel)):
                     skip(full, "symbolic link to a file outside the folder")
                     continue
                 if not os.path.exists(full):
