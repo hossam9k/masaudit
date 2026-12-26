@@ -3,30 +3,38 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.8.2 — 2026-12-26
 
-**Five cases where a report said less than it should.** Rules 2.4.1, 214 rules. No rule was added or
-removed, and no fingerprint changes, so a baseline from 0.8.1 keeps matching. A scan can report findings
-that 0.8.1 missed, and drops some false alarms.
+**A scan can't hang or change between runs, and a report no longer looks cleaner than it should.** Rules 2.4.2,
+214 rules. No rule was added or removed. A baseline from 0.8.1 keeps matching, except for some XPL-020
+findings (below). On ten open-source apps, 0.8.2 adds no finding and drops four false alarms.
+
+### Before you upgrade
 
 - **Nothing to scan is no longer a pass.** A folder with no supported platform or CI files, such as one that
   holds only an APK, printed "No open findings to fix." and exited 0. The report now says nothing was
   scanned, `scope.complete` is `false`, and masaudit exits with code 1, with or without `--fail-on`. **A CI
   job that scans such a folder will start to fail:** point it at the app's source folder.
-- **XPL-001** also reads Android value resources (`res/values*/*.xml`), so a secret pasted into
-  `strings.xml` is reported.
-- **AND-020** follows a query built into a variable and then passed to `rawQuery` or `execSQL`, when the
-  assignment is in the same function.
-  It also stops reporting values that can't hold text: a boolean turned into SQL (`boolToSql(seen)`), a
-  number by its declared type (`feed.getId()` when it returns `long`), and a constant or a multiplication
-  held in a variable.
-- **A scan could hang** on a query that uses a variable made of many joined constants (AND-020).
-- **XPL-010** recognises a fully qualified `android.util.Log.d(...)`.
 - **XPL-020** could report a different line on each run when a function used a zip entry's name more than once,
   so a baseline entry sometimes didn't match. It now always reports the first use. If your baseline holds a
   later line, the finding shows up once more: accept it again.
+
+### Fixed
+
+- **A scan could hang** on a query that uses a variable made of many joined constants (AND-020).
+- **AND-020** no longer reports values that can't hold text: a boolean turned into SQL (`boolToSql(seen)`), a
+  number by its declared type (`feed.getId()` when it returns `long`), and a constant or a multiplication
+  held in a variable.
 - **A symbolic link whose target is missing** was called a hard link and made `--fail-on-incomplete` fail.
   The report now lists it as a link, JSON has it in `scope.links_not_followed`, and it doesn't fail the run.
+
+### Found now, missed before
+
+- **XPL-001** also reads Android value resources (`res/values*/*.xml`), so a secret pasted into
+  `strings.xml` is reported.
+- **AND-020** follows a query built into a variable and then passed to `rawQuery` or `execSQL`, when the
+  assignment is in the same function. It doesn't follow `+=`.
+- **XPL-010** recognises a fully qualified `android.util.Log.d(...)`.
 
 ## 0.8.1 — 2026-12-25
 
