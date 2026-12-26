@@ -6,8 +6,8 @@
 Output docs/demo.gif
 Set Shell "bash"
 Set FontSize 16
-Set Width 1600
-Set Height 900
+Set Width 1320
+Set Height 860
 Set Padding 24
 Set Theme "GitHub Dark"
 Set TypingSpeed 35ms
