@@ -122,6 +122,10 @@ def _verdict(result) -> str:
     app = result.profile.app_type
     fbr, soon = c["fix-before-release"], c["fix-soon"]
     also = _also(c)
+    if not result.project.platforms:
+        return ("**Verdict: nothing was scanned.** No Android, iOS, Kotlin Multiplatform, React Native, Flutter, or CI "
+                "files were found, so no check ran. This is not a clean result: point masaudit at an app's source "
+                "folder.")
     if fbr:
         tail = f", plus {soon} to fix soon" if soon else ""
         return (f"**Verdict: not ready to release.** {fbr} issue{'s' if fbr != 1 else ''} to fix "
@@ -321,6 +325,12 @@ def _residual_section(result) -> List[str]:
     excluded = excluded_line(result.project)
     if excluded:
         out += [f"{text(excluded)} Their security wasn't checked.", ""]
+    links = list(getattr(result.project, "links", []))
+    if links:
+        shown = ", ".join(p for p, _why in links[:3]) + (f", and {len(links) - 3} more" if len(links) > 3 else "")
+        out += [f"{len(links)} symbolic link{'s' if len(links) != 1 else ''} point at files that aren't in this "
+                f"checkout ({text(shown)}), so they weren't read. They belong to another folder or repository, not "
+                "to this one.", ""]
     if manual:
         out += ["Findings that need a person (or your AI assistant) to confirm:", ""]
         out += [f"- {text(f.rule.title)} at {where(f)}" for f in sorted(manual, key=sort_key)]

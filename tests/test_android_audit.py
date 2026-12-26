@@ -32,6 +32,19 @@ class Precision(unittest.TestCase):
         self.assertEqual({k: f.effective_severity for k, f in got.items()}, {("DBUpgrader.java", 10): "low"})
         self.assertIn("read back from the database", got[("DBUpgrader.java", 10)].message)
 
+    def test_sql_built_in_a_variable(self):
+        # The query is assembled into a String, then handed to rawQuery: the same query as one built inline.
+        self.assertEqual(severities("AND-020", "from_variable"), {("Dao.java", 8): "high"})
+
+    def test_file_provider_declared_not_exported(self):
+        # Another app can only read a URI this app grants it, so it isn't a release blocker.
+        got = found("AND-016", "private_provider")
+        self.assertEqual({k: f.effective_severity for k, f in got.items()},
+                         {("provider_paths.xml", 3): "medium", ("provider_paths.xml", 4): "medium"})
+        for f in got.values():
+            self.assertEqual(f.bucket, "fix-soon")
+            self.assertIn('android:exported="false"', f.message)
+
     def test_object_input_stream(self):
         self.assertEqual(severities("AND-032", "clean_hardened_and_clone"), {})
         self.assertEqual(severities("AND-032", "clean_dead_code"), {})

@@ -76,6 +76,8 @@ def render(result, report_path: Optional[str] = None, color: bool = False) -> st
             loc = f"{f.location.path}:{f.location.line}" if f.location.line else (f.location.path or "project")
             sev = _c(color, f.effective_severity, a(f"[{f.effective_severity}]"))
             lines.append(f"  {i}. {sev} {a(f'{f.rule.title} ({f.rule.id}) - {loc}')}")
+    elif not result.project.platforms:
+        lines += ["", "Nothing was scanned: no supported platform was found, so this is not a clean result."]
     else:
         lines += ["", "No open findings to fix." + (_soft_tail(c) or (" Check your app type first (see the warning above)."
                                                                 if result.profile.warnings else ""))]

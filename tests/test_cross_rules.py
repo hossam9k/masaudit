@@ -29,6 +29,21 @@ class DebugScope(unittest.TestCase):
         self.assertEqual({h.scope for h in hits if h.location.path.startswith("app/src/main/")}, {"main"})
 
 
+class Recall(unittest.TestCase):
+    """Misses found by scanning real apps on 2026-12-25: a fully-qualified log call, and a secret pasted
+    into a string resource instead of a source file."""
+
+    def test_fully_qualified_log_call(self):
+        hits = scan_dir(os.path.join(FIXTURES, "XPL-010", "fully_qualified"), {"XPL-010"})
+        self.assertEqual([(h.location.path.rsplit("/", 1)[-1], h.location.line) for h in hits],
+                         [("Logs.java", 5)])
+
+    def test_secret_in_a_string_resource(self):
+        hits = scan_dir(os.path.join(FIXTURES, "XPL-001", "res_values"), {"XPL-001"})
+        self.assertEqual(sorted((h.location.path.rsplit("/", 1)[-1], h.location.line) for h in hits),
+                         [("strings.xml", 4), ("strings.xml", 5)])
+
+
 class Structure(unittest.TestCase):
     def test_enclosing_function_skips_control_blocks(self):
         code = "fun derive(p: String) {\n    if (p.isEmpty()) {\n        val x = 1\n    }\n}\n"

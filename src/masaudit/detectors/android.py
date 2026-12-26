@@ -2637,34 +2637,68 @@ def _referenced_xml(ctx: Context, meta_name: str) -> Set[str]:
 
 
 _EXTERNAL_PATHS = {"external-path", "external-cache-path", "external-media-path", "external-files-path"}
+_NOT_EXPORTED = (" The provider is declared android:exported=\"false\", so another app can only read a URI this "
+                 "app grants it, which narrows the exposure to what it chooses to share.")
+
+
+def _private_file_providers(ctx: Context) -> Set[str]:
+    """xml resource names whose FileProvider is declared android:exported=\"false\".
+
+    Only an explicit `false` counts: a provider with no intent filter defaults to not exported too, but
+    saying so in the manifest is the deliberate choice this reads."""
+    def compute() -> Set[str]:
+        out: Set[str] = set()
+        for _path, root in _manifests(ctx):
+            for c in manifest.components(root, ("provider",)):
+                exported = c.get("android:exported")
+                if exported is None or xmlsafe.is_true(exported):
+                    continue
+                for md in c.children:
+                    if md.tag == "meta-data" and md.get("android:name") == "android.support.FILE_PROVIDER_PATHS":
+                        res = (md.get("android:resource") or "").strip()
+                        if res.startswith("@xml/"):
+                            out.add(res[5:])
+        return out
+    return _memo(ctx, "private_file_providers", compute)
+
+
+def _paths_message(el, raw: str, p: str) -> Tuple[Optional[str], str]:
+    """The finding for one <paths> child, and a severity when it's lower than the rule's ("" keeps it)."""
+    if el.tag == "root-path":
+        if re.match(r"(?:storage|sdcard|mnt)(?:/|$)", p):
+            return (f"<root-path path=\"{raw}\"> shares /{p} and every file under it "
+                    "(lower impact: shared storage isn't private to the app).", "medium")
+        if p:
+            return f"<root-path path=\"{raw}\"> shares /{p} and every file under it.", ""
+        return "<root-path> shares the whole device filesystem.", ""
+    if p == "" and el.tag in _EXTERNAL_PATHS:
+        return (f"<{el.tag} path=\"{raw}\"> shares an entire external storage directory (lower impact: "
+                "files there aren't private to the app).", "medium")
+    if p == "" and el.tag in ("files-path", "cache-path"):
+        return f"<{el.tag} path=\"{raw}\"> shares the app's whole private {el.tag[:-5]} directory.", ""
+    return None, ""
 
 
 @detector("android_file_provider_paths")
 def file_provider_paths(ctx: Context, rule: Rule) -> Iterable[Hit]:
     referenced = _referenced_xml(ctx, "android.support.FILE_PROVIDER_PATHS")
+    private = _private_file_providers(ctx)
     for path, root in _res_xml(ctx, "paths"):
-        if referenced and path.rsplit("/", 1)[-1][:-4] not in referenced:
+        name = path.rsplit("/", 1)[-1][:-4]
+        if referenced and name not in referenced:
             continue
+        narrowed = name in private
         for el in root.children:
             raw = el.get("path") or ""
             p = re.sub(r"^(?:\./?|/+)", "", raw.strip()).rstrip("/")
             p = "" if p == "." else p
-            if el.tag == "root-path":
-                if re.match(r"(?:storage|sdcard|mnt)(?:/|$)", p):
-                    yield _hit(ctx, path, el.line, f"<root-path path=\"{raw}\"> shares /{p} and every file under it "
-                                                   "(lower impact: shared storage isn't private to the app).",
-                               severity="medium")
-                elif p:
-                    yield _hit(ctx, path, el.line, f"<root-path path=\"{raw}\"> shares /{p} and every file under it.")
-                else:
-                    yield _hit(ctx, path, el.line, "<root-path> shares the whole device filesystem.")
-            elif p == "" and el.tag in _EXTERNAL_PATHS:
-                yield _hit(ctx, path, el.line,
-                           f"<{el.tag} path=\"{raw}\"> shares an entire external storage directory (lower impact: "
-                           "files there aren't private to the app).", severity="medium")
-            elif p == "" and el.tag in ("files-path", "cache-path"):
-                yield _hit(ctx, path, el.line,
-                           f"<{el.tag} path=\"{raw}\"> shares the app's whole private {el.tag[:-5]} directory.")
+            message, severity = _paths_message(el, raw, p)
+            if message is None:
+                continue
+            if narrowed:
+                yield _hit(ctx, path, el.line, message + _NOT_EXPORTED, severity="medium")
+            else:
+                yield _hit(ctx, path, el.line, message, severity=severity)
 
 
 _START = re.compile(r"\b(?:startActivit(?:y|yForResult|ies)|startService|startForegroundService|sendBroadcast"
@@ -3074,6 +3108,59 @@ def _enum_typed(ctx: Context, expr: str, code: str) -> bool:
     return any(rx.search(ctx.code(f, False) or "") for f in files.get(tm.group(1), []))
 
 
+_SQL_VAR = re.compile(r"\s*([A-Za-z_]\w*)\s*$")
+
+
+def _sql_variable(argument: str) -> str:
+    """The name, when the query argument is a plain variable: `db.rawQuery(sql, null)`."""
+    m = _SQL_VAR.fullmatch(argument)
+    return m.group(1) if m else ""
+
+
+def _statement_end(code: str, blank: str, start: int) -> int:
+    """Where an assignment's value ends: the `;` (Java) or the line break (Kotlin), at depth 0."""
+    depth, i, n = 0, start, len(code)
+    while i < n:
+        ch = blank[i]
+        if ch == '"':
+            i += 1
+            while i < n and blank[i] != '"':
+                i += 2 if blank[i] == "\\" else 1
+            i += 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif depth == 0 and ch == ";":
+            return i
+        elif depth == 0 and ch == "\n":
+            tail = blank[start:i].rstrip()
+            if tail and tail[-1] not in "+,":
+                return i
+        i += 1
+    return n
+
+
+def _sql_initializer(code: str, blank: str, name: str, at: int) -> Optional[Tuple[int, int]]:
+    """Span of the value the last assignment to `name` before `at` gives it, in the same function.
+
+    A query built into a variable is the same query as one built inside the call:
+    `String sql = "SELECT … '" + user + "'";` then `db.rawQuery(sql, null)`. Only an assignment is
+    followed, never a value that arrives some other way.
+    """
+    lo, _hi, _fn = _function_at(blank, at)
+    last = None
+    for m in re.finditer(rf"(?<![\w.]){re.escape(name)}\s*=(?!=)", blank[lo:at]):
+        last = m
+    if last is None:
+        return None
+    start = lo + last.end()
+    return start, _statement_end(code, blank, start)
+
+
 @detector("android_sql_concat")
 def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, code, blank in _code_files_any(ctx, ("rawQuery", "execSQL")):
@@ -3085,6 +3172,11 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if not spans:
                 continue
             a, b = spans[0]
+            var = _sql_variable(blank[a:b])
+            if var:
+                init = _sql_initializer(code, blank, var, m.start())
+                if init is not None:
+                    a, b = init              # analyse what the variable holds, not the bare name
             fm = re.search(r"\bformat\s*\(", blank[a:b])
             pieces: List[Tuple[str, str]]
             if fm:

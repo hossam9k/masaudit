@@ -79,12 +79,53 @@ class Cli(unittest.TestCase):
                                "--output", os.path.join(self.dir, "x.json"))
         self.assertEqual(code, 0)          # no --fail-on: never fails
 
-    def test_empty_project_passes(self):
+    def test_nothing_scanned_is_not_a_pass(self):
+        # An APK, or a folder with no source in it: nothing was checked, so nothing can pass.
         open(os.path.join(self.dir, "README.md"), "w").close()
-        code, _o, err = run_cli(self.dir, "--format", "json", "--fail-on", "low",
-                                "--output", os.path.join(self.dir, "out.json"))
+        open(os.path.join(self.dir, "app-release.apk"), "wb").close()
+        out = os.path.join(self.dir, "out.json")
+        for flags in ((), ("--fail-on", "low"), ("--fail-on-incomplete",)):
+            with self.subTest(flags=flags):
+                code, _o, err = run_cli(self.dir, "--format", "json", "--output", out, *flags)
+                self.assertEqual(code, 1)
+                self.assertIn("nothing was scanned", err)
+        self.assertEqual(json.loads(read(out))["project"]["platforms"], [])
+        report = os.path.join(self.dir, "r.md")
+        code, o, _e = run_cli(self.dir, "--app-type", "banking", "--output", report)
+        self.assertEqual(code, 1)
+        self.assertIn("Nothing was scanned", o)
+        self.assertNotIn("No open findings to fix", o)
+        md = read(report)
+        self.assertIn("Verdict: nothing was scanned", md)
+        self.assertNotIn("no issues found by the automated checks", md)
+
+    def test_a_link_out_of_the_checkout_is_named_and_is_not_a_gap(self):
+        proj = os.path.join(self.dir, "p")
+        shutil.copytree(VULN, proj)
+        os.makedirs(os.path.join(proj, "store-metadata"))
+        # Points inside the checkout, at a file only the release job generates: a link, not an unread file.
+        os.symlink("../store-metadata/notes.txt", os.path.join(proj, "app", "store-notes.txt"))
+        out = os.path.join(self.dir, "r.json")
+        args = (proj, "--app-type", "banking", "--format", "json", "--output", out)
+        code, _o, err = run_cli(*args, "--fail-on", "none", "--fail-on-incomplete")
         self.assertEqual(code, 0)
-        self.assertIn(cli.ASSUMED_LINE, err)
+        self.assertNotIn("weren't read", err)
+        scope = json.loads(read(out))["scope"]
+        self.assertTrue(scope["complete"])
+        self.assertEqual(scope["files_not_read"], 0)
+        self.assertEqual([link["path"] for link in scope["links_not_followed"]], ["app/store-notes.txt"])
+        self.assertEqual(scope["links_not_followed"][0]["reason"],
+                         "symbolic link to a file that isn't in this checkout")
+        # It is still named in the report, and a link that leaves the checkout entirely is still a gap.
+        report = os.path.join(self.dir, "r.md")
+        run_cli(proj, "--app-type", "banking", "--fail-on", "none", "--output", report)
+        md = read(report)
+        self.assertIn("app/store-notes.txt", md)
+        self.assertIn("aren't in this checkout", md)
+        os.symlink("../../outside.txt", os.path.join(proj, "app", "outside.txt"))
+        code, _o, err = run_cli(*args, "--fail-on", "none", "--fail-on-incomplete")
+        self.assertEqual(code, 1)
+        self.assertIn("1 file(s) of a scanned type weren't read", err)
 
     def test_tool_errors_exit_2(self):
         self.assertEqual(run_cli(os.path.join(self.dir, "missing"))[0], 2)
