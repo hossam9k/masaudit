@@ -86,7 +86,10 @@ CLUES: List[Tuple[str, str, Optional[str], str]] = [
     (r"com\.(?:onfido|jumio|veriff|sumsub)|import(?<!\wimport)\s+(?:Onfido|Jumio|Veriff|Persona\b)"
      r"|IdensicMobileSDK|de\.idnow|withpersona",
      "an identity-verification (KYC) SDK", "identity", ""),
-    (r"NFCTagReaderSession|\bIsoDep\b|\bjmrtd\b|\beMRTD\b", "passport or ID-card NFC reading", "identity", ""),
+    # Passports and ID cards, by library or by the application ID a reader selects (ICAO passports, the German
+    # eID). `IsoDep` and `NFCTagReaderSession` alone are any NFC smart card: payment, transit, a hardware wallet.
+    (r"\bjmrtd\b|\bdmrtd\b|net\.sf\.scuba|\beMRTD\b|\bNFCPassportReader\b|(?i:A0000002471001|E80704007F00070302"
+     r"|0xA0,\s?(?:0x00,\s?){2}0x02,\s?0x47,\s?0x10,\s?0x01)", "passport or ID-card NFC reading", "identity", ""),
     (r"HealthKit|HKHealthStore|androidx\.health\.connect|health-connect|HealthConnectClient",
      "a health data API", "health", ""),
     # Controlling devices, not displaying on them: Android Auto and CarPlay apps are often media players.
@@ -116,7 +119,8 @@ NEEDLES: Dict[str, Tuple[str, ...]] = {
     "an open-banking SDK": ("plaid", "LinkKit", "truelayer", "tink.link", "tink-link", "yapily"),
     "a crypto wallet library": ("web3j", "bitcoinj", "ethers", "WalletConnect", "TrustWalletCore", "reown"),
     "an identity-verification (KYC) SDK": ("nfido", "umio", "eriff", "sumsub", "Idensic", "idnow", "withpersona", "Persona"),
-    "passport or ID-card NFC reading": ("NFCTagReaderSession", "IsoDep", "jmrtd", "eMRTD"),
+    "passport or ID-card NFC reading": ("jmrtd", "dmrtd", "scuba", "eMRTD", "NFCPassportReader", "2471001", "7F00070302",
+                                        "7f00070302", "0x47"),
     "a health data API": ("HealthKit", "HKHealthStore", "ealth"),
     "a smart-home API": ("HMHomeManager", "devicecontroller", "MatterSupport", "google.home"),
     "managed-device (MDM) configuration": ("intune", "IntuneMAM", "APP_RESTRICTIONS", "configuration.managed"),

@@ -71,7 +71,7 @@ class Evidence(unittest.TestCase):
             "an open-banking SDK": 'implementation("com.plaid.link:sdk-core:4.0.0")',
             "a crypto wallet library": 'implementation("org.web3j:core:4.12.0")',
             "an identity-verification (KYC) SDK": "import Onfido",
-            "passport or ID-card NFC reading": "val tag = IsoDep.get(nfcTag)",
+            "passport or ID-card NFC reading": "import org.jmrtd.PassportService",
             "a health data API": "val client = HealthConnectClient.getOrCreate(context)",
             "a smart-home API": "let manager = HMHomeManager()",
             "managed-device (MDM) configuration": 'val r = "android.content.APP_RESTRICTIONS"',
@@ -83,6 +83,15 @@ class Evidence(unittest.TestCase):
         for label, code in examples.items():
             with self.subTest(label=label):
                 self.assertIn(label, {c.label for c in clues_for({"app/src/main/java/a/Code.kt": code})})
+
+    def test_nfc_smart_card_code_alone_is_not_a_passport_reader(self):
+        # A payment app and a hardware-wallet app read cards with the same APIs.
+        self.assertEqual(clues_for({"a/Tap.kt": "val card = IsoDep.get(tag)",
+                                    "ios/App/Tap.swift": "session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self)"}), [])
+        for code in ('val aid = "A0000002471001".hexToBytes()', "val aid = byteArrayOf(0xA0, 0x00, 0x00, 0x02, 0x47, 0x10, 0x01)",
+                     "import 'package:dmrtd/dmrtd.dart';", "import NFCPassportReader", 'let aid = "e80704007f00070302"'):
+            with self.subTest(code=code):
+                self.assertEqual([c.app_type for c in clues_for({"app/src/main/java/a/Code.kt": code})], ["identity"])
 
     def test_comments_tests_and_demos_are_not_evidence(self):
         self.assertEqual(clues_for({

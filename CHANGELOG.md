@@ -3,6 +3,18 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+- **Card data in logs (XPL-010):** now recognizes card numbers, magnetic-stripe data, PIN blocks, and security
+  codes by name (`track2`, `pinBlock`) or by label (`"cardNo: $value"`), and reads an app's own loggers
+  (`LogUtil.e`, `PosLogger.d`) for them. In 36 public payment projects this adds 35 findings in 6 of them. 33 are
+  full card numbers, stripe data, or PIN blocks; 2 may be encrypted copies.
+- **Fewer false alarms (XPL-010):** a masked number (`maskCardNo(pan)`, `strPanMask`, `card.last4`) and a method's
+  name (`"onConfirmCardNo[…]"`) are no longer reported as a card number.
+- **Square application secrets (XPL-001)** are reported. Live and sandbox ones are masked in every report.
+- **App type:** NFC smart-card code (`IsoDep`, `NFCTagReaderSession`) alone no longer suggests `identity`. Payment and
+  hardware-wallet apps use it too.
+
 ## 0.8.3 — 2026-12-27
 
 **Reports SQL injection that 0.8.2 missed. If you use 0.8.2, upgrade and scan again.** Rules 2.4.3, 214 rules.

@@ -56,7 +56,7 @@ in CI.
 
 masaudit looks for evidence of the app's real risk in code that ships, such as payment and
 identity-verification SDKs, card-number fields, Apple Pay and Google Pay, open banking, crypto
-wallets, passport NFC reading, health data, smart-home APIs, MDM, game engines, Google Wallet passes,
+wallets, passport or ID-card reading, health data, smart-home APIs, MDM, game engines, Google Wallet passes,
 and loyalty code. Tests, sample apps, and comments don't count. If the evidence points to a riskier
 type than yours, masaudit warns instead of switching on its own:
 

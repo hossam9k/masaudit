@@ -138,7 +138,7 @@ a bare word.
 | Google Pay or Apple Pay (`play-services-wallet`, `PKPaymentRequest`) | `ecommerce` |
 | Fields named `cardNumber`, `card_number`, `primaryAccountNumber`, `cvv`, `cardCvc`, `cardExpiry` | `ecommerce-cards` (the app touches card numbers) |
 | Open-banking SDKs (Plaid, TrueLayer, Tink Link, Yapily) or crypto wallet libraries | `banking` |
-| Identity verification (Onfido, Jumio, Veriff, Sumsub, IDnow, Persona) or passport NFC reading | `identity` |
+| Identity verification (Onfido, Jumio, Veriff, Sumsub, IDnow, Persona) or passport and ID-card reading (jmrtd, NFCPassportReader) | `identity` |
 | `HealthKit`, `HKHealthStore`, Health Connect | `health` |
 | Smart-home APIs (`HMHomeManager`, Matter, Google Home) | `device-control` |
 | Intune MAM, Android `APP_RESTRICTIONS`, iOS managed app configuration | `enterprise` |

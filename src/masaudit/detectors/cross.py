@@ -15,7 +15,7 @@ import os
 import re
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Set, Tuple
 
-from masaudit import lexer, safety
+from masaudit import carddata, lexer, safety
 from masaudit.guards import debug_guarded, preprocessor_debug_guarded
 from masaudit.textscan import _raw_index, bracket_match, finditer_lit, holds_any, text_memo, xml_tags
 from masaudit.detect import scope_of as _scope_of
@@ -373,6 +373,9 @@ RESTRICTED: List[Tuple[Pattern[str], str]] = [
      "This looks like a model-provider API key (`sk-…`), which is billed to you per use."),
     (re.compile(r"(?<![\w])[sr]k_live_[0-9A-Za-z]{20,}"),
      "A live Stripe secret or restricted key; it can move money on your account."),
+    # The live format only: a `sandbox-sq0cs…` secret reaches test data, like Stripe's `sk_test_`.
+    (re.compile(r"(?<![\w-])sq0csp-[0-9A-Za-z_\-]{20,}"),
+     "A Square application secret; with it, someone can act as your app and reach your sellers' accounts."),
     (re.compile(r"(?<![\w])(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})"),
      "A GitHub token; it can read or change your repositories."),
     (re.compile(r"(?<![\w])xox[baprs]-[A-Za-z0-9-]{10,}"),
@@ -388,7 +391,7 @@ def _android_value_resources(ctx: Context) -> List[str]:
 @detector("xpl_restricted_secret")
 def restricted_secret(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in ctx.files(*CODE) + _android_value_resources(ctx) + _rn_secret_files(ctx, config=True):
-        if not holds_any(ctx, path, ("PRIVATE KEY", "AKIA", "ASIA", "sk-", "k_live_", "ghp_", "gho_", "ghu_", "ghs_",
+        if not holds_any(ctx, path, ("PRIVATE KEY", "AKIA", "ASIA", "sk-", "k_live_", "sq0csp-", "ghp_", "gho_", "ghu_", "ghs_",
                                      "ghr_", "github_pat_", "xox")):
             continue
         code = ctx.code(path, keep_strings=True) or ""
@@ -1169,15 +1172,19 @@ LOG_CALL = re.compile(
     r"System\.(?:out|err)\.print(?:ln|f)?|println|print|debugPrint|NSLog|os_log)\s*\("
 )
 DART_LOG_CALL = re.compile(r"(?<![\w.])(?:print|debugPrint|debugPrintSynchronously|log|developer\.log)\s*\(")
+# An app's own logger: `LogUtil.e(`, `PosLogger.d(`, `AppLog.w(`, `logger.info(`. Read for card data only: for
+# other secrets, most of what real apps pass to these is a push token, which isn't one.
+WRAPPED_LOG = re.compile(r"(?:Log(?:ger|Utils?)?|(?<!\w)(?:logger|log|LOG))\s{0,4}\.\s{0,4}(?:v|d|i|w|e|wtf|verbose|debug|"
+                         r"info|warn|warning|error|trace)\s{0,4}\(")
 # The literals each log-call match starts with (`print` also starts `println`, `debugPrint` also starts
 # `debugPrintSynchronously`); every match therefore contains one of them.
 _STARTS[LOG_CALL] = ("android.util.Log.", "Log.", "Timber.", "System.", "print", "debugPrint", "NSLog",
                         "os_log")
 _STARTS[DART_LOG_CALL] = ("print", "debugPrint", "log", "developer.")
+_STARTS[WRAPPED_LOG] = ("Log", "log", "LOG")
 SENSITIVE_WORD = re.compile(r"(?i)token|passw(?:or)?d|passwd|secret|authorization|bearer|card_?number|credit_?card|"
                             r"(?<![a-z])cvv|(?<![a-z])cvc(?![a-z])")
-# A log message that labels the value it prints as card data: "... credit card: " + field.getText().
-CARD_LABEL = re.compile(r"(?i)(?:credit|debit)\s*card|card\s*(?:number|no\b)|\bcvv\b|\bcvc\b")
+_CARD_NAME = re.compile(r"(?i)card|cv[vc]")
 SENSITIVE_IDENT = re.compile(r"\b[A-Za-z_]\w*\b")
 INTERP = re.compile(r"\$\{([^}]*)\}|\$([A-Za-z_]\w*)|\\\(([^)]*)\)")
 # Derived values that reveal nothing: a length, a null check, a masked tail, an expiry date.
@@ -1232,23 +1239,13 @@ def _secret_expr(expr: str, before: str) -> bool:
         return False                  # a constant naming an option (`$kOptionAllowDeepLinkPassword`), not its value
     if _SAFE_SUFFIX.search(e) or _WRAPPED.search(before):
         return False
+    if _CARD_NAME.search(secret_part) and carddata.is_masked(e):
+        return False
     if re.search(r"\bR\.string\.\w*$|getString\s*\(\s*R\.string\.\s*$", before + head):
         return False                  # an Android string resource ID, not a value
     if re.search(r"(?:\.\s*|\b)(?:get|Get)[A-Z]\w*Id\s*\(\s*\)$", e):
         return False
     return True
-
-
-def _labelled_card_values(full: str, bare: str, open_at: int, close: int) -> List[str]:
-    """Values concatenated right after a literal that names card data (`"credit card: " + cc.getText()`)."""
-    out = []
-    for lit in re.finditer(r"\"([^\"\n]*)\"\s*\+\s*([A-Za-z_][\w.]*(?:\(\s*\))?(?:\.[\w]+(?:\(\s*\))?)*)",
-                           full[open_at:close]):
-        expr = lit.group(2)
-        if CARD_LABEL.search(lit.group(1)) and not _NON_SECRET_ANYWHERE.search(expr) and not _SAFE_SUFFIX.search(expr) \
-                and not expr.isupper() and not re.search(r"(?i)message|stacktrace|getenv", expr):
-            out.append(expr)
-    return out
 
 
 # `user["password"] = …` or `user.password = …`: the object now holds a secret. The member is captured once and
@@ -1280,32 +1277,51 @@ def _objects_holding_secrets(full: str, bare: str, open_at: int, close: int, pat
     return out
 
 
+def _logged_message(names: List[str], card: List[Tuple[str, str]], where: str = ".") -> str:
+    if card:
+        return f"{card[0][1]} (`{card[0][0]}`) is written to the log{where}"
+    return f"`{names[0]}` is written to the log{where}"
+
+
 @detector("xpl_sensitive_log")
 def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in ctx.files(*CODE):
         log_call = DART_LOG_CALL if path.endswith(".dart") else LOG_CALL
-        if not holds_any(ctx, path, _STARTS[log_call]):
+        if not holds_any(ctx, path, _STARTS[log_call] + _STARTS[WRAPPED_LOG]):
             continue                                        # no log call in the file
         low = ctx.lower(path)
+        context = carddata.has_context(ctx.text(path) or "")
         # Every SENSITIVE_WORD match contains one of these (passw covers passw(or)d and passwd).
-        if low is None or not any(w in low for w in ("token", "passw", "secret", "authorization", "bearer", "card",
-                                                     "cvv", "cvc")):
+        if low is None or not (context or any(w in low for w in ("token", "passw", "secret", "authorization", "bearer",
+                                                                 "card", "cvv", "cvc"))):
             continue
         bare = ctx.code(path, keep_strings=False) or ""     # string contents blanked
         full = ctx.code(path, keep_strings=True) or ""      # same offsets, strings kept
         seen: Set[int] = set()
         lexical: Optional[bool] = None          # _LEXICAL_TOKEN_FILE.search(bare), once per file
-        for m in _finditer(log_call, bare):
+        direct = list(_finditer(log_call, bare))
+        opened = {m.end() for m in direct}
+        # os.Logger hides the values it logs by default, so Swift's own loggers aren't read.
+        wrapped = [] if path.endswith(".swift") else [m for m in _finditer(WRAPPED_LOG, bare) if m.end() not in opened]
+        calls = sorted(direct + wrapped, key=lambda m: m.start())
+        for k, m in enumerate(calls):
+            line = ctx.line_of(bare, m.start())
+            if line in seen:
+                continue                                    # this line is already reported
             open_at = m.end() - 1
             close = _close_paren(bare, open_at)
+            if bare[close:close + 1] != ")" and k + 1 < len(calls):
+                close = min(close, calls[k + 1].start())    # unclosed: its arguments end where the next call starts
             if m.group(0).startswith("os_log") and "{public}" not in full[open_at:close]:
                 continue                                    # os_log redacts dynamic values by default
             args_code = bare[open_at:close]
             args_text = full[open_at:close]
+            masked = carddata.masked_ranges(args_code)
             names: List[str] = []
             # Sensitive names used as values (outside string literals).
-            for w in SENSITIVE_IDENT.finditer(args_code):
-                if not SENSITIVE_WORD.search(w.group(0)) or w.group(0) == "TAG":
+            for w in SENSITIVE_IDENT.finditer(args_code) if m.end() in opened else ():
+                if not SENSITIVE_WORD.search(w.group(0)) or w.group(0) == "TAG" \
+                        or _CARD_NAME.search(w.group(0)) and carddata.is_masked("", w.start(), masked):
                     continue
                 # Take the whole expression the name heads: `token.get().length()`, `x != null`.
                 rest = args_code[w.start():]
@@ -1313,24 +1329,22 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 text = expr.group(0) if expr else w.group(0)
                 if _secret_expr(text, args_code[:w.start()]):
                     names.append(w.group(0))
-            for g in INTERP.finditer(args_text):
+            for g in INTERP.finditer(args_text) if m.end() in opened else ():
                 expr = next(x for x in g.groups() if x is not None)
                 if SENSITIVE_WORD.search(expr) and _secret_expr(expr, ""):
                     names.append(expr.strip())
-            names += _labelled_card_values(full, bare, open_at, close)
-            names += _objects_holding_secrets(full, bare, open_at, close, path)
+            card = carddata.logged(args_text, args_code, context)
+            if m.end() in opened:
+                names += _objects_holding_secrets(full, bare, open_at, close, path)
             if names and all(n in ("token", "tokens") for n in names):
                 if lexical is None:
                     lexical = bool(_LEXICAL_TOKEN_FILE.search(bare))
                 if lexical:
-                    continue
-            if not names:
-                continue
-            line = ctx.line_of(bare, m.start())
-            if line in seen:
+                    names = []
+            if not names and not card:
                 continue
             seen.add(line)
-            yield Hit(path, line, ctx.snippet(path, line), f"`{names[0]}` is written to the log.",
+            yield Hit(path, line, ctx.snippet(path, line), _logged_message(names, card),
                       _hit_scope(ctx, path, m.start(), bare))
     yield from _js_sensitive_log(ctx)
 
@@ -4416,8 +4430,9 @@ def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
         if _js_test_path(path) or scope_of(path) == "build-script" or not holds_any(ctx, path, ("console",)):
             continue
         low = ctx.lower(path) or ""
-        if not any(w in low for w in ("token", "passw", "secret", "authorization", "bearer", "card", "cvv", "cvc",
-                                      "api_key", "apikey", "api key")) or _test_file(ctx, path):
+        context = carddata.has_context(ctx.text(path) or "")
+        if not (context or any(w in low for w in ("token", "passw", "secret", "authorization", "bearer", "card", "cvv",
+                                                  "cvc", "api_key", "apikey", "api key"))) or _test_file(ctx, path):
             continue
         bare = ctx.code(path, keep_strings=False) or ""
         full = ctx.code(path) or ""
@@ -4435,9 +4450,11 @@ def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
             if bare[close:close + 1] != ")" and k + 1 < len(calls):
                 close = min(close, calls[k + 1].start())    # unclosed: its arguments end where the next call starts
             args_code, args_text = bare[open_at:close], full[open_at:close]
+            masked = carddata.masked_ranges(args_code)
             names: List[str] = []
             for w in re.finditer(r"[A-Za-z_$][\w$]*", args_code):
-                if not SENSITIVE_WORD.search(w.group(0)):
+                if not SENSITIVE_WORD.search(w.group(0)) \
+                        or _CARD_NAME.search(w.group(0)) and carddata.is_masked("", w.start(), masked):
                     continue
                 rest = args_code[w.start():]
                 expr = re.match(r"[\w$.]+(?:\(\s*\))?(?:\.[\w$]+(?:\(\s*\d*\s*\))?)*(?:\s*[!=]==?\s*\w+)?", rest)
@@ -4460,12 +4477,14 @@ def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
                 if lexical is None:
                     lexical = bool(_LEXICAL_TOKEN_FILE.search(bare))
                 if lexical:
-                    continue
-            if not names:
+                    names = []
+            card = carddata.logged(args_text, args_code, context)
+            if not names and not card:
                 continue
             seen.add(line)
-            yield Hit(path, line, ctx.snippet(path, line), f"`{names[0]}` is written to the log with "
-                      f"`console.{m.group(1)}`, which release builds keep.", _hit_scope(ctx, path, m.start(), bare))
+            where = f" with `console.{m.group(1)}`, which release builds keep."
+            yield Hit(path, line, ctx.snippet(path, line), _logged_message(names, card, where),
+                      _hit_scope(ctx, path, m.start(), bare))
 
 
 # ---------------------------------------------------------------------------- XPL-012 (JS)

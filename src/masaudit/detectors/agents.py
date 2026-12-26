@@ -237,6 +237,7 @@ _PLACEHOLDER = re.compile(r"(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|x{3,}|\*{3,}|\.
 _KNOWN_SECRET = re.compile(
     r"(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|"
     r"sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|"
+    r"(?:sandbox-)?sq0cs[pb]-[0-9A-Za-z_\-]{20,}|"
     r"sk_live_[A-Za-z0-9]{20,}|rk_live_[A-Za-z0-9]{20,}|SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|"
     r"lin_api_[A-Za-z0-9]{30,}|figd_[A-Za-z0-9_-]{30,}|ntn_[A-Za-z0-9]{40,}|secret_[A-Za-z0-9]{40,})")
 _BEARER = re.compile(r"(?i)^(?:bearer|basic|token)\s+(\S{8,})$")

@@ -474,6 +474,7 @@ _MAYBE_SECRET_WORDS = {"token", "key", "auth", "apikey", "credential", "credenti
 # Google `AIza…` keys (Firebase and Maps keys ship by design, XPL-002), Stripe `pk_…`, Sentry DSNs, Mapbox `pk.…`.
 KNOWN_SECRET = re.compile(
     r"^(?:[sr]k_live_[0-9A-Za-z]{16,}|sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
+    r"|(?:sandbox-)?sq0cs[pb]-[0-9A-Za-z_\-]{20,}"
     r"|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_\-]{20,}"
     r"|sntry[su]_[A-Za-z0-9+/=_\-]{20,}|npm_[A-Za-z0-9]{36}|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"
     r"|shp(?:at|ss|ca)_[a-fA-F0-9]{32}|-----BEGIN [A-Z ]*PRIVATE KEY-----.*)$"

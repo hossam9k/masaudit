@@ -48,6 +48,12 @@ CASES = [  # (rule, files, Android project, time before the fix)
                     + "".join(f"val u{i} = a{i} + host\n" for i in range(200))}, True, "19.7 s"),
     ("XPL-010", {K: "fun f() {\n" + rep("user.a" + "token" * 400 + "\n" + "println(user)\n" * 140) + "}\n"}, True,
      "19 s"),
+    # Card data (0.9.0): wrapped loggers, labels before a value, masking calls around it, one long identifier.
+    ("XPL-010", {K: "// emv\n" + rep("LogUtil.e(TAG, \"pan: \" + a(b(c(pan, ") + rep("PosLogger.e(")}, True, "new"),
+    ("XPL-010", {K: "// emv\n" + rep("Log.e(t, \"card no: ${" + "card.no" * 40 + "} $track2\")\n")}, True, "new"),
+    ("XPL-010", {K: "// emv\nval x = " + "Log" * (N // 3) + "\nval y = " + "track2Pan" * (N // 9) + "\n"}, True, "new"),
+    ("XPL-010", {K: "// emv\n" + rep("println(mask(cardNumber, ")}, True, "new"),
+    ("XPL-010", {K: "// emv\n" + rep("Log.d(t, \"pan:\" + pan[")}, True, "new"),
     ("XPL-011", {K: "".join(f'fun f{i}(k: ByteArray) {{ SecretKeySpec(k, "AES") }}\n' for i in range(N // 50))}, True,
      "6.4 s"),
     ("XPL-015", {K: "".join(f"fun k{i}(p: CharArray, s: ByteArray, n: Int) {{ PBEKeySpec(p, s, n, 256) }}\n"

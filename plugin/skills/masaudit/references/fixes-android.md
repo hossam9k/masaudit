@@ -1017,7 +1017,7 @@ Book: [Chapter 0.2](https://github.com/hossam9k/mobile-app-security/blob/main/bo
 
 ## XPL-010: Token, password, or secret written to the log
 
-Remove the value from the message. Plant a release logging tree that drops everything below error, and strip `Log.v/d/i` with R8's `-assumenosideeffects`. On iOS, remove debug logging from release builds; where a log line stays, use `Logger` and leave dynamic values at the default `.private` privacy, never `privacy: .public` for a token.
+Remove the value from the message; for a card, log at most the last four digits. Plant a release logging tree that drops everything below error, and strip `Log.v/d/i` with R8's `-assumenosideeffects`. On iOS, remove debug logging from release builds; where a log line stays, use `Logger` and leave dynamic values at the default `.private` privacy, never `privacy: .public` for a token.
 
 ```kotlin
 // Application.onCreate
@@ -1032,7 +1032,7 @@ if (BuildConfig.DEBUG) {
 }
 ```
 
-Verify: Install a release build, sign in, and watch `adb logcat` (or Console.app on iOS): no token or password should appear.
+Verify: Install a release build, sign in (and take a test payment, if the app accepts cards), and watch `adb logcat` or, on iOS, Console.app: no token, password, or full card number should appear.
 
 Book: [§6.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption)
 

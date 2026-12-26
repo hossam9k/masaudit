@@ -5,7 +5,9 @@ structural helpers find the right function."""
 import os
 import unittest
 
+from fake_secrets import FAKES
 from helpers import FIXTURES, scan_dir
+from masaudit import carddata, safety
 from masaudit.detectors import cross
 
 
@@ -42,6 +44,40 @@ class Recall(unittest.TestCase):
         hits = scan_dir(os.path.join(FIXTURES, "XPL-001", "res_values"), {"XPL-001"})
         self.assertEqual(sorted((h.location.path.rsplit("/", 1)[-1], h.location.line) for h in hits),
                          [("strings.xml", 4), ("strings.xml", 5)])
+
+
+    def test_square_application_secret(self):
+        hits = scan_dir(os.path.join(FIXTURES, "XPL-001", "square"), {"XPL-001"})
+        # Not the sandbox secret, which reaches test data only, or the application ID, which is public.
+        self.assertEqual([h.location.line for h in hits], [4])
+        for name in ("FAKE_SQUARE_SECRET", "FAKE_SQUARE_SANDBOX"):
+            self.assertFalse(any(FAKES[name] in h.location.snippet for h in hits), "a report must not repeat a secret")
+            self.assertNotIn(FAKES[name], safety.mask(f'val key = "{FAKES[name]}"'))
+
+
+class CardDataInLogs(unittest.TestCase):
+    """Found in 36 public payment apps on 2026-12-27: full card numbers and PIN blocks that were missed, and masked
+    numbers that were reported."""
+
+    def _messages(self, variant):
+        return {(h.location.path.rsplit("/", 1)[-1], h.location.line): h.message
+                for h in scan_dir(os.path.join(FIXTURES, "XPL-010", variant), {"XPL-010"})}
+
+    def test_messages_name_the_kind_of_data(self):
+        found = self._messages("card_data")
+        self.assertEqual(found[("Reader.kt", 12)], "A PIN block (`hexStr`) is written to the log.")
+        self.assertEqual(found[("Reader.kt", 16)], "Magnetic-stripe data (`track2`) is written to the log.")
+        self.assertEqual(found[("Emv.java", 7)], "A card number (`pan`) is written to the log.")
+
+    def test_pan_and_track_need_a_file_about_cards(self):
+        self.assertTrue(carddata.has_context("class EmvReader"))
+        self.assertTrue(carddata.has_context("private val mEMVOptV2: EMVOptV2"))
+        self.assertFalse(carddata.has_context("holder.itemView.removeView(panel)"))
+        self.assertEqual(carddata.kind("track2Data", True), carddata.TRACK)
+        for name in ("track2", "pan", "trackData"):
+            self.assertIsNone(carddata.kind(name, False))
+        for name in ("span", "panel", "expand", "isCardNo", "maskedPan", "giftCardNumber", "cardNumberLength", "discard_no"):
+            self.assertIsNone(carddata.kind(name, True), name)
 
 
 class Stability(unittest.TestCase):
