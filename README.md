@@ -86,7 +86,7 @@ Top fixes:
 | You want to | Read |
 |---|---|
 | Fix what the report found | [Read and fix the report](https://github.com/hossam9k/masaudit/blob/main/docs/fixing.md) |
-| Pick the right app type | [Choose your app type](https://github.com/hossam9k/masaudit/blob/main/docs/app-type.md) |
+| Pick the right app type, from news to banking to point of sale | [Choose your app type](https://github.com/hossam9k/masaudit/blob/main/docs/app-type.md) |
 | Scan every pull request | [Use masaudit in CI](https://github.com/hossam9k/masaudit/blob/main/docs/ci.md) |
 | Add it to an older app, or share settings | [Use masaudit in a team](https://github.com/hossam9k/masaudit/blob/main/docs/team.md) |
 | Fix findings with an AI assistant | [Use masaudit with an AI assistant](https://github.com/hossam9k/masaudit/blob/main/docs/ai-assistants.md) |
@@ -120,7 +120,7 @@ cite 140 OWASP MASTG tests.
 | Area | Examples |
 |---|---|
 | **Network** | Unencrypted traffic, ignored certificate errors, old TLS versions |
-| **Storage** | Tokens saved in plain text, weak Keychain settings, secrets in backups |
+| **Storage** | Tokens saved in plain text, weak Keychain settings, secrets in backups, card numbers in logs, saved card security codes |
 | **Cryptography** | Hardcoded keys, broken ciphers, predictable random values |
 | **Platform** | Exposed Android components, unsafe deep links and WebViews, SQL injection, Zip Slip |
 | **Sign-in** | Fingerprint or face checks that can be bypassed |
