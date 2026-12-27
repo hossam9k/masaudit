@@ -3,7 +3,17 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.9.0 — 2026-12-27
+
+**Adds point-of-sale apps, and finds card data that an app logs or saves.** Rules 2.5.0, 215 rules: one is new
+(XPL-050) and none was removed. Before you upgrade:
+
+- **CI:** a scan can report findings that 0.8.3 didn't, so a job that passed can fail.
+- **Baselines and suppressions** keep matching, except for a saved card security code: it's now XPL-050, not XPL-031 or
+  XPL-044.
+- **Scripts** that read the terminal output need `--format json`: the text changed.
+
+What's new:
 
 - **New app type, `pos` (point of sale):** for an app on a payment terminal, a phone or tablet with a card reader,
   tap to pay, or a till that hands the payment to another app. It runs every check that `banking` does except
@@ -12,9 +22,9 @@ their own version (`rules_version`), shown in every report.
 - **New rule, XPL-050:** a card security code, magnetic-stripe data, or a PIN block saved on the device: a database
   column (in code, or in a `.sql` or SQLDelight file that ships with the app), preferences, a keychain, or a file, in
   Android, iOS, React Native, and Flutter. It's under *Check by hand*. In 45 public projects it adds 3 findings, all
-  real. XPL-031 and XPL-044 no longer report card security codes: XPL-050
-  does, also when the database is encrypted. It doesn't follow a value into another function, or into an object that is
-  saved whole (`Json.encodeToString(card)`).
+  real. XPL-031 and XPL-044 no longer report card security codes: XPL-050 does, also when the database is encrypted.
+  It doesn't follow a value into another function, or into an object that is saved whole
+  (`Json.encodeToString(card)`).
 - **SQL files that ship with the app are now read**, in `assets`, `res/raw`, `Resources`, `composeResources`, and `ios`
   folders. One over 2 MiB is listed as skipped, so a run with `--fail-on-incomplete` fails until you `exclude` it.
 - **New clue:** a card-reader, tap-to-pay, or payment-terminal SDK suggests `pos`. Receipt printers and barcode scanners
@@ -22,8 +32,7 @@ their own version (`rules_version`), shown in every report.
 - **The first question is easier to answer:** the app types are in four groups, a star marks the ones your code points
   to, and a misspelled name gets a suggestion. You can type the start of a name.
 - **The results are easier to read:** a line above the counts says whether the app is ready to release, each count has its
-  own line, and long text wraps to your window. If a script reads the terminal output, use `--format json` instead: the
-  text changed.
+  own line, and long text wraps to your window.
 - **Card data in logs (XPL-010):** now recognizes card numbers, magnetic-stripe data, PIN blocks, and security
   codes by name (`track2`, `pinBlock`) or by label (`"cardNo: $value"`), and reads an app's own loggers
   (`LogUtil.e`, `PosLogger.d`) for them in Kotlin, Java, Objective-C, and Dart. In 35 public payment projects this
