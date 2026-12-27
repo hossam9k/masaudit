@@ -58,7 +58,7 @@ the version comments.
 | `path` | `.` | Project folder to scan. |
 | `app-type` | `app_type` in `.masaudit.ini`, else `general` | The app type. See [Choose your app type](app-type.md). |
 | `fail-on` | `fail_on` in `.masaudit.ini`, else `high` | Fail the job on findings at or above `critical`, `high`, `medium`, or `low`. Use `none` to never fail on findings, whatever `.masaudit.ini` says. |
-| `fail-on-incomplete` | `fail_on_incomplete` in `.masaudit.ini`, else `false` | `true` fails the job when a file of a scanned type wasn't read (too large, binary content, a link), so a scan can't pass by not reading a file. Files `exclude` leaves out don't count. |
+| `fail-on-incomplete` | `fail_on_incomplete` in `.masaudit.ini`, else `false` | `true` fails the job when a file of a scanned type wasn't read (too large, binary content, a link), so a scan can't pass because of one. It doesn't cover the folders masaudit [always skips](how-it-works.md#what-masaudit-reads-and-what-it-doesnt). Files `exclude` leaves out don't count. |
 | `baseline` | None | A baseline file from `masaudit --update-baseline`, relative to the repository root. Its findings are accepted and don't fail the job. See [Adopt masaudit in an older app](team.md#adopt-masaudit-in-an-older-app). |
 | `upload-sarif` | `true` | Upload results to GitHub code scanning. Needs `security-events: write`. |
 | `category` | `masaudit` | The code-scanning category. If you scan several folders in one repository, give each `path` its own category. |

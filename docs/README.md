@@ -28,7 +28,7 @@ Facts to look up:
 - **[Command line](cli.md):** every option, exit code, and environment variable.
 - **[Config file](config.md):** every `.masaudit.ini` key.
 - **[Output formats](output-formats.md):** Markdown, JSON, and SARIF.
-- **[Rules](rules.md):** every rule, with why, fix, verify, OWASP IDs, and the book section.
+- **[Rules](rules.md):** every rule, with why, fix, verify, the book section, and OWASP IDs where they apply.
 - **Sample reports:** the demo app as a [banking app](sample-report-banking.md) and as a
   [news app](sample-report-news.md).
 
@@ -36,8 +36,8 @@ Facts to look up:
 
 Background, to understand the results:
 
-- **[Benchmark on unseen apps](benchmark.md):** masaudit and three other free scanners on 21 apps no
-  rule was tuned on, with every loss.
+- **[Benchmark on unseen apps](benchmark.md):** masaudit and three other free scanners on 87 apps no
+  rule was tuned on, in five rounds, with every loss.
 - **[How masaudit works](how-it-works.md):** app types, OWASP MAS profiles, how a finding gets its
   bucket, and what masaudit never does.
 - **[Accuracy and speed](precision.md):** how the rules were measured on 19 open-source apps and 10 React Native apps, and how fast scans are.

@@ -39,7 +39,8 @@ For the last one, first download `masaudit.pyz` from the
 Then:
 
 1. Answer one question: "What kind of app is this?"
-2. Open the report it writes, `SECURITY-AUDIT.md`.
+2. Open the report it writes, `SECURITY-AUDIT.md`. It lists your app's weaknesses, so if your repository is
+   public, add it to `.gitignore`.
 3. Start with the top fixes.
 
 [Getting started](https://github.com/hossam9k/masaudit/blob/main/docs/getting-started.md) walks you
@@ -133,8 +134,8 @@ cite 140 OWASP MASTG tests.
 | **React Native and Expo** | Tokens in AsyncStorage, secrets in the app bundle, unsigned over-the-air updates |
 | **Tampering** | Root, debugger, and hooking detection, for the app types that need it |
 
-[Rules](https://github.com/hossam9k/masaudit/blob/main/docs/rules.md) lists every rule with its reason,
-fix, and OWASP IDs.
+[Rules](https://github.com/hossam9k/masaudit/blob/main/docs/rules.md) lists every rule with its reason
+and fix, and its OWASP IDs where they apply.
 
 ## How accurate it is
 
@@ -146,7 +147,7 @@ fix, and OWASP IDs.
 | CI findings in the same apps | 1 of 30 was a false alarm |
 | 19 apps used to improve the rules (0.4.0) | 78 of the 79 rules that found something were right at least 90% of the time |
 | Apps that are vulnerable on purpose, also used to improve the rules | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
-| Speed | About 5 seconds for DuckDuckGo for Android (about 10,000 files) on a laptop |
+| Speed (0.9.0) | About 8 seconds for DuckDuckGo for Android (about 11,000 files) on an Apple M5 laptop |
 
 The first two rows are the best guide to what you'll see. AI reviewers judged those samples, not
 independent human experts, and every verdict is published so you can check it:
@@ -160,8 +161,13 @@ independent human experts, and every verdict is published so you can check it:
 - **It doesn't read built apps** (APK or IPA files), and it has no list of known vulnerable
   dependencies. It can [import results](https://github.com/hossam9k/masaudit/blob/main/docs/team.md) from tools that do,
   such as osv-scanner.
-- **It tells you what it skipped.** Every report lists the files masaudit didn't read, so a clean
-  report can't hide them.
+- **It doesn't scan web or Windows tills.** For point of sale, it reads the Android, iOS, React Native,
+  Kotlin Multiplatform, or Flutter app. It doesn't check the payment terminal itself, or whether a shop
+  meets PCI DSS.
+- **It skips some folders without listing them:** build output, dependencies, and any source folder with
+  a name like `build`, `generated`, or `dist`. See
+  [what masaudit reads](https://github.com/hossam9k/masaudit/blob/main/docs/how-it-works.md#what-masaudit-reads-and-what-it-doesnt). The report does list
+  the files it tried to read and couldn't, such as one over 2 MiB.
 
 masaudit never builds or runs your code, makes no network calls while it scans, and masks secrets in
 its reports. [How masaudit works](https://github.com/hossam9k/masaudit/blob/main/docs/how-it-works.md)
@@ -177,7 +183,7 @@ These tools do different jobs, and they work well together:
 | Platforms | Android, iOS, React Native, Kotlin Multiplatform, Flutter, GitHub Actions | Android, iOS, Windows, React Native and other hybrid apps | Android, iOS, React Native and other hybrid apps | Android |
 | Runs the app to test it | No | **Yes** | No | No |
 | Sorts findings by the kind of app you have | **Yes** | No | No | No |
-| Install | One file, uv, pipx, pip, or GitHub Action | Docker | pip, Docker, or GitHub Action | Comes with the Android build tools |
+| Install | One file, uv, pipx, pip, or GitHub Action | Docker | pip, Docker, or GitHub Action | Comes with Android Studio and the Android SDK command-line tools |
 
 From each project's public documentation, December 2026. If something is wrong or out of date,
 please [open an issue](https://github.com/hossam9k/masaudit/issues).

@@ -12,7 +12,7 @@ license:
   - CC-BY-SA-4.0
 repository-code: "https://github.com/hossam9k/masaudit"
 url: "https://github.com/hossam9k/masaudit"
-keywords: [mobile security, android, ios, react native, kotlin multiplatform, flutter, owasp masvs, static analysis]
+keywords: [mobile security, android, ios, react native, kotlin multiplatform, flutter, point of sale, owasp masvs, static analysis]
 references:
   - type: book
     title: "Mobile Application Security: A Study Book for Engineers"
