@@ -223,9 +223,9 @@ both corpora. Deciding these findings needs knowledge of the app that a source s
 - **XPL-008 and XPL-036:** a `Math.random` cache-busting parameter, and a design-tool URL that only a
   build-time flag includes.
 
-\* Expensify's partner password (2 findings each for RN-002 and XPL-003) split the reviewers. One judged
+\* One app's partner password (2 findings each for RN-002 and XPL-003) split the reviewers. One judged
 it a real credential that ships in the app, at low risk. The other judged it a public client identifier,
-since every Expensify client sends it. It counts as real here; counted as false, RN-002 would be at 60%
+since every client of that service sends it. It counts as real here; counted as false, RN-002 would be at 60%
 and XPL-003 at 0%.
 
 ## React Native recall
@@ -270,7 +270,7 @@ React Native apps, and the 87 apps of benchmark rounds 1 to 5. Every finding was
 | Rule | Findings | In the fix lists | Judged |
 |---|---|---|---|
 | XPL-049 Trojan Source | 6 | 0 | All 6 are a raw override or embedding inside text in a test (Signal, Keyguard, AnkiDroid): the shape the rule looks for, written as test data for a spoofing check. Test code is lowered, so they appear under *Notes*. |
-| CI-009 Unpinned MCP server | 3 | 3 | All real: Expensify and WooCommerce iOS start `@latest` packages, wger starts `uvx wger-mcp` with no version. |
+| CI-009 Unpinned MCP server | 3 | 3 | All real: two apps start `@latest` packages, and one starts a package with no version. |
 | CI-010 to CI-014 | 0 | 0 | No finding. |
 
 - **XPL-049 was rewritten before release.** Its first version reported 14 lines on the 19 corpus apps,

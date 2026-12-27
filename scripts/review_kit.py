@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """A blind review kit for a benchmark round, for a reviewer who isn't an AI and wrote no rule.
 
-    python3 scripts/review_kit.py make 5 review.csv            # the round's judged findings, shuffled, blind
-    python3 scripts/review_kit.py compare 5 review.csv         # agreement with the published verdicts
+    python3 scripts/review_kit.py make 5 FULL.json review.csv      # the round's judged findings, shuffled, blind
+    python3 scripts/review_kit.py compare FULL.json review.csv     # agreement with the published verdicts
+
+FULL.json holds every finding judged in the round with its app and line. The files in docs/ don't: they
+withhold those for each finding that says a real app has a weakness (docs/benchmark.md, "Method").
 
 `make` writes one row per finding judged in the round: an id, a link to the exact line at the commit that
 was scanned (open it in a browser, nothing to clone), the rule ID, and the message. Tool names and the
@@ -30,10 +33,13 @@ VERDICTS = ("real", "overrated", "false", "unclear")
 FIELDS = ["id", "link", "rule", "message", "verdict", "reason"]
 
 
-def _judgments(round_no: str) -> dict:
-    name = "benchmark-judgments.json" if round_no == "1" else f"benchmark-judgments-{round_no}.json"
-    with open(os.path.join(ROOT, "docs", name), encoding="utf-8") as fh:
-        return json.load(fh)
+def _judgments(path: str) -> dict:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if data.get("withheld"):
+        sys.exit(f"{path} withholds {len(data['withheld'])} findings, so a review of it would hold only false "
+                 "alarms. Use the full judgments file.")
+    return data
 
 
 def _apps(round_no: str) -> Dict[str, tuple]:
@@ -57,8 +63,8 @@ def _titles() -> Dict[str, str]:
     return out
 
 
-def make(round_no: str, out: str, seed: int) -> int:
-    data, apps, titles = _judgments(round_no), _apps(round_no), _titles()
+def make(round_no: str, full: str, out: str, seed: int) -> int:
+    data, apps, titles = _judgments(full), _apps(round_no), _titles()
     rows = []
     for i, x in enumerate(data["judged"]):
         repo, commit, sub = apps[x["app"]]
@@ -85,8 +91,8 @@ def _kappa(pairs: List[tuple]) -> Optional[float]:
     return None if chance == 1 else (agree - chance) / (1 - chance)
 
 
-def compare(round_no: str, path: str) -> int:
-    judged = _judgments(round_no)["judged"]
+def compare(full: str, path: str) -> int:
+    judged = _judgments(full)["judged"]
     with open(path, newline="", encoding="utf-8") as fh:
         reviewed = {int(r["id"]): r["verdict"].strip().lower() for r in csv.DictReader(fh)
                     if r.get("verdict", "").strip()}
@@ -116,15 +122,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("make", help="write the blind review file")
     p.add_argument("round")
+    p.add_argument("full", help="the round's full judgments file")
     p.add_argument("out")
     p.add_argument("--seed", type=int, default=1)
     p = sub.add_parser("compare", help="compare a filled-in review with the published verdicts")
-    p.add_argument("round")
+    p.add_argument("full", help="the round's full judgments file")
     p.add_argument("csv")
     args = parser.parse_args(argv)
     if args.cmd == "make":
-        return make(args.round, args.out, args.seed)
-    return compare(args.round, args.csv)
+        return make(args.round, args.full, args.out, args.seed)
+    return compare(args.full, args.csv)
 
 
 if __name__ == "__main__":

@@ -6,15 +6,6 @@
   {
    "tool": "masaudit",
    "app": "aves",
-   "rule": "AND-022",
-   "path": "android/app/src/main/kotlin/deckers/thibault/aves/channel/calls/SecurityHandler.kt",
-   "line": 6,
-   "verdict": "overrated",
-   "reason": "EncryptedSharedPreferences is deprecated but still AES256-GCM with Keystore MasterKey; deprecation is maintenance, not an exploitable weakness."
-  },
-  {
-   "tool": "masaudit",
-   "app": "aves",
    "rule": "XPL-009",
    "path": "lib/ref/metadata/xmp.dart",
    "line": 8,
@@ -96,164 +87,11 @@
   {
    "tool": "masaudit",
    "app": "blixt",
-   "rule": "CI-005",
-   "path": ".github/workflows/build.yml",
-   "line": 24,
-   "verdict": "overrated",
-   "reason": "Token persisted, but no write permissions declared, debug build only, PR runs get read-only token."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "CI-001",
-   "path": ".github/workflows/build.yml",
-   "line": 77,
-   "verdict": "real",
-   "reason": "Third-party oven-sh/setup-bun@v2 tag in workflow with no permissions block running on push to master."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
    "rule": "AND-048",
    "path": "android/app/src/main/AndroidManifest.xml",
    "line": 22,
    "verdict": "false",
    "reason": "Blixt is a self-custodial wallet without an app backend to attest; Play Integrity not applicable (also F-Droid/GitHub distribution)."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "AND-001",
-   "path": "android/app/src/main/AndroidManifest.xml",
-   "line": 22,
-   "verdict": "real",
-   "reason": "Shipped main manifest sets usesCleartextTraffic=true app-wide for a Bitcoin wallet; no network security config limits it."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "XPL-021",
-   "path": "android/app/src/main/AndroidManifest.xml",
-   "line": 22,
-   "verdict": "overrated",
-   "reason": "Confirmed no root detection/attestation in repo; resilience control only, bypassable, not a direct vulnerability."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "AND-007",
-   "path": "android/app/src/main/AndroidManifest.xml",
-   "line": 22,
-   "verdict": "overrated",
-   "reason": "No pinning found, but wallet uses LN p2p and LNURL to arbitrary hosts; pinning is defense-in-depth here."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "RN-015",
-   "path": "babel.config.js",
-   "line": 2,
-   "verdict": "overrated",
-   "reason": "No console stripping is real; release console.log goes to logcat (not readable by other apps); logged items mostly invoices, not keys."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "XPL-028",
-   "path": "ios/BlixtWallet.xcodeproj/project.pbxproj",
-   "line": 318,
-   "verdict": "overrated",
-   "reason": "No device-passcode check found; app offers its own PIN/biometric lock, so this is defense-in-depth hardening."
-  },
-  {
-   "tool": "masaudit",
-   "app": "blixt",
-   "rule": "XPL-010",
-   "path": "src/windows/InitProcess/DEV_Commands.tsx",
-   "line": 1012,
-   "verdict": "overrated",
-   "reason": "Wallet password logged on a dev-menu button; screen gated by __DEV__ or name=='Hampus' and requires explicit tap."
-  },
-  {
-   "tool": "masaudit",
-   "app": "catima",
-   "rule": "CI-001",
-   "path": ".github/workflows/android.yml",
-   "line": 31,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/checkout@v7.0.1 in read-only-permission CI job; tag-move risk is minimal."
-  },
-  {
-   "tool": "masaudit",
-   "app": "catima",
-   "rule": "CI-005",
-   "path": ".github/workflows/android.yml",
-   "line": 31,
-   "verdict": "overrated",
-   "reason": "Workflow sets contents: read and all else none; persisted token read-only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "catima",
-   "rule": "CI-001",
-   "path": ".github/workflows/android.yml",
-   "line": 82,
-   "verdict": "overrated",
-   "reason": "GitHub-owned upload-artifact tag in CI with read-only token, uploading test reports only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "catima",
-   "rule": "AND-047",
-   "path": "wear/proguard-rules.pro",
-   "line": 1,
-   "verdict": "overrated",
-   "reason": "Keep rule does preserve app class names, but Catima is open source; obfuscation adds negligible protection."
-  },
-  {
-   "tool": "masaudit",
-   "app": "catima",
-   "rule": "AND-021",
-   "path": "wear/src/main/AndroidManifest.xml",
-   "line": 10,
-   "verdict": "overrated",
-   "reason": "Wear app backs up SharedPreferences cache of loyalty cards synced from phone; low-sensitivity data, main app also allows backup by design."
-  },
-  {
-   "tool": "masaudit",
-   "app": "habitica-android",
-   "rule": "CI-001",
-   "path": ".github/workflows/android.yml",
-   "line": 12,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/checkout@v7 tag; low supply-chain risk in a CI-only build workflow."
-  },
-  {
-   "tool": "masaudit",
-   "app": "habitica-android",
-   "rule": "CI-001",
-   "path": ".github/workflows/android.yml",
-   "line": 45,
-   "verdict": "overrated",
-   "reason": "Tag pin is real, but official Gradle action, no secrets passed, CI build/test only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "habitica-android",
-   "rule": "CI-005",
-   "path": ".github/workflows/android.yml",
-   "line": 58,
-   "verdict": "overrated",
-   "reason": "persist-credentials token in PR/push test job with default permissions; no secrets or release steps; low impact."
-  },
-  {
-   "tool": "masaudit",
-   "app": "habitica-android",
-   "rule": "AND-001",
-   "path": "Habitica/res/xml/network_security_config.xml",
-   "line": 2,
-   "verdict": "real",
-   "reason": "Habitica base-config permits cleartext for all hosts in release; credentials app, custom server dialog accepts http:// URLs."
   },
   {
    "tool": "masaudit",
@@ -272,78 +110,6 @@
    "line": 23,
    "verdict": "false",
    "reason": "MainActivity reads no incoming intent data; starting it only shows the app's main screen."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-001",
-   "path": ".github/workflows/build.yml",
-   "line": 46,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/checkout@v6 in a contents:read test job; tag-move risk is minimal defense-in-depth."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-005",
-   "path": ".github/workflows/build.yml",
-   "line": 94,
-   "verdict": "overrated",
-   "reason": "Build job permissions contents: read; persisted token is read-only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-001",
-   "path": ".github/workflows/build.yml",
-   "line": 452,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/upload-artifact@v6 tag pin; low risk compared to third-party."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-005",
-   "path": ".github/workflows/build.yml",
-   "line": 539,
-   "verdict": "real",
-   "reason": "upload-release job persists token, then runs unpinned third-party actions (softprops, r0adkll) and handles Play secrets."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-001",
-   "path": ".github/workflows/build.yml",
-   "line": 655,
-   "verdict": "real",
-   "reason": "Third-party Apple-Actions action pinned to v5 tag receives App Store Connect API private key."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-001",
-   "path": ".github/workflows/virustotal_scan.yml",
-   "line": 34,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/checkout@v6 tag pin; first-party, tag-move risk is defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-001",
-   "path": ".github/workflows/virustotal_scan.yml",
-   "line": 58,
-   "verdict": "real",
-   "reason": "Third-party crazy-max action pinned to v5 tag, given VIRUS_TOTAL_API_KEY in job with contents: write."
-  },
-  {
-   "tool": "masaudit",
-   "app": "hiddify",
-   "rule": "CI-007",
-   "path": "android/gradle/wrapper/gradle-wrapper.properties",
-   "line": 3,
-   "verdict": "overrated",
-   "reason": "No distributionSha256Sum, but download is HTTPS from services.gradle.org; defense-in-depth only."
   },
   {
    "tool": "masaudit",
@@ -374,57 +140,12 @@
   },
   {
    "tool": "masaudit",
-   "app": "icecubes",
-   "rule": "IOS-019",
-   "path": "IceCubesApp.xcodeproj/project.pbxproj",
-   "line": 446,
-   "verdict": "overrated",
-   "reason": "No PrivacyInfo.xcprivacy found in icecubes; App Store compliance requirement, not a security weakness."
-  },
-  {
-   "tool": "masaudit",
-   "app": "ledger-live",
-   "rule": "AND-001",
-   "path": "android/app/src/debug/res/xml/network_security_config.xml",
-   "line": 3,
-   "verdict": "overrated",
-   "reason": "Cleartext base-config is in src/debug source set only; not in release build."
-  },
-  {
-   "tool": "masaudit",
-   "app": "ledger-live",
-   "rule": "XPL-022",
-   "path": "android/app/src/main/AndroidManifest.xml",
-   "line": 47,
-   "verdict": "overrated",
-   "reason": "No debugger detection in repo, but signing keys are on the hardware wallet; debugger detection is defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "ledger-live",
-   "rule": "XPL-039",
-   "path": "ios/ledgerlivemobile.xcodeproj/project.pbxproj",
-   "line": 255,
-   "verdict": "overrated",
-   "reason": "No hooking detection found in repo, but keys live on the Ledger hardware device; anti-instrumentation is defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
    "app": "ledger-live",
    "rule": "XPL-040",
    "path": "ios/ledgerlivemobile.xcodeproj/project.pbxproj",
    "line": 255,
    "verdict": "false",
    "reason": "AppVersionBlocker component (src/mvvm/features/AppBlockers) blocks outdated versions and links to store."
-  },
-  {
-   "tool": "masaudit",
-   "app": "ledger-live",
-   "rule": "RN-008",
-   "path": "src/components/WebViewScreen/index.tsx",
-   "line": 135,
-   "verdict": "overrated",
-   "reason": "Only caller (PurchaseDevice) trusts page messages without origin check, but action merely sets read-only/onboarding flags."
   },
   {
    "tool": "masaudit",
@@ -446,60 +167,6 @@
   },
   {
    "tool": "masaudit",
-   "app": "nextcloud-notes",
-   "rule": "CI-005",
-   "path": ".github/workflows/android.yml",
-   "line": 67,
-   "verdict": "overrated",
-   "reason": "Workflow sets permissions contents: read; persisted token is read-only and later steps only run the repo's own Gradle build."
-  },
-  {
-   "tool": "masaudit",
-   "app": "nextcloud-notes",
-   "rule": "CI-005",
-   "path": ".github/workflows/renovate-approve-merge.yml",
-   "line": 51,
-   "verdict": "overrated",
-   "reason": "pull_request_target limited to same-repo renovate[bot]; only later step is gh pr merge, no untrusted code reads the persisted token."
-  },
-  {
-   "tool": "masaudit",
-   "app": "nextcloud-notes",
-   "rule": "AND-004",
-   "path": "app/src/main/java/it/niedermann/owncloud/notes/edit/NoteDirectEditFragment.kt",
-   "line": 303,
-   "verdict": "overrated",
-   "reason": "handler.proceed() only when BuildConfig.DEBUG; release builds call super (cancel)."
-  },
-  {
-   "tool": "masaudit",
-   "app": "pocket-casts-android",
-   "rule": "CI-002",
-   "path": ".github/workflows/gradle-wrapper-validation.yml",
-   "line": 4,
-   "verdict": "overrated",
-   "reason": "No permissions block, but job only checks out and runs pinned wrapper-validation; no secrets or writes."
-  },
-  {
-   "tool": "masaudit",
-   "app": "pocket-casts-android",
-   "rule": "CI-001",
-   "path": ".github/workflows/gradle-wrapper-validation.yml",
-   "line": 9,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/checkout@v7 in wrapper-validation workflow; no secrets, low risk."
-  },
-  {
-   "tool": "masaudit",
-   "app": "pocket-casts-android",
-   "rule": "AND-015",
-   "path": "app/src/main/AndroidManifest.xml",
-   "line": 660,
-   "verdict": "overrated",
-   "reason": "Exported receiver lets any app control playback/refresh only; intended for automation, no data exposure."
-  },
-  {
-   "tool": "masaudit",
    "app": "pocket-casts-android",
    "rule": "AND-015",
    "path": "app/src/main/AndroidManifest.xml",
@@ -509,111 +176,12 @@
   },
   {
    "tool": "masaudit",
-   "app": "pocket-casts-android",
-   "rule": "AND-001",
-   "path": "modules/features/shared/src/main/res/xml/network_security_config.xml",
-   "line": 5,
-   "verdict": "overrated",
-   "reason": "base-config cleartextTrafficPermitted=true is real, but needed for arbitrary HTTP podcast feeds (public content); own APIs use HTTPS."
-  },
-  {
-   "tool": "masaudit",
-   "app": "pocket-casts-android",
-   "rule": "XPL-013",
-   "path": "modules/services/preferences/src/main/java/au/com/shiftyjelly/pocketcasts/preferences/SettingsImpl.kt",
-   "line": 577,
-   "verdict": "real",
-   "reason": "Shipped code encrypts cached membership in prefs with PBEWithMD5AndDES using build-time secret and ANDROID_ID salt."
-  },
-  {
-   "tool": "masaudit",
-   "app": "pocket-casts-android",
-   "rule": "AND-059",
-   "path": "modules/services/views/src/main/java/au/com/shiftyjelly/pocketcasts/views/activity/WebViewActivity.kt",
-   "line": 104,
-   "verdict": "overrated",
-   "reason": "Activity loads only web URLs; default content access is defense-in-depth since web origins can't read content://."
-  },
-  {
-   "tool": "masaudit",
-   "app": "rustdesk",
-   "rule": "XPL-028",
-   "path": "android/app/src/main/AndroidManifest.xml",
-   "line": 29,
-   "verdict": "overrated",
-   "reason": "No KeyguardManager check found, but screen-lock check is a weak hygiene control for a remote-desktop client."
-  },
-  {
-   "tool": "masaudit",
-   "app": "rustdesk",
-   "rule": "IOS-019",
-   "path": "ios/Runner.xcodeproj/project.pbxproj",
-   "line": 134,
-   "verdict": "overrated",
-   "reason": "No PrivacyInfo.xcprivacy found for Runner; App Store compliance issue, not a security weakness."
-  },
-  {
-   "tool": "masaudit",
    "app": "rustdesk",
    "rule": "XPL-010",
    "path": "lib/common.dart",
    "line": 2438,
    "verdict": "false",
    "reason": "Logs option name constant \"allow-deep-link-password\", not a password value."
-  },
-  {
-   "tool": "masaudit",
-   "app": "seal",
-   "rule": "CI-002",
-   "path": ".github/workflows/Issue-Handler.yaml",
-   "line": 10,
-   "verdict": "overrated",
-   "reason": "No permissions block is real, but job only runs safe github-script issue triage needing issues:write; no untrusted interpolation."
-  },
-  {
-   "tool": "masaudit",
-   "app": "seal",
-   "rule": "CI-001",
-   "path": ".github/workflows/Issue-Handler.yaml",
-   "line": 30,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/github-script@v7 in issue handler; first-party tag pin is low risk."
-  },
-  {
-   "tool": "masaudit",
-   "app": "seal",
-   "rule": "CI-005",
-   "path": ".github/workflows/android_ci.yml",
-   "line": 13,
-   "verdict": "overrated",
-   "reason": "Triggered only by pull_request (fork tokens read-only); later steps run the PR's own Gradle code, no secrets used."
-  },
-  {
-   "tool": "masaudit",
-   "app": "seal",
-   "rule": "CI-005",
-   "path": ".github/workflows/sponsor.yml",
-   "line": 13,
-   "verdict": "overrated",
-   "reason": "checkout@v2 persists GITHUB_TOKEN, but scheduled/dispatch-only, no untrusted code; later steps already receive the more powerful PAT."
-  },
-  {
-   "tool": "masaudit",
-   "app": "seal",
-   "rule": "AND-016",
-   "path": "app/src/main/res/xml/provider_paths.xml",
-   "line": 3,
-   "verdict": "overrated",
-   "reason": "external-path '.' in non-exported FileProvider; only explicitly granted URIs exposed, external files not private."
-  },
-  {
-   "tool": "masaudit",
-   "app": "seal",
-   "rule": "AND-016",
-   "path": "app/src/main/res/xml/provider_paths.xml",
-   "line": 6,
-   "verdict": "overrated",
-   "reason": "cache-path '.' covers cookies.txt, but provider is non-exported and grants only for app-chosen download/APK files."
   },
   {
    "tool": "masaudit",
@@ -635,219 +203,12 @@
   },
   {
    "tool": "masaudit",
-   "app": "simplenote-ios",
-   "rule": "IOS-001",
-   "path": "Simplenote/Supporting%20Files/Simplenote-Info.plist",
-   "line": 60,
-   "verdict": "real",
-   "reason": "Shipping Simplenote-Info.plist sets NSAllowsArbitraryLoads true, disabling ATS app-wide."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-002",
-   "path": ".github/workflows/maven-publish.yml",
-   "line": 7,
-   "verdict": "real",
-   "reason": "Maven publish workflow has no permissions block; default token plus signing/Maven secrets present while Gradle runs."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-publish-binary.yml",
-   "line": 75,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/setup-java tag; lower risk, though in a publish workflow."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-publish-binary.yml",
-   "line": 85,
-   "verdict": "real",
-   "reason": "Third-party gradle/actions/setup-gradle@v6 tag runs in render job whose packaging output is pushed to Flathub/AUR/winget/Chocolatey."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-publish-binary.yml",
-   "line": 88,
-   "verdict": "real",
-   "reason": "taiki-e/install-action@v2 runs in render job whose output is pushed to Flathub/AUR/winget/choco with secrets."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-publish-binary.yml",
-   "line": 124,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/upload-artifact@v7 tag; first-party action, tag-move risk is defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-release-binary.yml",
-   "line": 280,
-   "verdict": "real",
-   "reason": "Third-party android-actions/setup-android@v4 tag-pinned in release workflow producing distributed binaries."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-release-binary.yml",
-   "line": 302,
-   "verdict": "real",
-   "reason": "dtolnay/rust-toolchain@stable (movable branch) in release build jobs producing shipped binaries with GITHUB_TOKEN."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-005",
-   "path": ".github/workflows/spotube-release-binary.yml",
-   "line": 392,
-   "verdict": "overrated",
-   "reason": "Workflow permissions contents: read; persisted token is read-only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-release-binary.yml",
-   "line": 395,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/download-artifact@v8 tag pin; first-party, tag-move risk is defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-release-binary.yml",
-   "line": 401,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/setup-java@v6 in Windows release job; first-party major-tag pin is low risk."
-  },
-  {
-   "tool": "masaudit",
-   "app": "spotube",
-   "rule": "CI-001",
-   "path": ".github/workflows/spotube-release-binary.yml",
-   "line": 464,
-   "verdict": "overrated",
-   "reason": "GitHub-owned actions/setup-java@v6 tag pin; first-party, tag-move risk is defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "thunder",
-   "rule": "CI-001",
-   "path": ".github/workflows/ci.yml",
-   "line": 110,
-   "verdict": "overrated",
-   "reason": "Third-party action on movable v1 tag, but ci.yml has contents: read, no secrets, only lint/test; limited blast radius."
-  },
-  {
-   "tool": "masaudit",
-   "app": "thunder",
-   "rule": "CI-001",
-   "path": ".github/workflows/ci.yml",
-   "line": 116,
-   "verdict": "overrated",
-   "reason": "jungwinter/split@v2 tag-pinned, but job is read-only (contents: read), no secrets, version check only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "thunder",
-   "rule": "CI-001",
-   "path": ".github/workflows/instances.yml",
-   "line": 143,
-   "verdict": "real",
-   "reason": "Third-party peter-evans/create-pull-request@v6.0.1 tag pin in workflow with contents:write and pull-requests:write."
-  },
-  {
-   "tool": "masaudit",
-   "app": "thunder",
-   "rule": "CI-005",
-   "path": ".github/workflows/release.yml",
-   "line": 140,
-   "verdict": "real",
-   "reason": "checkout@v4 persists token with workflow contents: write; later steps run pub get/pod install third-party code."
-  },
-  {
-   "tool": "masaudit",
-   "app": "thunder",
-   "rule": "AND-003",
-   "path": "android/app/src/development/res/xml/network_security_config.xml",
-   "line": 4,
-   "verdict": "overrated",
-   "reason": "File is in development flavor; release.yml builds production flavor. Main config also trusts user CAs (self-hosted instances)."
-  },
-  {
-   "tool": "masaudit",
-   "app": "thunder",
-   "rule": "CI-007",
-   "path": "android/gradle/wrapper/gradle-wrapper.properties",
-   "line": 4,
-   "verdict": "overrated",
-   "reason": "No distributionSha256Sum, but download is HTTPS from services.gradle.org; defense-in-depth only."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "CI-005",
-   "path": ".github/workflows/_reusable_run_tests_parallel.yml",
-   "line": 56,
-   "verdict": "overrated",
-   "reason": "Reusable job on pull_request; persisted token only reachable by PR's own fastlane code; fork PRs get read-only token."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "CI-002",
-   "path": ".github/workflows/changelog.yml",
-   "line": 31,
-   "verdict": "overrated",
-   "reason": "Missing top-level permissions, but it's a reusable/dispatch workflow; caller _reusable_app_release restricts to checks: write."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "CI-005",
-   "path": ".github/workflows/changelog.yml",
-   "line": 39,
-   "verdict": "overrated",
-   "reason": "Token persisted, but callers restrict permissions (checks: write) and job only reads tags; low impact."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "CI-002",
-   "path": ".github/workflows/swiftlint.yml",
-   "line": 14,
-   "verdict": "overrated",
-   "reason": "No permissions block, but pull_request lint job with SHA-pinned actions and no secrets."
-  },
-  {
-   "tool": "masaudit",
    "app": "wire-ios",
    "rule": "IOS-019",
    "path": "wire-ios-data-model/WireDataModel.xcodeproj/project.pbxproj",
    "line": 377,
    "verdict": "false",
    "reason": "WireDataModelTestHost is a unit-test host target, not a shipped app."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "IOS-018",
-   "path": "wire-ios-request-strategy/Sources/Notifications/Push%20Notifications/Notification%20Types/Helpers/ZMLocalNotificationSet.swift",
-   "line": 60,
-   "verdict": "overrated",
-   "reason": "Insecure unarchiveObject is real, but data comes from app's own private key-value store it wrote itself."
   },
   {
    "tool": "masaudit",
@@ -860,48 +221,12 @@
   },
   {
    "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "IOS-025",
-   "path": "wire-ios-ziphy/Resources/Configurations/zmc-config/project-debug.xcconfig",
-   "line": 33,
-   "verdict": "overrated",
-   "reason": "Ziphy Release does use project-debug.xcconfig (-D DEBUG), but Ziphy contains no DEBUG-conditional code."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "IOS-021",
-   "path": "wire-ios-ziphy/Resources/Configurations/zmc-config/project-debug.xcconfig",
-   "line": 34,
-   "verdict": "overrated",
-   "reason": "Ziphy Release uses project-debug.xcconfig (ENABLE_TESTABILITY=YES); only exposes internal symbols of open-source framework."
-  },
-  {
-   "tool": "masaudit",
-   "app": "wire-ios",
-   "rule": "IOS-020",
-   "path": "wire-ios/Wire-iOS/Sources/UserInterface/Conversation%20Options/CreateSecureGuestLink/CreateSecureConversationGuestLinkViewModel.swift",
-   "line": 100,
-   "verdict": "real",
-   "reason": "Guest-link password is written to UIPasteboard.general without localOnly or expiration, syncing via Universal Clipboard."
-  },
-  {
-   "tool": "masaudit",
    "app": "wireguard-android",
    "rule": "AND-031",
    "path": "tunnel/src/main/java/com/wireguard/android/util/SharedLibraryLoader.java",
    "line": 80,
    "verdict": "false",
    "reason": "Extracts .so from the app's own signed APK into private codeCacheDir; no external code source."
-  },
-  {
-   "tool": "masaudit",
-   "app": "woocommerce-ios",
-   "rule": "CI-005",
-   "path": ".github/workflows/screenshots.yml",
-   "line": 105,
-   "verdict": "overrated",
-   "reason": "Write token persisted, but job intentionally pushes and is limited to same-repo PRs whose authors already have write access."
   },
   {
    "tool": "mobsfscan",
@@ -956,15 +281,6 @@
    "line": 390,
    "verdict": "false",
    "reason": "Logs a SAF tree document URI on parse failure; storage path, not sensitive."
-  },
-  {
-   "tool": "mobsfscan",
-   "app": "aves",
-   "rule": "android_logging",
-   "path": "android/exifinterface/src/main/java/androidx/exifinterface/media/ExifInterfaceFork.java",
-   "line": 4943,
-   "verdict": "overrated",
-   "reason": "Dumps EXIF values (incl. GPS) but only when Log.isLoggable enabled via adb; off by default."
   },
   {
    "tool": "mobsfscan",
@@ -1076,30 +392,12 @@
   },
   {
    "tool": "mobsfscan",
-   "app": "hiddify",
-   "rule": "android_certificate_transparency",
-   "path": "hiddify",
-   "line": 1,
-   "verdict": "overrated",
-   "reason": "No CT enforcement in network_security_config, but CT is defense-in-depth; HTTPS still validated by system CAs."
-  },
-  {
-   "tool": "mobsfscan",
    "app": "icecubes",
    "rule": "ios_custom_keyboard_disabled",
    "path": "icecubes",
    "line": 1,
    "verdict": "false",
    "reason": "Mastodon client; iOS already blocks third-party keyboards in SecureFields; no sensitive input requiring app-wide ban."
-  },
-  {
-   "tool": "mobsfscan",
-   "app": "materialfiles",
-   "rule": "android_manifest_allow_backup",
-   "path": "app/src/main/AndroidManifest.xml",
-   "line": 1,
-   "verdict": "overrated",
-   "reason": "allowBackup true backs up stored SMB/SFTP passwords, but targetSdk 36 blocks adb backup on Android 12+."
   },
   {
    "tool": "mobsfscan",
@@ -1123,15 +421,6 @@
    "tool": "mobsfscan",
    "app": "nextcloud-notes",
    "rule": "android_logging",
-   "path": "app/src/main/java/it/niedermann/owncloud/notes/main/MainViewModel.java",
-   "line": 602,
-   "verdict": "overrated",
-   "reason": "Log.v of account name (user@server) in release; logcat not readable by other apps, low sensitivity."
-  },
-  {
-   "tool": "mobsfscan",
-   "app": "nextcloud-notes",
-   "rule": "android_logging",
    "path": "app/src/main/java/it/niedermann/owncloud/notes/persistence/NotesRepository.java",
    "line": 208,
    "verdict": "false",
@@ -1145,15 +434,6 @@
    "line": 51,
    "verdict": "false",
    "reason": "Constant SharedPreferences key names (SP_WIDGET_KEY etc.) in a migration, not an API key."
-  },
-  {
-   "tool": "mobsfscan",
-   "app": "pocket-casts-android",
-   "rule": "android_task_hijacking2",
-   "path": "modules/features/taskerplugin/src/main/AndroidManifest.xml",
-   "line": 1,
-   "verdict": "overrated",
-   "reason": "StrandHogg 2.0 is an OS bug patched May 2020; these are Tasker plugin config activities with no credentials."
   },
   {
    "tool": "mobsfscan",
@@ -1247,15 +527,6 @@
   },
   {
    "tool": "mobsfscan",
-   "app": "pocket-casts-android",
-   "rule": "android_task_hijacking2",
-   "path": "wear/src/main/AndroidManifest.xml",
-   "line": 1,
-   "verdict": "overrated",
-   "reason": "StrandHogg 2.0 is an OS bug patched in 2020; wear minSdk 26 leaves only unpatched Android 8/9 watches."
-  },
-  {
-   "tool": "mobsfscan",
    "app": "rustdesk",
    "rule": "android_kotlin_logging",
    "path": "android/app/src/main/kotlin/com/carriez/flutter_hbb/MainActivity.kt",
@@ -1316,15 +587,6 @@
    "line": 125,
    "verdict": "false",
    "reason": "Logs sponsor-list fetch failure exception; no sensitive data."
-  },
-  {
-   "tool": "mobsfscan",
-   "app": "simplenote-ios",
-   "rule": "ios_detect_reversing",
-   "path": "simplenote-ios",
-   "line": 1,
-   "verdict": "overrated",
-   "reason": "No RE/jailbreak detection found in Swift sources; for a notes app this is defense-in-depth only."
   },
   {
    "tool": "mobsfscan",
@@ -1455,24 +717,6 @@
   {
    "tool": "rnsec",
    "app": "blixt",
-   "rule": "NO_REQUEST_TIMEOUT",
-   "path": "src/state/Fiat.ts",
-   "line": 106,
-   "verdict": "overrated",
-   "reason": "Coingecko fiat-rate fetch without timeout; at most a stale/hung rate request, no security impact."
-  },
-  {
-   "tool": "rnsec",
-   "app": "blixt",
-   "rule": "NO_REQUEST_TIMEOUT",
-   "path": "src/state/LNURL.ts",
-   "line": 494,
-   "verdict": "overrated",
-   "reason": "LNURL withdraw callback fetch lacks timeout; only a UI hang/availability nuisance, no security impact."
-  },
-  {
-   "tool": "rnsec",
-   "app": "blixt",
    "rule": "SENSITIVE_DATA_IN_ERROR_MESSAGES",
    "path": "src/windows/Settings/PowerUserTools.tsx",
    "line": 216,
@@ -1487,15 +731,6 @@
    "line": 9,
    "verdict": "false",
    "reason": "Braze SDK API key is a public client identifier meant to ship in apps; file is mock/Detox config."
-  },
-  {
-   "tool": "rnsec",
-   "app": "ledger-live",
-   "rule": "THIRD_PARTY_SDK_RISK",
-   "path": "apps/ledger-live-mobile/package.json",
-   "line": 239,
-   "verdict": "overrated",
-   "reason": "Segment is used, but initialization is gated by user analytics opt-in (analyticsEnabledSelector)."
   },
   {
    "tool": "rnsec",
@@ -1829,6 +1064,433 @@
    "line": 23,
    "verdict": "false",
    "reason": "MD5 is one of several user-selectable file checksums shown in file properties, not a security signature."
+  }
+ ],
+ "withheld": [
+  {
+   "tool": "masaudit",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-003",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-004",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-015",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-047",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "AND-059",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "CI-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-018",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-019",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-019",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-020",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "IOS-025",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "RN-008",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "RN-015",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-010",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-028",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-028",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "rule": "XPL-039",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "android_certificate_transparency",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "android_logging",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "android_logging",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "android_manifest_allow_backup",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "android_task_hijacking2",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "android_task_hijacking2",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "mobsfscan",
+   "rule": "ios_detect_reversing",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "rnsec",
+   "rule": "NO_REQUEST_TIMEOUT",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "rnsec",
+   "rule": "NO_REQUEST_TIMEOUT",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "rnsec",
+   "rule": "THIRD_PARTY_SDK_RISK",
+   "verdict": "overrated"
   }
  ]
 }

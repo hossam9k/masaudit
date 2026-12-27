@@ -49,14 +49,17 @@ scanners on the same commits, in five rounds. Losses are included.
    labelled *real* (the weakness exists in shipped code, as described), *overrated* (real, but clearly
    less serious than stated), *false*, or *unclear*.
 6. **Who judged:** AI reviewers (Claude agents) that wrote no rule, not independent human experts. Rule
-   IDs still hint at the tool. Treat the numbers as a careful first measurement, and check the judged
-   findings yourself. Everything needed to repeat it is published. To review a round blind,
-   `python3 scripts/review_kit.py make 5 review.csv` writes its findings with a link to each line and no
-   tool names or verdicts; `review_kit.py compare 5 review.csv` reports how your verdicts differ.
+   IDs still hint at the tool. Treat the numbers as a careful first measurement.
+7. **What's published:** every verdict is in [benchmark-judgments.json](benchmark-judgments.json), in two
+   lists. `judged` has the false alarms in full: the app, the line, and the reason. `withheld` has the
+   rest, with only the tool, the rule, and the verdict, because those findings say that a real app has a
+   weakness. They come from a sample judged by AI, and masaudit doesn't publish a list of where other
+   people's apps are weak. The later rounds' files have the same two lists.
 
-Every judged finding, with its verdict and the reason, is in
-[benchmark-judgments.json](benchmark-judgments.json). `python3 scripts/benchmark_compare.py fetch DIR`,
-then `scan DIR OUT`, `summary OUT DIR`, and `sample OUT DIR N` reproduce every step.
+`python3 scripts/benchmark_compare.py fetch DIR`, then `scan DIR OUT`, `summary OUT DIR`, and
+`sample OUT DIR N` repeat every step on your own machine. `scripts/review_kit.py` makes a blind review file
+from a full judgments file, with a link to each line and no tool names or verdicts, and reports how the
+reviewer's verdicts differ.
 
 ## Results
 
@@ -297,7 +300,7 @@ size of their pools, about 38% of all app-code findings are false, against about
 - **Code that doesn't ship in release** (4): a published library module, a developer build script, a
   debug-only logging branch, and a development host that the release lane replaces.
 
-**The real one in the soft buckets:** a Bitcoin wallet (Muun) with no overlay or tapjacking protection on
+**The real one in the soft buckets:** a Bitcoin wallet with no overlay or tapjacking protection on
 Android, reported in the *Hardening checklist*. It is the first real finding judged in those buckets.
 
 ## After the round 1 fixes
