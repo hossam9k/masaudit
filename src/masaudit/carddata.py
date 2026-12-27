@@ -15,6 +15,9 @@ CARD_NUMBER, SECURITY_CODE, TRACK, PIN_BLOCK = ("A card number", "A card securit
 _CONTEXT = re.compile(
     r"(?<![A-Za-z])emv|(?<![A-Z])EMV|(?<![A-Za-z])Emv|(?<=[a-z])Emv[A-Z]|(?i:pin[_ ]?block|mag_?stripe|"
     r"mag_?card|(?<![a-z])cvv|card_?(?:no|number)\b|iso_?8583|poslink)")
+# Every match of _CONTEXT contains one of these, in lower case.
+_CONTEXT_HINTS = ("emv", "pinblock", "pin_block", "pin block", "magstripe", "mag_stripe", "magcard", "mag_card", "cvv",
+                  "cardno", "card_no", "cardnumber", "card_number", "iso8583", "iso_8583", "poslink")
 _WORDS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 _TAIL = {"str", "string", "value", "text", "data", "hex", "plain", "raw", "bytes", "input", "clear", "equivalent"}
 _OTHER_CARD = {"loyalty", "gift", "member", "membership", "library", "sim", "business", "student", "transit",
@@ -71,9 +74,10 @@ def _words(name: str) -> List[str]:
     return [w.lower() for w in _WORDS.findall(name)]
 
 
-def has_context(text: str) -> bool:
-    """Is this file about payment cards, so that a bare `pan` or `track 1` means card data?"""
-    return _CONTEXT.search(text) is not None
+def has_context(text: str, low: str) -> bool:
+    """Is this file about payment cards, so that a bare `pan` or `track 1` means card data? `low` is the file in lower
+    case (Context.lower): looking for plain words in it first is much faster than the pattern."""
+    return any(hint in low for hint in _CONTEXT_HINTS) and _CONTEXT.search(text) is not None
 
 
 def _protected(name: str, which: Set[str] = _PROTECT) -> bool:
