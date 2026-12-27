@@ -100,7 +100,7 @@ Top fixes:
 [CI guide](https://github.com/hossam9k/masaudit/blob/main/docs/ci.md) has the complete workflow:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.9.1
+- uses: hossam9k/masaudit@<commit-sha> # v0.9.2
   with:
     app-type: banking
     fail-on: high
@@ -147,7 +147,7 @@ and fix, and its OWASP IDs where they apply.
 | CI findings in the same apps | 1 of 30 was a false alarm |
 | 19 apps used to improve the rules (0.4.0) | 78 of the 79 rules that found something were right at least 90% of the time |
 | Apps that are vulnerable on purpose, also used to improve the rules | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
-| Speed (0.9.1) | About 8 seconds for DuckDuckGo for Android (about 11,000 files) on an Apple M5 laptop |
+| Speed (0.9.2) | About 8 seconds for DuckDuckGo for Android (about 11,000 files) on an Apple M5 laptop |
 
 The first two rows are the best guide to what you'll see. AI reviewers judged those samples, not
 independent human experts, and every verdict is published so you can check it:

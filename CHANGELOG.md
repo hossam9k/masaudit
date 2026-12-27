@@ -3,6 +3,16 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## 0.9.2 — 2026-12-28
+
+**No change to the scanner or the rules (2.5.0).** A scan gives the same findings as 0.9.1, so there's no hurry to upgrade.
+
+- **The benchmark no longer ties a weakness to a named app.** The published files keep the false alarms in full. For
+  every other finding they show only the tool, the rule, and the verdict. The totals are the same. See
+  [what's published](docs/benchmark.md#method).
+- **The book links are now checked every week** against the live book, and against a saved copy of its headings in every
+  test run, so a link in a report keeps opening the right section.
+
 ## 0.9.1 — 2026-12-27
 
 **Scans app code that 0.9.0 skipped.** The rules don't change (2.5.0). A scan can report findings in files it didn't read
