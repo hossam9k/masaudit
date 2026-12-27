@@ -142,7 +142,7 @@ fix, and OWASP IDs.
 | 16 apps the rules had never seen (0.7.0) | 29% of the sampled app-code findings in the fix lists were false alarms (likely range 19–40%). About 1 in 6 was a vulnerability as described; most of the rest matter less than they sound. |
 | CI findings in the same apps | 1 of 30 was a false alarm |
 | 19 apps used to improve the rules (0.4.0) | 78 of the 79 rules that found something were right at least 90% of the time |
-| Apps that are vulnerable on purpose | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
+| Apps that are vulnerable on purpose, also used to improve the rules | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
 | Speed | About 5 seconds for DuckDuckGo for Android (about 10,000 files) on a laptop |
 
 The first two rows are the best guide to what you'll see. AI reviewers judged those samples, not
@@ -174,7 +174,7 @@ These tools do different jobs, and they work well together:
 | Platforms | Android, iOS, React Native, Kotlin Multiplatform, Flutter, GitHub Actions | Android, iOS, Windows, React Native and other hybrid apps | Android, iOS, React Native and other hybrid apps | Android |
 | Runs the app to test it | No | **Yes** | No | No |
 | Sorts findings by the kind of app you have | **Yes** | No | No | No |
-| Install | One file, or pip | Docker (recommended) | pip, Docker, or GitHub Action | Comes with the Android build tools |
+| Install | One file, uv, pipx, pip, or GitHub Action | Docker | pip, Docker, or GitHub Action | Comes with the Android build tools |
 
 From each project's public documentation, December 2026. If something is wrong or out of date,
 please [open an issue](https://github.com/hossam9k/masaudit/issues).
