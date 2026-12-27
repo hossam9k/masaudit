@@ -1292,7 +1292,7 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if not holds_any(ctx, path, _STARTS[log_call] + _STARTS[WRAPPED_LOG]):
             continue                                        # no log call in the file
         low = ctx.lower(path)
-        context = carddata.has_context(ctx.text(path) or "")
+        context = carddata.has_context(ctx.text(path) or "", low or "")
         # Every SENSITIVE_WORD match contains one of these (passw covers passw(or)d and passwd).
         if low is None or not (context or any(w in low for w in ("token", "passw", "secret", "authorization", "bearer",
                                                                  "card", "cvv", "cvc"))):
@@ -4448,7 +4448,7 @@ def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
         if _js_test_path(path) or scope_of(path) == "build-script" or not holds_any(ctx, path, ("console",)):
             continue
         low = ctx.lower(path) or ""
-        context = carddata.has_context(ctx.text(path) or "")
+        context = carddata.has_context(ctx.text(path) or "", low)
         if not (context or any(w in low for w in ("token", "passw", "secret", "authorization", "bearer", "card", "cvv",
                                                   "cvc", "api_key", "apikey", "api key"))) or _test_file(ctx, path):
             continue

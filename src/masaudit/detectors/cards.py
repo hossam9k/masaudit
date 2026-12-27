@@ -23,8 +23,11 @@ from masaudit.textscan import bracket_match
 
 _FORBIDDEN = (carddata.SECURITY_CODE, carddata.TRACK, carddata.PIN_BLOCK)
 _NEEDLES = ("cvv", "Cvv", "CVV", "cvc", "Cvc", "CVC", "cvn", "Cvn", "CVN", "ecurityCode", "ecurity_code", "ECURITY_CODE",
-            "erificationCode", "erification_code", "erificationValue", "erification_value", "track", "Track", "TRACK",
-            "pinBlock", "PinBlock", "PINBlock", "pin_block", "PIN_BLOCK", "pinblock", "Pinblock")
+            "erificationCode", "erification_code", "erificationValue", "erification_value",
+            "pinBlock", "PinBlock", "PINBlock", "pin_block", "PIN_BLOCK", "pinblock", "Pinblock",
+            # Not `track` alone: it is in every tracker and soundtrack.
+            *(track + rest for track in ("track", "Track", "TRACK")
+              for rest in ("1", "2", "3", "_1", "_2", "_3", "Data", "_data", "_Data", "_DATA")))
 _NEEDLE = re.compile("|".join(_NEEDLES))
 # Longer than any real class, table, or statement, so a crafted file can't make each one rescan the rest.
 _CLASS_MAX, _TABLE_MAX, _STATEMENT_MAX, _FUNCTION_MAX, _VARIABLES_MAX = 60_000, 4000, 600, 3000, 2000
@@ -53,8 +56,8 @@ def _forbidden_text(text: str, context: bool) -> Optional[str]:
     return next((what for what in (_forbidden(part, context) for part in parts) if what), None)
 
 
-def _has_context(code: str) -> bool:
-    if carddata.has_context(code):
+def _has_context(code: str, low: str) -> bool:
+    if carddata.has_context(code, low):
         return True
     tracks = [m.start() for m in _TRACK_N.finditer(code)]
     if not tracks or _PAN_IS_A_POSITION.search(code):
@@ -423,7 +426,7 @@ def card_auth_data_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
     embedded = _embedded_types(ctx)
 
     def file_hits(path: str, code: str, blank: str) -> Iterator[Hit]:
-        context, seen = _has_context(code), set()     # type: ignore[var-annotated]
+        context, seen = _has_context(code, ctx.lower(path) or ""), set()     # type: ignore[var-annotated]
         js = not path.endswith(JVM + APPLE + DART)
 
         def report(at: int, name: str, what: Optional[str], where: str) -> Iterator[Hit]:
@@ -475,13 +478,13 @@ def card_auth_data_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
             continue
         text = _SQL_COMMENT.sub(_blanked, ctx.text(path) or "")
         for at, column, where in _columns(text):
-            what = _forbidden(column, _has_context(text))
+            what = _forbidden(column, _has_context(text, ctx.lower(path) or ""))
             if what:
                 line = ctx.line_of(text, at)
                 yield Hit(path, line, ctx.snippet(path, line), _message(what, column, where))
     for path in _current_core_data_models(ctx):
         text = ctx.text(path) or ""
-        context = carddata.has_context(text)
+        context = carddata.has_context(text, ctx.lower(path) or "")
         for a in _ATTRIBUTE.finditer(text):
             name = re.search(r"\bname=\"([^\"]+)\"", a.group(1))
             what = _forbidden(name.group(1), context) if name else None

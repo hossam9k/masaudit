@@ -84,9 +84,9 @@ class CardDataInLogs(unittest.TestCase):
         self.assertEqual(found[("Emv.java", 7)], "A card number (`pan`) is written to the log.")
 
     def test_pan_and_track_need_a_file_about_cards(self):
-        self.assertTrue(carddata.has_context("class EmvReader"))
-        self.assertTrue(carddata.has_context("private val mEMVOptV2: EMVOptV2"))
-        self.assertFalse(carddata.has_context("holder.itemView.removeView(panel)"))
+        self.assertTrue(carddata.has_context("class EmvReader", "class emvreader"))
+        self.assertTrue(carddata.has_context("private val mEMVOptV2: EMVOptV2", "private val memvoptv2: emvoptv2"))
+        self.assertFalse(carddata.has_context("holder.itemView.removeView(panel)", "holder.itemview.removeview(panel)"))
         self.assertEqual(carddata.kind("track2Data", True), carddata.TRACK)
         for name in ("track2", "pan", "trackData"):
             self.assertIsNone(carddata.kind(name, False))
