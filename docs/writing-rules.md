@@ -41,7 +41,7 @@ A rule is one entry in `src/masaudit/rules/<platform>.json`, plus either a decla
 | `profiles` | The MAS profiles the weakness belongs to (book §3.2): `L1` baseline, `L2` high-risk data and untrusted OS, `R` resilience, `P` privacy. If the app's profile shares none of them, the finding goes to "Not needed for your app". |
 | `app_types` | Optional allowlist of app types that need this (for example, pinning: `["banking","identity","health","ecommerce-cards"]`, from §8.8). Requires `not_needed_reason`. |
 | `why`, `fix`, `verify` | Plain language for someone new to security. Short sentences, no idioms, American spelling, no "simply/just/easy". |
-| `book`, `book_url` | A real `§x.y` or `Chapter N` and its URL from `rules/_book_sections.json` (the test checks they match). |
+| `book`, `book_url` | A real `§x.y` or `Chapter N` and its URL from `rules/_book_sections.json` (the test checks they match). If the book gained a section, run `python3 scripts/check_book.py --update` instead of editing that file. |
 | `maswe`, `masvs` | Only if the book gives one. MASWE v1.0.0 IDs; `masvs` must match the MASWE's control (`rules/_maswe.json`). |
 | `mastg` | Optional. MASTG v2 IDs the book cites: tests (`MASTG-TEST-0200` and above), best practices (`MASTG-BEST-*`), and other v2 IDs (`TECH`, `KNOW`, `DEMO`). |
 | `fix_code` | Optional paste-ready fix, taken from the book's verified code where possible. Released as MIT-0. |

@@ -1,0 +1,32 @@
+# Reads the live book and fails when a link in masaudit's reports would no longer open the right section.
+# The book is public, so this needs no token beyond reading this repository.
+name: book-links
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - src/masaudit/rules/_book_sections.json
+      - tests/book_headings.json
+      - scripts/check_book.py
+      - .github/workflows/book-links.yml
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compare masaudit's book links with the live book
+        run: python scripts/check_book.py
