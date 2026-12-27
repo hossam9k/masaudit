@@ -13,6 +13,9 @@ and Flutter** apps. It asks what kind of app you're building, then sorts what it
 before release**, **fix soon**, or **not needed for your app**, and says why. A banking app is told to
 pin certificates. A news app isn't.
 
+[App types](https://github.com/hossam9k/masaudit/blob/main/docs/app-type.md) include banking, shopping,
+health, social, games, news, and **point of sale** (tills, card readers, and tap to pay).
+
 - **Private:** your code stays on your machine. No account, no telemetry.
 - **Practical:** each finding says why it matters, how to fix it, and how to check the fix.
 - **No AI needed:** an AI assistant can help with the fixes, but it's optional.
