@@ -21,6 +21,10 @@ class Safety(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def _empty(self):
+        self.tearDown()
+        self.setUp()
+
     def _write(self, path, text):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
@@ -96,6 +100,53 @@ class Safety(unittest.TestCase):
             fh.write(b"{\x00\x01}")
         self.assertNotIn("build/gen.xml", safety.walk(self.root))
         self.assertIsNone(safety.read_text(self.root, "bin.json"))
+
+    def test_a_package_named_like_build_output_is_scanned(self):
+        code = ["app/src/main/java/com/acme/build/Api.kt", "app/src/main/kotlin/com/acme/port/out/Repo.kt",
+                "shared/src/commonMain/kotlin/acme/generated/build/Deep.kt", "Sources/App/coverage/Claim.swift"]
+        output = ["app/build/generated/source/com/acme/R.java", "app/build/src/main/java/com/acme/Copy.kt",
+                  "app/src/main/cpp/build/gen.c", "app/src/main/assets/dist/app.js", "build/gen.xml", "out/Main.java",
+                  "app/src/main/java/com/acme/node_modules/x.js", "coverage/lcov-report/sorter.js"]
+        for path in code + output:
+            self._write(os.path.join(self.root, *path.split("/")), "x")
+        self.assertEqual(sorted(safety.walk(self.root)), sorted(code))
+        self.assertEqual(sorted(safety.walk_names(self.root)[0]), sorted(code))
+
+    def test_flutter_and_react_native_packages_named_like_build_output(self):
+        for top in ("", "apps/one/"):
+            with self.subTest(top=top or "the root"):
+                self._empty()
+                code = [top + "lib/build/api.dart", top + "lib/a/generated/b.dart", top + "pubspec.yaml"]
+                output = [top + "build/app/x.dart", "other/lib/build/x.dart"]
+                for path in code + output:
+                    self._write(os.path.join(self.root, *path.split("/")), "x")
+                self.assertEqual(sorted(safety.walk(self.root)), sorted(code))
+                self._empty()
+                code = [top + "src/coverage/Claim.tsx", top + "src/a/build/b.ts", top + "package.json"]
+                output = [top + "src/dist/x.js", top + "src/a/out/x.js", top + "coverage/x.js", top + "dist/x.js"]
+                for path in code + output:
+                    self._write(os.path.join(self.root, *path.split("/")), "x")
+                self.assertEqual(sorted(safety.walk(self.root)), sorted(code))
+
+    def test_a_module_inside_a_source_folder_keeps_its_build_output_out(self):
+        for project in ("build.gradle", "build.gradle.kts", "settings.gradle", "pom.xml", "package.json", "pubspec.yaml",
+                        "Package.swift", "CMakeLists.txt", "App.xcodeproj/project.pbxproj"):
+            for source_root in ("src/mobile/java", "Sources"):
+                with self.subTest(project=project, source_root=source_root):
+                    self._empty()
+                    for path in (project, "build/generated/A.java", "a/B.java"):
+                        self._write(os.path.join(self.root, *f"{source_root}/app/{path}".split("/")), "x")
+                    found = [p for p in safety.walk(self.root) if p.endswith(".java")]
+                    self.assertEqual(found, [f"{source_root}/app/a/B.java"])
+
+    def test_a_link_to_a_folder_is_not_entered_in_a_source_root(self):
+        self._write(os.path.join(self.root, "real", "A.kt"), "x")
+        os.makedirs(os.path.join(self.root, "app", "src", "main", "java"))
+        try:
+            os.symlink(os.path.join(self.root, "real"), os.path.join(self.root, "app", "src", "main", "java", "build"))
+        except OSError:
+            self.skipTest("needs symbolic links")
+        self.assertEqual(safety.walk(self.root), ["real/A.kt"])
 
     def test_binary_file_under_a_source_name_is_reported_not_hidden(self):
         # It passes the walk (its name says Kotlin), then holds binary content: listed as not scanned, never

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import re
 import stat
-from typing import Iterator, List, Optional, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 MAX_FILE_BYTES = 2 * 1024 * 1024        # 2 MiB: source and config files are far smaller
 # Large apps have big Xcode project files (Signal's is 2.5 MB); every project-level iOS check needs it.
@@ -28,6 +28,17 @@ SKIP_DIRS = {
     "__pycache__", ".venv", "venv", ".tox", "xcuserdata", ".build", ".swiftpm",
     "intermediates", "generated", ".expo", ".expo-shared", "coverage", "dist", "web-build",
 }
+
+# Of those, the names that are also ordinary package names (`port/out`, an insurance app's `coverage`). Inside a source
+# root, where build tools don't write, such a folder is the app's own code.
+_PACKAGE_NAMES = {"build", "out", "intermediates", "generated", "coverage", "dist"}
+_SOURCE_ROOT = re.compile(r"(?:^|/)(?:src/[^/]+/(?:java|kotlin)|Sources)(?:/|$)")
+# The folder beside a project file that holds the sources, and the names that are still output there: TypeScript
+# is often compiled into `src/dist`.
+_SOURCES_BESIDE = {"pubspec.yaml": ("lib", set()), "package.json": ("src", {"dist", "out"})}
+# A folder with one of these is a module of its own, so its `build` is build output wherever the module sits.
+_MODULE_FILES = {"build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "pom.xml", "package.json", "pubspec.yaml", "Package.swift",
+                 "CMakeLists.txt", "Android.mk"}
 
 SCANNED_SUFFIXES = {
     ".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".xml", ".plist", ".pbxproj",
@@ -101,6 +112,34 @@ def is_within(root: str, path: str) -> bool:
     return path_real == root_real or path_real.startswith(root_real + os.sep)
 
 
+class _Folders:
+    """Which folders a walk from the root down enters."""
+
+    def __init__(self) -> None:
+        self._roots: Dict[str, Set[str]] = {}          # a folder of sources, and the names that are output in it
+
+    def enter(self, folder: str, dirnames: List[str], filenames: List[str]) -> List[str]:
+        """The folders in `folder` (repo-relative, "." for the root) to go into, sorted."""
+        for project_file, (name, output) in _SOURCES_BESIDE.items():
+            if project_file in filenames and name in dirnames:
+                self._roots[name if folder == "." else f"{folder}/{name}"] = output
+        packages: Set[str] = set()
+        if not _PACKAGE_NAMES.isdisjoint(dirnames) and _MODULE_FILES.isdisjoint(filenames) \
+                and not any(d.endswith((".xcodeproj", ".xcworkspace")) for d in dirnames):
+            packages = self._packages(folder)
+        return sorted(d for d in dirnames if d not in SKIP_DIRS or d in packages)
+
+    def _packages(self, folder: str) -> Set[str]:
+        if _SOURCE_ROOT.search(folder):
+            return _PACKAGE_NAMES
+        at = folder
+        while at:
+            if at in self._roots:
+                return _PACKAGE_NAMES - self._roots[at]
+            at = at.rpartition("/")[0]
+        return set()
+
+
 def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
          links: Optional[List[Tuple[str, str]]] = None) -> List[str]:
     """Return repo-relative paths (forward slashes) of files worth scanning.
@@ -128,14 +167,15 @@ def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
         # A folder that can't be listed (no permission, a path too long) would otherwise vanish silently.
         skip(err.filename or root, f"folder not readable ({err.strerror or err.__class__.__name__})")
 
+    folders = _Folders()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=unreadable):
+        folder = os.path.relpath(dirpath, root).replace(os.sep, "/")
         # Prune in place: skipped dirs are never entered (a few are entered for the files they're kept for).
         only = SKIP_DIR_EXCEPTIONS.get(os.path.basename(dirpath)) if dirpath != root else None
+        kept = [d for d in dirnames if d in SKIP_DIR_EXCEPTIONS]
         dirnames[:] = [] if only is not None else sorted(
-            d for d in dirnames
-            if (d not in SKIP_DIRS or d in SKIP_DIR_EXCEPTIONS) and not os.path.islink(os.path.join(dirpath, d))
+            d for d in folders.enter(folder, dirnames, filenames) + kept if not os.path.islink(os.path.join(dirpath, d))
         )
-        folder = os.path.relpath(dirpath, root).replace(os.sep, "/")
         for name in sorted(filenames):
             if only is not None and name not in only:
                 continue
@@ -190,8 +230,10 @@ def walk_names(root: str) -> Tuple[List[str], Set[str], bool]:
     root = os.path.abspath(root)
     names: List[str] = []
     links: Set[str] = set()
+    folders = _Folders()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not os.path.islink(os.path.join(dirpath, d)))
+        folder = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        dirnames[:] = [d for d in folders.enter(folder, dirnames, filenames) if not os.path.islink(os.path.join(dirpath, d))]
         for name in sorted(filenames):
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root)
