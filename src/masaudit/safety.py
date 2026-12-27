@@ -34,7 +34,7 @@ SCANNED_SUFFIXES = {
     ".xcconfig", ".entitlements", ".gradle", ".toml", ".properties", ".yml", ".yaml",
     ".json", ".pro", ".cfg", ".txt", ".strings", ".dart", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs",
     ".xcprivacy",
-    ".sq",            # SQLDelight tables
+    ".sq", ".sqm",    # SQLDelight tables and migrations
     ".c", ".cc", ".cpp", ".mk", ".podspec", ".storyboard", ".xib", ".sh",
     ".html", ".htm",  # pages bundled with the app and shown in a WebView
 }
@@ -50,6 +50,15 @@ AGENT_INSTRUCTION_DIR = re.compile(
 AGENT_INSTRUCTION_SUFFIXES = (".md", ".mdc")
 # A folder walk skips, except for these files in it: VS Code's list of MCP servers.
 SKIP_DIR_EXCEPTIONS = {".vscode": {"mcp.json"}}
+
+
+# A .sql file that ships with the app: an Android or Flutter asset, a raw resource, or an iOS or Compose resource.
+# Any other one is most often a server's, kept in the same repository.
+_BUNDLED_SQL = re.compile(r"(?:^|/)(?:assets|res/raw[\w-]*|Resources|composeResources|ios)/(?:.*/)?[^/]*\.sql$")
+
+
+def is_bundled_sql(rel: str) -> bool:
+    return rel.endswith(".sql") and _BUNDLED_SQL.search(rel) is not None
 
 
 def is_agent_instructions(rel: str) -> bool:
@@ -132,7 +141,7 @@ def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
                 continue
             suffix = os.path.splitext(name)[1]
             if (suffix not in SCANNED_SUFFIXES and name not in SCANNED_NAMES and not _ENV_FILE.match(name)
-                    and not is_agent_instructions(f"{folder}/{name}")):
+                    and not is_agent_instructions(f"{folder}/{name}") and not is_bundled_sql(f"{folder}/{name}")):
                 continue
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root)

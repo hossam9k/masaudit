@@ -10,10 +10,13 @@ their own version (`rules_version`), shown in every report.
   certificate pinning, because the payment provider's SDK makes those connections. `softpos`, `mpos`, `till`,
   `tap-to-pay`, and similar names work too. There are now 14 app types.
 - **New rule, XPL-050:** a card security code, magnetic-stripe data, or a PIN block saved on the device: a database
-  column, preferences, a keychain, or a file, in Android, iOS, React Native, and Flutter. It's under *Check by hand*. In
-  46 public projects it adds 3 findings, all real. XPL-031 and XPL-044 no longer report card security codes: XPL-050
+  column (in code, or in a `.sql` or SQLDelight file that ships with the app), preferences, a keychain, or a file, in
+  Android, iOS, React Native, and Flutter. It's under *Check by hand*. In 45 public projects it adds 3 findings, all
+  real. XPL-031 and XPL-044 no longer report card security codes: XPL-050
   does, also when the database is encrypted. It doesn't follow a value into another function, or into an object that is
   saved whole (`Json.encodeToString(card)`).
+- **SQL files that ship with the app are now read**, in `assets`, `res/raw`, `Resources`, `composeResources`, and `ios`
+  folders. One over 2 MiB is listed as skipped, so a run with `--fail-on-incomplete` fails until you `exclude` it.
 - **New clue:** a card-reader, tap-to-pay, or payment-terminal SDK suggests `pos`. Receipt printers and barcode scanners
   don't. An app with such an SDK and card-number fields gets one suggestion, not two.
 - **The first question is easier to answer:** the app types are in four groups, a star marks the ones your code points

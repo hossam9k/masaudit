@@ -215,6 +215,14 @@ _COLUMN = re.compile(r"(?i)(?<!\w)[`\"\[]?(\w+)[`\"\]}]?\)?\s{0,4}(?:\+\s{0,4}[\
                      r"(?:text|n?varchar2?|n?char|character|clob|blob|string|(?:big|small|tiny)?int|integer|numeric|number|any)\b")
 
 
+# Strings are matched too, so that `'--'` in one doesn't start a comment.
+_SQL_COMMENT = re.compile(r"(?s)'[^']*'|--[^\n]*|/\*.*?(?:\*/|\Z)")
+
+
+def _blanked(m: "re.Match[str]") -> str:
+    return m.group(0) if m.group(0)[0] == "'" else re.sub(r"[^\n]", " ", m.group(0))
+
+
 def _columns(code: str) -> Iterator[Tuple[int, str, str]]:
     """(offset, column, where) for each column of a table that the app creates or changes."""
     tables = list(_CREATE_TABLE.finditer(code))
@@ -462,8 +470,10 @@ def card_auth_data_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
             yield from file_hits(path, code, blank)
     for path, code, blank in _js_sources(ctx, _NEEDLES):
         yield from file_hits(path, code, blank)
-    for path in ctx.files(".sq"):
-        text = ctx.text(path) or ""
+    for path in ctx.files(".sq", ".sqm", ".sql"):
+        if scope_of(path) == "test":
+            continue
+        text = _SQL_COMMENT.sub(_blanked, ctx.text(path) or "")
         for at, column, where in _columns(text):
             what = _forbidden(column, _has_context(text))
             if what:

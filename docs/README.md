@@ -75,7 +75,8 @@ Yes. See [Install and upgrade](install.md).
 
 **Which app type should I pick?**
 The one that matches what your app protects. If two fit, pick the riskier one. If the code suggests a
-riskier type than your choice, masaudit tells you. See [Choose your app type](app-type.md).
+riskier type than your choice, masaudit tells you. For a till, a card reader, or tap to pay, pick `pos`. See
+[Choose your app type](app-type.md).
 
 **Why does the report say a finding is "Not needed"?**
 Some protections are worth their cost only in high-risk apps. Certificate pinning, for example, helps a banking
