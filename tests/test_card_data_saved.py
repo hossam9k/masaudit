@@ -239,6 +239,22 @@ class Saved(unittest.TestCase):
                       "app/src/main/java/a/Form.kt": "data class Form(val cvv: String)"})
         self.assertEqual([path for path, rules in found.items() if rules], ["app/src/main/java/a/Card.kt"])
 
+    def test_sql_files_that_ship_with_the_app(self):
+        table = "CREATE TABLE cards (\n  id INTEGER PRIMARY KEY,\n  cvv TEXT\n);\n"
+        shipped = ("app/src/main/assets/schema.sql", "app/src/main/res/raw/schema.sql", "assets/db/v1.sql", "ios/App/schema.sql",
+                   "Shared/Resources/schema.sql", "app/src/main/sqldelight/a/1.sqm")
+        others = ("server/db/001_cards.sql", "backend/src/main/resources/db/migration/V1__cards.sql", "schema.sql",
+                  "app/src/androidTest/assets/schema.sql", "app/src/test/assets/schema.sql")
+        found = hits({path: table for path in shipped + others})
+        self.assertEqual({path for path, rules in found.items() if rules == ["XPL-050"]}, set(shipped))
+        self.assertEqual({path for path, rules in found.items() if not rules}, set(others))
+
+    def test_sql_comments_and_text_do_not_count(self):
+        sql = ("CREATE TABLE t (\n  id INTEGER, -- cvv TEXT was here\n  /* track2 TEXT,\n  pin_block BLOB, */\n"
+               "  note TEXT DEFAULT '--', %s\n);\n")
+        found = hits({"assets/a.sql": sql % "last4 TEXT", "assets/b.sql": sql % "cvv TEXT"})
+        self.assertEqual(found, {"assets/a.sql": [], "assets/b.sql": ["XPL-050"]})
+
     def test_test_code_is_not_the_app(self):
         code = SAVED["kt"]["room constructor"]
         self.assertEqual(hits({"app/src/test/java/a/Card.kt": code, "app/src/androidTest/java/a/Card.kt": code}),
