@@ -21,6 +21,7 @@ fix is on a server you can't see, write a backend ticket, not code ([workflow-fi
 8. [AI features](#8-ai-features)
 9. [Kotlin Multiplatform actuals](#9-kotlin-multiplatform-actuals)
 10. [CI settings outside the repository](#10-ci-settings-outside-the-repository)
+11. [Point-of-sale apps](#11-point-of-sale-apps)
 
 ## 1. The server is the arbiter
 
@@ -190,6 +191,31 @@ The scanner reads workflow files. It can't read the settings around them ([§15.
 - **Finding:** "Workflows set no `permissions:` block, and the organization default is unknown. Set
   `permissions: {}` at workflow level and grant the minimum per job ([§15.3])."
 
+## 11. Point-of-sale apps
+
+First settle which kind it is ([§35.1]):
+
+- **A. An app on a payment terminal.** The vendor's SDK may hand your code the full card number.
+- **B. A phone or tablet with a card reader.** Usually the last four digits and a result.
+- **C. Tap to pay on the phone.** Usually the same as B.
+- **D. A till that hands the payment to another app or device.** An amount goes out, a result comes back.
+
+Then ask these. The scanner can't answer them:
+
+- **Is the sale marked paid from proof?** The provider's signed notification, or your server asking the
+  provider. A result from an intent, a link, or the shop's network isn't proof ([§35.4]).
+- **What happens when no answer comes back?** The app must look the sale up under the same payment ID, not
+  charge again ([§35.4]).
+- **Who can refund?** Call the refund API with a cashier's token. Hiding the button protects nothing ([§35.4]).
+- **Does the server check the staff PIN,** count wrong tries, and name the approver? ([§35.5])
+- **Can someone leave the app?** No lock-task code isn't a finding yet: ask whether the shop's device
+  management locks it ([§35.5]).
+- **Is a simulated reader or a test mode reachable in the release build?** Try it on the shipped build ([§35.6]).
+- **What do the logs, database, and printed receipts hold after a real test payment?** Search them for the test
+  card's number ([§35.6]). XPL-010 and XPL-050 cover the code; this covers what the SDK writes.
+
+Never write that an app meets PCI DSS. The scan reads the app only, and an assessor decides ([§35.3]).
+
 [Chapter 0.3]: https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-03-authentication-sessions-and-tokens
 [§3.2]: https://github.com/hossam9k/mobile-app-security/blob/main/book/01-understanding-the-threat.md#32-the-levels-that-are-not-levels-any-more
 [§3.3]: https://github.com/hossam9k/mobile-app-security/blob/main/book/01-understanding-the-threat.md#33-what-owasp-will-not-do-for-you
@@ -234,3 +260,8 @@ The scanner reads workflow files. It can't read the settings around them ([§15.
 [§21.2]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#212-the-mistake-that-will-bite-you
 [§21.3]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#213-two-practical-cautions
 [§23.4]: https://github.com/hossam9k/mobile-app-security/blob/main/book/08-practice.md#234-write-the-report
+[§35.1]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#351-which-kind-of-pos-app-are-you-building
+[§35.3]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#353-card-data-your-app-must-never-keep
+[§35.4]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#354-take-the-payment-then-prove-it
+[§35.5]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#355-one-device-many-people
+[§35.6]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#356-how-to-test-a-pos-app

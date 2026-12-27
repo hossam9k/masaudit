@@ -60,15 +60,25 @@ In the terminal, the news scan looks like this (shortened):
 
 ```text
 $ uvx masaudit examples/acme-wallet --app-type news
-Profile:   content (News, video, music, reading, or learning); MAS-L1+P; from --app-type
+App type:   content (from --app-type)
+Platforms:  android, ios, ci
+Rules:      2.4.3, for OWASP MAS profiles L1+P
+Clue:       Found a payment SDK (Stripe) in android/app/build.gradle.kts - ecommerce may fit
 
-Fix before release: 8   Fix soon: 12
-Check by hand: 1   Hardening: 0   Notes: 0   Not needed: 18   Accepted: 0
+Not ready to release: fix 8 issues first.
+
+  Fix before release:    8
+  Fix soon:             12
+  Check by hand:         1   confirm each one before you fix it
+  Not needed:           18   for a content app
 
 Top fixes:
-  1. [critical] Release build is debuggable (AND-002) - android/app/build.gradle.kts:17
-  2. [critical] WebView ignores TLS certificate errors (AND-004) - .../WalletApi.kt:40
-  3. [critical] pull_request_target workflow checks out the pull request's code (CI-003) - ...
+  1. [critical] Release build is debuggable
+     android/app/build.gradle.kts:17 (AND-002)
+  2. [critical] WebView ignores TLS certificate errors
+     .../WalletApi.kt:40 (AND-004)
+  3. [critical] pull_request_target workflow checks out the pull request's code
+     .github/workflows/release.yml:10 (CI-003)
 ```
 
 ## Choose your next step
@@ -103,7 +113,7 @@ other [Agent Skills](https://agentskills.io) tools can use the same skill:
 
 ## What it checks
 
-214 rules: 70 Android, 47 iOS, 20 React Native, 49 cross-platform code, 8 Flutter, 14 CI and supply
+215 rules: 70 Android, 47 iOS, 20 React Native, 50 cross-platform code, 8 Flutter, 14 CI and supply
 chain, 6 Kotlin Multiplatform. They cover 52 of the 78 weaknesses in OWASP's MASWE catalog and
 cite 140 OWASP MASTG tests.
 

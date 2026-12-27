@@ -66,8 +66,11 @@ Before scanning, settle the app type. If the user hasn't said, ask one question:
 
 > What kind of app is this? Banking/payments/crypto, identity (eID, password manager, VPN, carrier),
 > health, shop that handles card numbers itself, shop or restaurant using a payment provider,
-> loyalty/coupons/tickets, marketplace/delivery, social/messaging, news/content, controls devices
+> point of sale (a till, a card reader, tap to pay), loyalty/coupons/tickets, marketplace/delivery, social/messaging, news/content, controls devices
 > (smart home, cars), internal enterprise, game, or something else?
+
+For point of sale (`pos`), ask one more: which of the four kinds is it? It decides what the app can leak.
+[references/beyond-the-scanner.md](references/beyond-the-scanner.md) lists the kinds and what to check by hand.
 
 If you can't ask (a headless or CI run), check for a `.masaudit.ini`; otherwise use `general` and
 state the assumption at the top of your answer. Code clues (a payment SDK, HealthKit) are reasons to

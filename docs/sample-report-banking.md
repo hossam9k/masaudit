@@ -3,7 +3,7 @@
 - **Date:** 2026-01-01
 - **Scanner:** masaudit 0.8.3, rules 2.4.3
 - **Platforms:** Android, iOS, CI/CD pipeline
-- **App profile:** banking (Banking, payments, wallets, crypto, lending, or insurance); MAS-L1+L2+R+P; from --app-type
+- **App profile:** banking (Banking, payments, wallets, crypto, loans, or insurance); MAS-L1+L2+R+P; from --app-type
 - **Code clues (suggestions only, not applied):**
   - Found a payment SDK (Stripe) in android/app/build.gradle.kts — ecommerce may fit
 
@@ -997,6 +997,7 @@ These checks ran and found nothing to fix.
 - Native code copies Java input into a fixed buffer without a length check (`XPL-047`)
 - App reads sensitive page data in the page's JavaScript world (`XPL-048`)
 - Hidden bidirectional character can make code read differently from how it runs (`XPL-049`)
+- Card security code, magnetic-stripe data, or PIN block is saved on the device (`XPL-050`)
 
 **CI/CD pipeline**
 

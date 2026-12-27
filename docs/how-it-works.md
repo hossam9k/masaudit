@@ -118,7 +118,7 @@ finding.
 It can't see your server, how the app behaves at runtime, or your business logic, which is where many
 breaches happen. Every report has a *Residual risk* section for that reason.
 
-In the terminal and JSON output, *Profile* shows your app type and its MAS profiles.
+In the terminal, *App type* and *Rules* show your app type and its MAS profiles. In JSON, `profile` holds both.
 
 ## Safe to run on any code
 

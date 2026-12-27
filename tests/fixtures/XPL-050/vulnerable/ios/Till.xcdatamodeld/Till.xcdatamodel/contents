@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<model type="com.apple.IDECoreDataModeler.DataModel" documentVersion="1.0">
+    <entity name="PendingSale" representedClassName="PendingSale" syncable="YES">
+        <attribute name="orderId" optional="YES" attributeType="String"/>
+        <attribute name="cardCvv" optional="YES" attributeType="String"/>
+    </entity>
+</model>

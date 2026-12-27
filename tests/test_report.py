@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """SECURITY-AUDIT.md, JSON, and the terminal summary."""
 
+import io
 import json
 import sys
 import os
@@ -10,7 +11,7 @@ from unittest import mock
 
 import helpers  # noqa: F401  (sets sys.path)
 from masaudit import __version__, cli, engine, profile
-from masaudit.model import Finding, Location, Project, Rule
+from masaudit.model import AppTypeWarning, Finding, Location, Project, Rule
 from masaudit.report import jsonout, markdown, terminal
 
 
@@ -150,7 +151,7 @@ class SoftBuckets(unittest.TestCase):
     def test_only_soft_findings_point_to_their_sections(self):
         res = result([f(self.absent), f(self.manual)], self.rules)
         out = terminal.render(res, report_path="/tmp/demo-app/SECURITY-AUDIT.md")
-        self.assertIn("No open findings to fix. Still: 1 to check by hand and 1 hardening item to consider.", out)
+        self.assertIn("No open findings to fix. Check 1 by hand.", out)
         self.assertIn("start with Check by hand", out)
         md = markdown.render(res)
         self.assertIn("Nothing to fix right now. See Check by hand and Hardening checklist below.", md)
@@ -192,7 +193,7 @@ class SoftBuckets(unittest.TestCase):
         data = json.loads(jsonout.render(res))
         self.assertEqual((data["summary"]["check-by-hand"], data["summary"]["hardening"]), (1, 1))
         self.assertEqual({x["rule_id"]: x["kind"] for x in data["findings"]}["AND-048"], "hardening")
-        self.assertIn("Check by hand: 1   Hardening: 1", terminal.render(res))
+        self.assertRegex(terminal.render(res), r"Check by hand: +1 .*\n  Hardening: +1 ")
 
     def test_sarif_never_above_low(self):
         from masaudit.report import sarif
@@ -228,9 +229,48 @@ class Terminal(unittest.TestCase):
         r = rule("AND-030")
         out = terminal.render(result([f(r)], [r]), report_path="/x/SECURITY-AUDIT.md", color=False)
         self.assertTrue(all(ord(c) < 128 for c in out), out)
-        self.assertIn("Fix before release: 1", out)
+        self.assertRegex(out, r"Fix before release: +1\n")
+        self.assertIn("Not ready to release: fix 1 issue first.", out)
+        self.assertNotIn("Notes:", out)                          # an empty bucket isn't listed
         self.assertIn("Top fixes:", out)
         self.assertEqual(out.strip().splitlines()[-1], "Next: open SECURITY-AUDIT.md and start with Top fixes.")
+
+    def test_a_narrow_window_wraps_text_and_never_cuts_a_path(self):
+        r = rule("AND-030")
+        r.title = "A title that is much longer than the window it is printed in, so it wraps"
+        hit = f(r)
+        hit.location = Location(path="app/src/main/java/com/example/a/very/long/package/name/Thing.kt", line=3)
+        out = terminal.render(result([hit], [r]), report_path="/x/SECURITY-AUDIT.md", color=True, width=39)
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", out).splitlines()
+        self.assertIn(f"     {hit.location.path}:3 (AND-030)", plain)
+        i = next(i for i, x in enumerate(plain) if x.startswith("  1. [high] A title"))
+        self.assertTrue(plain[i + 1].startswith("     ") and len(plain[i]) <= 39)
+        whole = terminal.render(result([hit], [r]), report_path="/x/SECURITY-AUDIT.md")
+        self.assertIn(f"  1. [high] {r.title}\n", whole)         # a log keeps whole lines
+
+    def test_only_a_terminal_wraps_text(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        with mock.patch.dict(os.environ, {"COLUMNS": "62"}):
+            self.assertEqual(terminal.window_width(Terminal()), 61)
+            self.assertIsNone(terminal.window_width(io.StringIO()))
+
+    def test_every_line_fits_a_very_narrow_window(self):
+        out = terminal.render(result([], []), width=39)
+        self.assertEqual([x for x in out.splitlines() if x.startswith("Rules:") and len(x) > 39], [])
+
+    def test_a_report_in_this_folder_is_named_from_here(self):
+        here = os.path.join(os.getcwd(), "sub", "SECURITY-AUDIT.md")
+        self.assertIn(f"Report: {os.path.join('sub', 'SECURITY-AUDIT.md')}\n", terminal.render(result([], []), report_path=here))
+        away = os.path.join(os.path.dirname(os.getcwd()), "elsewhere", "SECURITY-AUDIT.md")
+        self.assertIn(f"Report: {away}\n", terminal.render(result([], []), report_path=away))
+
+    def test_a_clean_result_with_a_doubtful_app_type_is_not_called_clean(self):
+        r = result([], [])
+        r.profile.warnings = [AppTypeWarning("content", "flag", "banking", "card-number fields", "a.kt", 9)]
+        self.assertIn("No open findings to fix. Check your app type first", terminal.render(r))
 
     def test_colors_survive_and_text_from_the_repo_cannot_add_its_own(self):
         # Colors were printed as " [1m" from 0.1.0 to 0.4.3: cleaning ran after coloring.
@@ -239,7 +279,7 @@ class Terminal(unittest.TestCase):
         hit.location = Location(path="app/\x1b[2JEvil.kt", line=3)
         out = terminal.render(result([hit], [r]), report_path="/x/SECURITY-AUDIT.md", color=True)
         self.assertIn("\033[1mmasaudit ", out)
-        self.assertIn(f"\033[31m{'1'}\033[0m", out)
+        self.assertIn("\033[1;31m   1\033[0m", out)
         self.assertNotIn("\x1b[2J", out)
         self.assertNotIn(" [1m", out)
         escapes = re.findall(r"\x1b\[[0-9;]*m", out)

@@ -28,25 +28,31 @@ cd masaudit/examples/acme-wallet
 uvx masaudit .
 ```
 
-masaudit asks one question and lists 13 app types:
+masaudit asks one question, and lists 14 app types in four groups:
 
 ```text
 What kind of app is this?
-   1. banking          Banking, payments, wallets, crypto, lending, or insurance
-   2. identity         Digital ID, government, password manager, VPN, or carrier
-   ...
-  13. general          Something else: a tool, notes, photos, maps (or not sure)
+Your answer decides which checks count. If two fit, pick the riskier one.
 
-Code clues (suggestions only):
-  - Found a payment SDK (Stripe) in android/app/build.gradle.kts - ecommerce may fit
-Enter a number or name [13 = general]:
+Money
+   1  banking          Banking, payments, wallets, crypto, loans, or insurance
+   2  ecommerce-cards  Shop where your own code handles card numbers
+*  3  ecommerce        Shop, food orders, or booking (payment SDK takes cards)
+...
+Anything else
+  14  general          Something else: tools, notes, photos, maps (or not sure)
+
+* ecommerce may fit: your code has a payment SDK (Stripe)
+  (android/app/build.gradle.kts)
+
+Number or name (Enter = general):
 ```
 
 Acme Wallet holds people's money, so type `banking` and press Enter. When masaudit asks
-`Save 'banking' to .masaudit.ini so you aren't asked again? [Y/n]:`, press Enter to save it.
+`Save banking in .masaudit.ini, so you aren't asked again? [Y/n]:`, press Enter to save it.
 
-The clue suggests `ecommerce` because the app uses Stripe. A clue never changes your answer: a
-wallet holds money, so `banking` is right.
+The star marks a suggestion: the app uses Stripe, so `ecommerce` may fit. It never changes your
+answer: a wallet holds money, so `banking` is right.
 
 If masaudit doesn't ask, it can't read your keyboard (for example, in some IDE consoles, or when the
 `CI` variable is set). It then says it assumed a general app. Run `uvx masaudit . --app-type banking`
@@ -60,18 +66,26 @@ certificates; a news app isn't. [Choose your app type](app-type.md) explains how
 The scan takes a few seconds. masaudit prints a summary like this (paths shortened):
 
 ```text
-masaudit 0.8.3 (rules 2.4.3) - acme-wallet
-Platforms: android, ios, ci
-Profile:   banking (Banking, payments, wallets, crypto, lending, or insurance); MAS-L1+L2+R+P; from your answer
-Clue:      Found a payment SDK (Stripe) in android/app/build.gradle.kts - ecommerce may fit
+masaudit 0.8.3 - acme-wallet
+App type:   banking (from your answer)
+Platforms:  android, ios, ci
+Rules:      2.4.3, for OWASP MAS profiles L1+L2+R+P
 
-Fix before release: 10   Fix soon: 12
-Check by hand: 3   Hardening: 14   Notes: 0   Not needed: 0   Accepted: 0
+Not ready to release: fix 10 issues first.
+
+  Fix before release:   10
+  Fix soon:             12
+  Check by hand:         3   confirm each one before you fix it
+  Hardening:            14   protections to plan, not bugs
 
 Top fixes:
-  1. [critical] Release build is debuggable (AND-002) - android/app/build.gradle.kts:17
-  2. [critical] WebView ignores TLS certificate errors (AND-004) - .../WalletApi.kt:40
-  3. [critical] pull_request_target workflow checks out the pull request's code (CI-003) - ...
+  1. [critical] Release build is debuggable
+     android/app/build.gradle.kts:17 (AND-002)
+  2. [critical] WebView ignores TLS certificate errors
+     .../WalletApi.kt:40 (AND-004)
+  3. [critical] pull_request_target workflow checks out the pull request's code
+     .github/workflows/release.yml:10 (CI-003)
+
 Couldn't decide 1 thing; see Residual risk in the report.
 
 Report: .../acme-wallet/SECURITY-AUDIT.md

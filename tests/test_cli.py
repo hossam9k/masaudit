@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -15,7 +16,7 @@ import unittest
 from unittest import mock
 
 from helpers import FIXTURES
-from masaudit import cli
+from masaudit import cli, profile
 from masaudit.model import SEVERITY_RANK
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -241,6 +242,117 @@ class Cli(unittest.TestCase):
         data = json.loads(read(out))
         self.assertEqual((data["profile"]["app_type"], data["profile"]["source"]), ("banking", "prompt"))
         self.assertIn("app_type = banking", read(os.path.join(proj, ".masaudit.ini")))
+
+    def _ask(self, *answers, clues=()):
+        left = iter(answers)
+        err = io.StringIO()
+        with mock.patch("builtins.input", lambda: next(left)), contextlib.redirect_stderr(err):
+            return cli.prompt_app_type(clues), err.getvalue()
+
+    def test_the_question_takes_a_number_a_name_or_the_start_of_one(self):
+        types = list(profile.APP_TYPES)
+        for answer, expected in (("4", types[3]), (" pos ", "pos"), ("POS", "pos"), ("news", "content"), ("bank", "banking"),
+                                 ("ident", "identity"), ("", "general"), ("card reader", "pos"), ("terminal", "pos"),
+                                 ("00004", "pos"), (str(len(types)), "general")):
+            with self.subTest(answer=answer):
+                self.assertEqual(self._ask(answer)[0], expected)
+
+    def test_a_wrong_answer_says_what_to_type(self):
+        for answer, hint in (("bankng", "Did you mean banking?"), ("0", "Pick a number from 1 to 14"),
+                             ("99", "Pick a number from 1 to 14"), ("9" * 5000, "Pick a number from 1 to 14"),
+                             ("zzz", "or type a name"), ("\u00b2", "or type a name"), ("e", "Did you mean"),
+                             ("00099", "Pick a number from 1 to 14")):
+            with self.subTest(answer=answer[:10]):
+                chosen, err = self._ask(answer, "health")
+                self.assertEqual(chosen, "health")
+                self.assertIn(hint, err)
+        self.assertIsNone(self._ask("x1", "x2", "x3")[0])
+
+    def test_the_menu_fits_the_window_and_stars_the_clues(self):
+        clue = profile.Clue("a payment SDK", "app/build.gradle", "ecommerce")
+        rows = [x for x in cli._menu([], False, 79).splitlines() if x.startswith("  ")]
+        self.assertEqual(len(rows), len(profile.APP_TYPES))      # one line each in a standard window
+        for width in (30, 40, 59, 79, 99):
+            menu = cli._menu([clue], False, width)
+            with self.subTest(width=width):
+                self.assertTrue(all(len(x) <= width for x in menu.splitlines()), menu)
+                self.assertEqual(re.findall(r"^\* +\d+  (\S+)", menu, re.M), ["ecommerce"])
+                self.assertEqual(re.findall(r"^[ *] +\d+  (\S+)", menu, re.M), list(profile.APP_TYPES))
+
+    TILL = [profile.Clue("card-number fields", "app/Pay.kt", "ecommerce-cards"),
+            profile.Clue("an in-person payment SDK", "app/build.gradle", "pos")]
+
+    def test_a_till_with_card_fields_gets_one_star(self):
+        menu = cli._menu(self.TILL, False, 79)
+        self.assertEqual(re.findall(r"^\* +\d+  (\S+)", menu, re.M), ["pos"])
+        self.assertEqual(re.findall(r"^\* (\S+) may fit", menu, re.M), ["pos"])
+
+    def _switch(self, chosen, *answers, clues=None):
+        left, err = iter(answers), io.StringIO()
+        with mock.patch("builtins.input", lambda: next(left)), contextlib.redirect_stderr(err):
+            result = cli._confirm_against_clues(chosen, self.TILL if clues is None else clues, cli.engine.load_rules(),
+                                                ["android"])
+        return result, err.getvalue()
+
+    def test_a_declined_suggestion_brings_the_next_one_up_now_not_in_the_results(self):
+        (chosen, reviewed), err = self._switch("general", "n", "n")
+        self.assertEqual((chosen, reviewed), ("general", ["pos", "ecommerce-cards"]))
+        self.assertEqual(err.count("Check your app type."), 2)
+        self.assertEqual(self._switch("general", "n", "y")[0], ("ecommerce-cards", ["pos"]))
+        self.assertEqual(self._switch("general", "y")[0], ("pos", []))
+        self.assertEqual(self._switch("general", "health")[0], ("health", []))
+        self.assertEqual(self._switch("banking")[0], ("banking", []))
+
+    def test_ctrl_d_leaves_the_question_on_its_own_line(self):
+        err = io.StringIO()
+        with mock.patch("builtins.input", side_effect=EOFError), contextlib.redirect_stderr(err):
+            self.assertIsNone(cli.prompt_app_type())
+        self.assertTrue(err.getvalue().endswith(": \n"))
+
+    def _first_run(self, *answers):
+        """A first run in a terminal, on a project with a card reader and card fields: (stdout, stderr)."""
+        proj = os.path.join(self.dir, "p")
+        shutil.copytree(VULN, proj)
+        with open(os.path.join(proj, "app", "build.gradle"), "w") as fh:
+            fh.write("dependencies { implementation 'com.stripe:stripeterminal:4.0.0' }\n")
+        with open(os.path.join(proj, "app", "Pay.kt"), "w") as fh:
+            fh.write("val cardNumber = field.text\n")
+        left = iter(answers)
+        with mock.patch.object(cli, "_is_interactive", return_value=True), \
+                mock.patch("builtins.input", lambda: next(left)):
+            _code, out, err = run_cli(proj, "--output", os.path.join(self.dir, "r.md"))
+        return out + err
+
+    def test_the_results_do_not_repeat_what_the_question_showed(self):
+        screen = self._first_run("general", "n", "n", "n")
+        self.assertNotIn("Clue:", screen)
+        self.assertNotIn("WARNING", screen)
+        self.assertIn("suggests pos, and you kept your answer.", screen)
+        self.assertNotIn("marks that as reviewed", screen)         # nothing was saved
+
+    def test_the_type_in_use_is_not_suggested(self):
+        proj = os.path.join(self.dir, "q")
+        shutil.copytree(VULN, proj)
+        with open(os.path.join(proj, "app", "build.gradle"), "w") as fh:
+            fh.write("dependencies { implementation 'com.stripe:stripeterminal:4.0.0' }\n")
+        out = os.path.join(self.dir, "r.md")
+        self.assertNotIn("pos may fit", "".join(run_cli(proj, "--app-type", "pos", "--output", out)[1:]))
+
+    def test_progress_shows_only_in_a_terminal_and_never_in_the_output(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        for env, stream, shown in (({"CI": ""}, Terminal(), True), ({"CI": "1"}, Terminal(), False), ({"CI": ""}, io.StringIO(), False)):
+            out = io.StringIO()
+            with self.subTest(env=env, tty=stream.isatty()), mock.patch.dict(os.environ, env), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(stream):
+                cli.main([VULN, "--app-type", "banking", "--format", "json"])
+                json.loads(out.getvalue())
+                busy = re.search(r"Scanning [\d,]+ files?\.\.\.", stream.getvalue())
+                self.assertEqual(bool(busy), shown)
+                if busy:                          # and it's wiped before anything else is printed
+                    self.assertIn(busy.group(0) + "\r" + " " * len(busy.group(0)) + "\r", stream.getvalue())
 
     def test_never_picks_a_type_from_clues(self):
         proj = os.path.join(self.dir, "p")

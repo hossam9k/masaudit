@@ -37,7 +37,7 @@ The profile also changes what "unencrypted storage" means. `MASWE-0001` (sensiti
 
 ## What every app needs
 
-These apply to all thirteen types, `general` included.
+These apply to all fourteen types, `general` included.
 
 - **Server-side rules.** Validate prices, entitlements, and limits on the server. Derive the user from
   the session token, never from a request field. These rules carry no "it depends" caveat ([§12.1]).
@@ -71,6 +71,7 @@ when the stated condition holds. "Not needed" means masaudit reports it under *N
 | `health` | L1, L2, P | Protected token storage ([§6.4]); pinning as for banking, because patient data is high-value and long-lived ([§8.8]); step-up for sensitive actions ([Chapter 0.3]) | Attestation on login and account changes ([§10.5]) | Anti-tamper and obfuscation beyond the [§14.1] basics (MAS-R is not in the profile) |
 | `ecommerce-cards` | L1, L2, P | Card handling puts you in the banking category for pinning ([§8.8]); attestation on checkout and "add payment method" ([§10.5]) | Tokenize payments through a provider: the cheapest compliance decision you'll make ([Chapter 30]) | Anti-tamper beyond the basics |
 | `ecommerce` | L1, P | Strict TLS plus CT monitoring is a reasonable position when a payment SDK handles cards ([§8.8]) | Attestation on checkout ([§10.5]) | Pinning; anti-tamper |
+| `pos` | L1, L2, R, P | No card number, magnetic-stripe data, security code, or PIN block in logs or storage ([§35.3]); payments and refunds decided and confirmed on the server ([§35.4]); a named person behind every action, and access you can revoke ([§35.5]) | Tamper and hook detection as a signal to the backend ([§14.2]); a device credential your server issued, where Play Integrity gives no verdict ([§35.1]) | Pinning by default: the provider's SDK owns those connections. If the app sends full card numbers to its own server, use `banking` |
 | `loyalty` | L1, R, P | Points, coupons, and tickets are the business's own assets (MAS-R, [§3.2]); a modified app that replays coupons is the cloner ([§1.3]). Redeem on the server: one-time codes, rate limits, risk scoring ([§12.1]) | Attestation on redemption and on phone or email changes ([§10.5]) | Pinning: no card numbers, so strict TLS plus CT monitoring ([§8.8]); L2 storage hardening by reflex ([§6.4]) |
 | `marketplace` | L1, P | Strict TLS, CT monitoring, backend fraud detection ([§8.8]); rate limits and risk scoring against fraudsters ([§1.3]) | Attestation on login and payment ([§10.5]) | Pinning: payment is usually tokenized, and the overhead buys little ([§8.8]); anti-tamper |
 | `social` | L1, P | Platform defaults with a strict configuration ([§8.8]); privacy and SDK data flows ([Chapter 18]) | End-to-end encryption protects content with its own keys, so TLS pinning isn't its main defense ([§8.8]) | Pinning; anti-tamper; biometrics on every launch ([§11.5]) |
@@ -93,6 +94,12 @@ Don't recommend these. If the scanner flags them, leave them in *Not needed for 
   obfuscation beyond R8 ([§23.1], [§3.2]); biometrics on cold start or for reading ([§11.5]); short
   banking-style timeouts ([§14.5]).
 - **ecommerce (payment SDK), marketplace:** pinning ([§8.8]); anti-tamper ([§3.2]).
+- **pos:** pinning ([§8.8]). On a dedicated terminal or a managed till, treat these findings as questions,
+  not gaps: Play Integrity (AND-048, no verdict without Google's services), the screen-lock check (XPL-028),
+  the forced update (XPL-040, the vendor's store may deliver it), and root, debugger, emulator, and hooking
+  detection (XPL-021, XPL-022, XPL-038, XPL-039, the terminal or the payment SDK may already do it). A reader on
+  the shop's network can also explain a private address (XPL-036), and phone permissions (AND-072) can belong to
+  the terminal.
 - **loyalty:** pinning ([§8.8]); MAS-L2 storage encryption by reflex ([§6.4]). Coupon fraud is fixed on the server ([§12.1]).
 - **enterprise:** pinning where MDM inspection is legitimate ([§8.8]).
 - **health, ecommerce-cards, device-control, enterprise:** MAS-R controls such as anti-debugging (not in the profile).
@@ -135,6 +142,7 @@ a bare word.
 | Clue in code | Suggests |
 |---|---|
 | Payment SDKs: Stripe, Braintree, Adyen, Checkout.com, PayPal, Square, Razorpay, Paystack, Flutterwave, Mercado Pago, PayU, Paymob, Fawry, HyperPay, Klarna, Afterpay | `ecommerce` (a payment SDK handles cards) |
+| In-person payment SDKs: Stripe Terminal, Square Reader and Mobile Payments, SumUp, Zettle, Adyen in person, Clover connectors, myPOS, Mercado Pago Point, NearPay, EdfaPay SoftPOS, Sunmi Pay, Apple Tap to Pay, or a terminal maker's SDK (PAX, Verifone, Newland, Nexgo, Topwise, Telpo, BBPOS). Printer and scanner libraries don't count | `pos` |
 | Google Pay or Apple Pay (`play-services-wallet`, `PKPaymentRequest`) | `ecommerce` |
 | Fields named `cardNumber`, `card_number`, `primaryAccountNumber`, `cvv`, `cardCvc`, `cardExpiry` | `ecommerce-cards` (the app touches card numbers) |
 | Open-banking SDKs (Plaid, TrueLayer, Tink Link, Yapily) or crypto wallet libraries | `banking` |
@@ -146,7 +154,9 @@ a bare word.
 | Issuing Google Wallet passes, or loyalty and points code | `loyalty` |
 
 Read clues with care. A payment SDK means cards go to the provider, which is the lower-risk e-commerce
-case ([§8.8]). Card-number fields mean the app handles cards itself, which is the higher-risk case.
+case ([§8.8]). Card-number fields mean the app handles cards itself, which is the higher-risk case. A `pos` app is the
+exception: it often names card fields, so masaudit doesn't suggest `ecommerce-cards` for one. If those fields hold
+full card numbers that the app sends to its own server, ask whether `banking` fits better.
 
 **When a clue matters, masaudit says so.** If the suggested type needs checks the chosen type skips,
 the report opens with "Check your app type", naming the evidence, the type, how many checks it adds,
@@ -200,3 +210,7 @@ of the report.
 [§30.4]: https://github.com/hossam9k/mobile-app-security/blob/main/book/11-making-the-case-and-running-the-programme.md#304-where-the-plan-meets-the-rules
 [§32.1]: https://github.com/hossam9k/mobile-app-security/blob/main/book/11-making-the-case-and-running-the-programme.md#321-why-this-order
 [§32.2]: https://github.com/hossam9k/mobile-app-security/blob/main/book/11-making-the-case-and-running-the-programme.md#322-the-phases
+[§35.1]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#351-which-kind-of-pos-app-are-you-building
+[§35.3]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#353-card-data-your-app-must-never-keep
+[§35.4]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#354-take-the-payment-then-prove-it
+[§35.5]: https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#355-one-device-many-people

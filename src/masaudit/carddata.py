@@ -21,7 +21,8 @@ _OTHER_CARD = {"loyalty", "gift", "member", "membership", "library", "sim", "bus
                "reward", "rewards", "punch", "id", "identity", "health", "insurance", "access", "rfid", "nfc", "sd",
                "vip", "bus", "metro", "travel", "staff", "employee", "report", "flash", "key"}
 _ABOUT = {"is", "has", "should", "can", "show", "use", "needs", "valid", "validate", "supports", "enable", "enabled",
-            "layout", "hint", "label", "error", "invalid"}
+            "layout", "hint", "label", "error", "invalid", "require", "requires", "required", "ask", "asks", "collect",
+            "collects", "skip", "need", "verify", "prompt"}
 # Words that say a value is no longer the card data. Compared as whole words: `unmasked`, `decrypted`, and a
 # `HashMap` are the opposite, or nothing to do with it.
 _MASK = {"mask", "masked", "masking", "masker", "redact", "redacted", "redactor", "truncate", "truncated", "obfuscate",
@@ -36,7 +37,8 @@ _DERIVED = re.compile(
 # `.replace(" ", "")` takes out the spaces: every digit is still there.
 _SPACES_OUT = re.compile(r"\.\s*replace(?:All)?\s*\(\s*(?:[\"'](?:[\s-]|\\{1,2}s\+?|\[[\s\\-]*s?\]\+?)*[\"']|/[^/\n]{1,12}/g?)"
                          r"\s*,\s*(?:\"\"|'')\s*\)")
-_KEEPS = re.compile(r"^(?:\s*(?:\?|!!)?\s*\.\s*(?:toString|trim|text|value|orEmpty|getText|string|toByteArray|"
+_KEEPS = re.compile(r"^(?:\s*(?:\?|!!)?\s*\.\s*(?:toString|trim|text|value|orEmpty|getText|string|toByteArray|getBytes|"
+                    r"encodeToByteArray|data|"
                     r"contentToString|decodeToString|joinToString|to(?:Upper|Lower)Case|to\w{0,12}Hex\w{0,12}|hexEncodedString|toBase64\w{0,8})\b"
                     r"|\s*\(\s*\)|\s*\[[^\]\n]{0,40}\]|\s*!!?)*")
 _FILLER = r"(?:\s+(?:is|was|entered|typed|scanned|read|input|value|details?|data|info|for|from|by|the|user|raw|full))"
@@ -58,7 +60,7 @@ _NOT_CARD_DATA = {"index", "position", "status", "state", "count", "total", "siz
                   "required", "valid", "visible", "ret", "result", "response", "res", "resp", "props", "ok", "success",
                   "type", "brand", "id", "err", "msg", "time", "expiry", "row", "amount", "e", "ex", "undefined", "null", "nil", "true", "false"}
 _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
-_CARD_WORD = re.compile(r"(?i)card|cv[vc]|track|pan|block|account")       # in every name that kind() accepts
+_CARD_WORD = re.compile(r"(?i)card|cv[vcn]|track|pan|block|account|security")       # in every name that kind() accepts
 _CALL_TOKENS = re.compile(r"[A-Za-z_$][\w$.]*|[()]")
 # A name used only as a resource ID, or handed to a check that answers yes or no.
 _NOT_THE_VALUE = re.compile(r"\bR\s*\.\s*\w+\s*\.\s*$|[!=]==?\s*$|!\s*$|\b(?:typeof|void)\s+$|"
@@ -96,6 +98,9 @@ def kind(name: str, context: bool) -> Optional[str]:
         return None
     if context and words[-2:] == ["track", "data"]:
         return TRACK
+    if words[-2:] in (["cvv", "code"], ["cvc", "code"]) or words[-3:-1] in (["card", "security"], ["card", "verification"]) \
+            and words[-1] in ("code", "value") or context and words[-2:] == ["security", "code"]:
+        return SECURITY_CODE
     while len(words) > 1 and words[-1] in _TAIL:
         words.pop()
     last, pair = words[-1], tuple(words[-2:])
@@ -103,7 +108,7 @@ def kind(name: str, context: bool) -> Optional[str]:
         return CARD_NUMBER
     if pair == ("account", "number") and "primary" in words:
         return CARD_NUMBER
-    if last in ("cvv", "cvc") or pair in (("cvv", "2"), ("cvc", "2")):
+    if last in ("cvv", "cvc") or context and last == "cvn" or pair in (("cvv", "2"), ("cvc", "2")):
         return SECURITY_CODE
     if pair == ("pin", "block") or last == "pinblock":
         return PIN_BLOCK
@@ -116,16 +121,16 @@ def kind(name: str, context: bool) -> Optional[str]:
     return None
 
 
-def _masks(chain: str) -> bool:
+def _masks(chain: str, which: Set[str] = _PROTECT) -> bool:
     """Does a call to `chain` return a masked or protected copy? Its own name decides (`mask(…)`, `aes.encrypt(…)`),
     or what it belongs to (`CardMask.apply(…)`), unless it undoes one (`encryptor.decrypt(…)`)."""
     names = chain.strip(".").split(".")
-    if _protected(names[-1]):
+    if _protected(names[-1], which):
         return True
     return len(names) > 1 and _protected(names[-2], _MASK) and "un" not in names[-1].lower()[:2]
 
 
-def masked_ranges(code: str) -> List[Tuple[int, int]]:
+def masked_ranges(code: str, which: Set[str] = _PROTECT) -> List[Tuple[int, int]]:
     """The arguments of each masking call in `code` (`maskCardNo(…)`, `CardMask.apply(…)`), as (start, end)."""
     if not _PROTECT_HINT.search(code):
         return []
@@ -133,7 +138,7 @@ def masked_ranges(code: str) -> List[Tuple[int, int]]:
     for m in _CALL_TOKENS.finditer(code):
         token = m.group(0)
         if token == "(":
-            opened.append((m.end(), chain_end == m.start() and _masks(chain)))
+            opened.append((m.end(), chain_end == m.start() and _masks(chain, which)))
         elif token == ")":
             if opened:
                 start, masks = opened.pop()
@@ -196,10 +201,11 @@ def _named(code: str, full: str, context: bool, ranges: Sequence[Tuple[int, int]
     return out
 
 
-def logged(full: str, bare: str, context: bool) -> List[Tuple[str, str]]:
+def logged(full: str, bare: str, context: bool, encrypted: bool = False) -> List[Tuple[str, str]]:
     """Card data in a log call's arguments, as (value, what it is). `full` starts at the call's opening
-    parenthesis; `bare` is the same text with string contents blanked."""
-    ranges = masked_ranges(bare)
+    parenthesis; `bare` is the same text with string contents blanked. With `encrypted`, a value that the code
+    encrypts or hashes there counts too."""
+    ranges = masked_ranges(bare, _MASK if encrypted else _PROTECT)
     out = _named(bare, full, context, ranges)
     for m in _INTERPOLATED.finditer(full):
         expr = next(g for g in m.groups() if g is not None).strip()

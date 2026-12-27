@@ -8,7 +8,7 @@ import re
 import unittest
 
 from helpers import scan_dir  # noqa: F401  (sets sys.path)
-from masaudit import __version__, cli, engine, profile
+from masaudit import __version__, cli, engine, profile, safety
 from masaudit.report import terminal
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -118,10 +118,11 @@ class TerminalSamples(unittest.TestCase):
 
     def _real_output(self, block):
         demo = os.path.join(ROOT, "examples", "acme-wallet")
-        app_type = re.search(r"Profile:\s+(\S+)", block).group(1)
+        app_type = re.search(r"App type:\s+(\S+)", block).group(1)
         res = cli.scan(demo, cli_type=app_type, cfg={}, allow_prompt=False)
         if "from your answer" in block:
             res.profile.source = "prompt"
+            res.profile.shown_clues = list(res.profile.suggestions)
         return terminal.render(res, report_path=os.path.join(demo, "SECURITY-AUDIT.md"), color=False)
 
     def test_samples_match_the_demo_app(self):
@@ -138,6 +139,47 @@ class TerminalSamples(unittest.TestCase):
                     pattern = ".*".join(re.escape(part) for part in line.rstrip().split("...")) + ".*"
                     with self.subTest(file=rel, line=line):
                         self.assertTrue(any(re.fullmatch(pattern, o.rstrip()) for o in out), line)
+
+
+    def test_the_menu_in_the_tutorial_is_the_real_one(self):
+        block = next(b for b in re.findall(r"```text\n(.*?)```", read("docs/getting-started.md"), re.S)
+                     if "What kind of app" in b)
+        demo = os.path.join(ROOT, "examples", "acme-wallet")
+        menu = cli._menu(cli.collect_clues(demo, safety.walk(demo)), False, 79) + "Number or name (Enter = general):"
+        for line in block.splitlines():
+            if line.strip() not in ("", "..."):
+                with self.subTest(line=line):
+                    self.assertIn(line.rstrip(), menu.splitlines())
+
+
+class AppTypeLists(unittest.TestCase):
+    """Every place that lists the app types lists all of them."""
+
+    def test_action_input(self):
+        text = re.search(r'app-type:\n    description: "([^.]*)\.', read("action.yml")).group(1)
+        self.assertEqual(re.split(r", (?:or )?", text), list(profile.APP_TYPES))
+
+    def test_number_of_types(self):
+        n = len(profile.APP_TYPES)
+        self.assertIn(f"lists {n} app types", read("docs/getting-started.md"))
+        words = {13: "thirteen", 14: "fourteen", 15: "fifteen"}
+        self.assertIn(f"all {words[n]} types", read("plugin/skills/masaudit/references/profiles.md"))
+
+    def test_skill_table(self):
+        text = read("plugin/skills/masaudit/references/profiles.md")
+        rows = dict(re.findall(r"^\| `([a-z-]+)` \| ([LRP12, ]+) \|", text, re.M))
+        self.assertEqual(rows, {k: ", ".join(p for p in ("L1", "L2", "R", "P") if p in m)
+                                for k, (m, _d) in profile.APP_TYPES.items()})
+
+    def test_nothing_promises_pci_dss(self):
+        # The PCI council says not to use such marks, and a source scan can't show it.
+        import glob
+        files = ["README.md", "action.yml"]
+        for pattern in ("docs/*.md", "plugin/**/*.md", "src/masaudit/rules/*.json", "src/masaudit/**/*.py"):
+            files += [os.path.relpath(f, ROOT) for f in glob.glob(os.path.join(ROOT, *pattern.split("/")), recursive=True)]
+        for rel in files:
+            with self.subTest(file=rel):
+                self.assertNotRegex(read(rel), r"(?i)\b(?:pci|dss)[\s-]+(?:compliant|certified)")
 
 
 class UsageGuide(unittest.TestCase):

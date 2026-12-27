@@ -66,6 +66,7 @@ class Evidence(unittest.TestCase):
         examples = {
             "a payment SDK (Stripe)": 'implementation("com.stripe:stripe-android:21.0.0")',
             "a payment SDK": "import PayPalCheckout",
+            "an in-person payment SDK": 'implementation("com.stripe:stripeterminal:4.5.0")',
             "Google Pay or Apple Pay": "let request = PKPaymentRequest()",
             "card-number fields": "var cardExpiry = \"\"",
             "an open-banking SDK": 'implementation("com.plaid.link:sdk-core:4.0.0")',
@@ -83,6 +84,46 @@ class Evidence(unittest.TestCase):
         for label, code in examples.items():
             with self.subTest(label=label):
                 self.assertIn(label, {c.label for c in clues_for({"app/src/main/java/a/Code.kt": code})})
+
+    def test_each_in_person_payment_sdk_suggests_pos(self):
+        for code in (
+                "import com.stripe.stripeterminal.Terminal", "import StripeTerminal", "pod 'StripeTerminal'",
+                '"@stripe/stripe-terminal-react-native": "0.0.1"', "mek_stripe_terminal: ^4.0.0",
+                'implementation("com.squareup.sdk:mobile-payments-sdk:2.0.0")', "import com.squareup.sdk.mobilepayments.Api",
+                "import com.squareup.sdk.reader.ReaderSdk", "import SquareMobilePaymentsSDK",
+                '"mobile-payments-sdk-react-native": "1.0.0"', "square_mobile_payments_sdk: ^1.0.0",
+                '"react-native-square-reader-sdk": "1.4.3"', "square_reader_sdk: ^4.0.0",
+                'implementation "com.sumup:merchant-sdk:5.0.0"', "import com.sumup.merchant.reader.api.SumUpAPI",
+                "import com.sumup.taptopay.TapToPay", "import SumUpSDK",
+                "import com.zettle.sdk.ZettleSDK", "import iZettleSDK", "import com.adyen.ipp.api.InPersonPayments", "import AdyenPOS",
+                "import com.clover.connector.sdk.v3.PaymentConnector", "import com.clover.sdk.v3.connector.IPaymentConnector",
+                "import com.clover.remote.client.CloverConnectorFactory", "import CloverConnector",
+                'implementation "com.clover.sdk:clover-android-connector-sdk:1"', "remote-pay-android-connector:4",
+                "import com.mypos.smartsdk.MyPOSAPI", "import com.mypos.slavesdk.POSHandler", "import com.mypos.glasssdk.X",
+                "import com.mercadolibre.android.point_integration_sdk.nativesdk.MPManager", "import io.nearpay.sdk.NearPay",
+                "import com.edfapay.softpos.EdfaPayPlugin", "import EdfaPaySoftPOS", "edfapay_softpos_sdk: ^1.0.0",
+                'implementation "com.2c2p:softpos-sdk:1"', "import com.sunmi.pay.hardware.aidl.AidlConstants", "import sunmi.paylib.SunmiPayKernel",
+                'implementation "com.sunmi:PayLib-release:2.0"', "import ProximityReader\nlet reader = PaymentCardReader()",
+                "com.apple.developer.proximity-reader.payment.acceptance", "import com.pax.dal.IMag", "import com.pax.poslink.PosLink",
+                "import com.verifone.payment_sdk.PaymentSdk", "import com.newland.sdk.emvl3.api", "import com.newland.nsdk.core.api.internal.emvl2.EMVL2",
+                "import com.nexgo.oaf.apiv3.device.reader.CardReader", "import com.topwise.cloudpos.aidl.magcard.AidlMagCard", "import com.ftpos.library.smartpos.emv",
+                "import com.telpo.tps550.api.reader.SmartCardReader", "import com.telpo.emv.EmvService", "import com.bbpos.bbdevice.BBDeviceController", "import com.usdk.apiservice.aidl.pinpad.UPinpad",
+                "group = \"com.stripe\", name = \"stripeterminal-core\"", "implementation group: 'com.stripe', name: 'stripeterminal'"):
+            with self.subTest(code=code):
+                self.assertEqual([c.app_type for c in clues_for({"app/src/main/java/a/Code.kt": code})], ["pos"])
+
+    def test_online_payments_printers_and_scanners_are_not_pos(self):
+        for code in ('implementation("com.stripe:stripe-android:21.0.0")', "import StripePaymentSheet", "pod 'Stripe'",
+                     'implementation("com.adyen.checkout:drop-in:5.0.0")', "import SquareInAppPaymentsSDK",
+                     "import com.squareup.sdk.in-app-payments", "import com.mypos:checkoutsdk", "import com.sunmi.peripheral.printer.X",
+                     'implementation "com.sunmi:printerx:1.0"', "import com.urovo.sdk.print.PrinterProviderImpl",
+                     "import com.clover.sdk.v3.order.Order", "import ProximityReader", "class PaymentCardReader", "import com.pax.market.android.app",
+                     "import com.pax.dal.IDAL\nimport com.pax.dal.IPrinter", "import com.telpo.tps550.api.printer.UsbThermalPrinter",
+                     "import com.usdk.apiservice.aidl.printer.UPrinter", "import com.usdk.apiservice.aidl.scanner.UScanner",
+                     "import com.nexgo.oaf.apiv3.device.printer.Printer", "import com.topwise.cloudpos.aidl.printer.AidlPrinter",
+                     "import com.newland.sdk.module.scanner.ScannerModule"):
+            with self.subTest(code=code):
+                self.assertNotIn("pos", [c.app_type for c in clues_for({"app/src/main/java/a/Code.kt": code})])
 
     def test_nfc_smart_card_code_alone_is_not_a_passport_reader(self):
         # A payment app and a hardware-wallet app read cards with the same APIs.
@@ -254,6 +295,53 @@ class Outputs(unittest.TestCase):
         result = cli.scan(self.root, allow_prompt=False)
         self.assertEqual(result.profile.warnings, [])
         self.assertTrue(any("app_type_reviewed" in n for n in result.notes))
+
+
+class PointOfSale(unittest.TestCase):
+    """A till names card fields and a reader SDK: one suggestion, `pos`, not two competing ones."""
+
+    READER = {"app/build.gradle.kts": 'implementation("com.stripe:stripeterminal:4.5.0")'}
+
+    def test_a_reader_and_card_fields_suggest_pos_only(self):
+        self.assertEqual([w.suggested for w in warnings_for("content", {**CARD, **self.READER})], ["pos"])
+
+    def test_the_suggestion_is_the_only_one_shown(self):
+        clues = clues_for({**CARD, **self.READER})
+        self.assertEqual([c.app_type for c in profile.distinct(clues)], ["pos"])
+        self.assertEqual([c.app_type for c in profile.distinct(clues, "content")], ["pos"])
+        # In a pos app, the reader says nothing new, but card fields may mean that it should be `banking`.
+        self.assertEqual([c.app_type for c in profile.distinct(clues, "pos")], ["ecommerce-cards"])
+
+    def test_pos_runs_every_banking_check_except_pinning(self):
+        skipped = profile._needed("banking", RULES) - profile._needed("pos", RULES)
+        self.assertEqual(skipped, {"AND-007", "IOS-007", "IOS-047"})
+        self.assertEqual(profile._needed("pos", RULES) - profile._needed("banking", RULES), set())
+        for rule in RULES:
+            if rule.id in skipped:
+                self.assertIn("pinning", rule.not_needed_reason.lower())
+                self.assertIn("point-of-sale", rule.not_needed_reason)
+
+    def test_card_fields_do_not_warn_in_a_pos_app(self):
+        self.assertEqual(warnings_for("pos", CARD), [])
+        clue = clues_for(CARD)[0]
+        self.assertIn("banking may fit better", clue.describe("pos"))
+        self.assertIn("ecommerce-cards may fit", clue.describe("content"))
+
+    def test_a_declined_pos_no_longer_speaks_for_card_fields(self):
+        clues = clues_for({**CARD, **self.READER})
+        warnings = profile.check(profile.make("content", "flag"), clues, RULES, reviewed=["pos"])
+        self.assertEqual([w.suggested for w in warnings], ["ecommerce-cards"])
+
+    def test_the_warning_says_what_the_suggested_type_skips(self):
+        w = warnings_for("ecommerce-cards", self.READER)[0]
+        self.assertEqual(w.suggested, "pos")
+        self.assertGreater(w.fewer_checks, 0)
+        self.assertEqual(w.to_dict()["fewer_checks"], w.fewer_checks)
+        self.assertIn(f"It skips {w.fewer_checks} that ecommerce-cards runs.", "\n".join(w.lines()))
+        self.assertNotIn("skips", "\n".join(warnings_for("content", self.READER)[0].lines()))
+
+    def test_a_banking_app_with_a_reader_is_left_alone(self):
+        self.assertEqual(warnings_for("banking", {**CARD, **self.READER}), [])
 
 
 class Hostile(unittest.TestCase):

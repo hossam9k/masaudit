@@ -74,7 +74,7 @@ Each finding has:
   `imported: false`, and names the source tool in `message`.
 
 Each `profile.warnings` item has `chosen`, `source`, `suggested`, `evidence` (`label` and `path`),
-`extra_checks`, `hidden` (the rules it hid under *Not needed*), and a one-line `message`.
+`extra_checks` (checks the suggested type adds), `fewer_checks` (checks it drops), `hidden` (the rules it hid under *Not needed*), and a one-line `message`.
 
 ## SARIF
 

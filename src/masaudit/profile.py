@@ -18,20 +18,33 @@ from masaudit.textscan import _NeedleIndex
 # §3.2: L2 for high-risk data or sensitive functions; R for apps protecting their own logic or assets;
 # P for every app that handles user-sensitive data. Pinning by type follows §8.8.
 APP_TYPES: Dict[str, Tuple[List[str], str]] = {
-    "banking":         (["L1", "L2", "R", "P"], "Banking, payments, wallets, crypto, lending, or insurance"),
-    "identity":        (["L1", "L2", "R", "P"], "Digital ID, government, password manager, VPN, or carrier"),
-    "health":          (["L1", "L2", "P"],      "Health, medical, or mental-health data"),
+    "banking":         (["L1", "L2", "R", "P"], "Banking, payments, wallets, crypto, loans, or insurance"),
     "ecommerce-cards": (["L1", "L2", "P"],      "Shop where your own code handles card numbers"),
-    "ecommerce":       (["L1", "P"],            "Shop, food ordering, or booking (payment SDK takes cards)"),
+    "ecommerce":       (["L1", "P"],            "Shop, food orders, or booking (payment SDK takes cards)"),
+    "pos":             (["L1", "L2", "R", "P"], "Point of sale: a till, a card reader, or tap to pay"),
     "loyalty":         (["L1", "R", "P"],       "Loyalty points, coupons, gift cards, tickets (no cards)"),
+    "identity":        (["L1", "L2", "R", "P"], "Digital ID, government, passwords, VPN, or phone carrier"),
+    "health":          (["L1", "L2", "P"],      "Health, medical, or mental-health data"),
+    "device-control":  (["L1", "L2", "P"],      "Controls real things: smart locks, home devices, or cars"),
+    "enterprise":      (["L1", "L2", "P"],      "Internal app for your company's own staff"),
     "marketplace":     (["L1", "P"],            "Marketplace, ride-hailing, delivery, jobs, or listings"),
     "social":          (["L1", "P"],            "Social, messaging, dating, or community"),
     "content":         (["L1", "P"],            "News, video, music, reading, or learning"),
-    "device-control":  (["L1", "L2", "P"],      "Controls real things: smart locks, home devices, or cars"),
-    "enterprise":      (["L1", "L2", "P"],      "Internal app for your company's own staff"),
     "game":            (["L1", "R", "P"],       "Game (cheating and tampering matter)"),
-    "general":         (["L1", "P"],            "Something else: a tool, notes, photos, maps (or not sure)"),
+    "general":         (["L1", "P"],            "Something else: tools, notes, photos, maps (or not sure)"),
 }
+
+# The menu's headings, in the order of APP_TYPES.
+GROUPS: List[Tuple[str, List[str]]] = [
+    ("Money", ["banking", "ecommerce-cards", "ecommerce", "pos", "loyalty"]),
+    ("Private data, or control of real things", ["identity", "health", "device-control", "enterprise"]),
+    ("People and content", ["marketplace", "social", "content", "game"]),
+    ("Anything else", ["general"]),
+]
+
+# A type that already answers another type's evidence. A POS app handles card data, but pinning, the one thing
+# `ecommerce-cards` would add, isn't its default (§8.8): the provider's SDK owns those connections.
+COVERS = {"pos": {"ecommerce-cards"}}
 
 ALIASES = {
     "bank": "banking", "payments": "banking", "trading": "banking", "fintech": "banking",
@@ -42,6 +55,8 @@ ALIASES = {
     "medical": "health",
     "shop": "ecommerce", "shopping": "ecommerce", "retail": "ecommerce", "food": "ecommerce",
     "restaurant": "ecommerce", "ordering": "ecommerce", "travel": "ecommerce", "booking": "ecommerce",
+    "point-of-sale": "pos", "softpos": "pos", "tap-to-pay": "pos", "mpos": "pos", "payment-terminal": "pos",
+    "card-reader": "pos", "terminal": "pos", "pos-terminal": "pos", "till": "pos", "cash-register": "pos", "cashier": "pos",
     "rewards": "loyalty", "points": "loyalty", "coupons": "loyalty", "vouchers": "loyalty",
     "gift-cards": "loyalty", "tickets": "loyalty", "ticketing": "loyalty",
     "ride-sharing": "marketplace", "ride-hailing": "marketplace", "delivery": "marketplace",
@@ -63,16 +78,32 @@ ALIASES = {
 CLUES: List[Tuple[str, str, Optional[str], str]] = [
     # Payment SDKs, matched by package, import, pod, or Flutter/React Native package name, never by a
     # bare word: "paypal" in a list of website names or a URL scheme is not a payment SDK.
-    (r"com\.stripe|stripe-(?:android|ios)|StripePaymentSheet|\bimport\s+Stripe\w*|flutter_stripe"
-     r"|@stripe/stripe-react-native|pod\s+['\"]Stripe", "a payment SDK (Stripe)", "ecommerce", ""),
+    (r"com\.stripe(?![.:]stripeterminal|['\"]\s*,\s*name\s*[=:]\s*['\"]stripeterminal)|stripe-(?:android|ios)|StripePaymentSheet|\bimport\s+Stripe(?!Terminal)\w*"
+     r"|flutter_stripe|@stripe/stripe-react-native|pod\s+['\"]Stripe(?!Terminal)", "a payment SDK (Stripe)", "ecommerce", ""),
     (r"com\.braintreepayments|braintree_(?:ios|android)|\bimport\s+Braintree\w*|com\.adyen\.checkout"
-     r"|adyen-(?:ios|android)|\bimport\s+Adyen\w*|com\.checkout\.(?:android|frames|risk)|frames-(?:ios|android)"
+     r"|adyen-(?:ios|android)|\bimport\s+Adyen(?!POS)\w*|com\.checkout\.(?:android|frames|risk)|frames-(?:ios|android)"
      r"|com\.paypal\.(?:android|checkout|messages)|paypal-ios|\bimport\s+PayPal\w*"
-     r"|com\.squareup\.sdk\.(?:in-app-payments|reader)|com\.razorpay|\bimport\s+Razorpay|razorpay_flutter"
+     r"|com\.squareup\.sdk\.in-app-payments|com\.razorpay|\bimport\s+Razorpay|razorpay_flutter"
      r"|co\.paystack|flutter_paystack|com\.flutterwave|flutterwave_standard|com\.mercadopago|com\.payu\."
      r"|com\.paymob|com\.fawry|com\.oppwa|\bimport\s+OPPWAMobile|com\.klarna|\bimport\s+KlarnaMobileSDK"
-     r"|com\.afterpay|pod\s+['\"](?:Braintree|Adyen|PayPal\w*|razorpay-pod|Klarna\w*)",
+     r"|com\.afterpay|pod\s+['\"](?:Braintree|Adyen(?!POS)|PayPal\w*|razorpay-pod|Klarna\w*)",
      "a payment SDK", "ecommerce", ""),
+    # Reading a card in person: reader and tap-to-pay SDKs, the connectors that hand a payment to a terminal, and
+    # the terminal makers' own SDKs. A receipt printer or a barcode scanner is not evidence: warehouses use them.
+    (r"com\.stripe(?:[.:]|['\"]\s*,\s*name\s*[=:]\s*['\"])stripeterminal|\bimport\s+StripeTerminal\b|pod\s+['\"]StripeTerminal|mek_stripe_terminal"
+     r"|@stripe/stripe-terminal-react-native|com\.squareup\.sdk:mobile-payments-sdk|com\.squareup\.sdk\.(?:mobilepayments|reader)"
+     r"|SquareMobilePaymentsSDK|mobile-payments-sdk-react-native|square_mobile_payments_sdk|square_reader_sdk"
+     r"|react-native-square-reader-sdk|com\.sumup:merchant-sdk|com\.sumup\.(?:merchant|taptopay|tap-to-pay)|SumUpSDK"
+     r"|com\.zettle\.sdk|iZettleSDK|com\.adyen\.ipp|AdyenPOS|com\.clover\.(?:connector\.sdk|sdk\.v3\.connector|remote\.client)"
+     r"|\bCloverConnector\b|clover-android-connector-sdk|remote-pay-android-connector"
+     r"|com\.mypos[.:](?:smartsdk|slavesdk|glasssdk)|com\.mercadolibre\.android\.point_integration_sdk|io\.nearpay\b"
+     r"|com\.edfapay\.softpos|EdfaPaySoftPOS|edfapay_softpos_sdk|com\.2c2p:softpos-sdk"
+     r"|com\.sunmi\.pay\b|sunmi\.paylib|com\.sunmi:PayLib-release|(?s:\bimport\s+ProximityReader\b.{0,5000}?\bPaymentCardReader)"
+     r"|com\.apple\.developer\.proximity-reader\.payment\.acceptance"
+     r"|com\.pax\.poslink\b|com\.verifone\.payment_sdk|com\.bbpos\.bbdevice|com\.telpo\.(?:emv|pinpad)\b"
+     # One SDK drives the whole terminal, so only its card parts count, not its printer or its scanner.
+     r"|com\.(?:pax\.dal|newland\.n?sdk|nexgo\.oaf|topwise\.cloudpos|ftpos\.library\.smartpos|telpo\.tps550|usdk\.apiservice)"
+     r"\.[\w.]{0,60}?(?i:reader|emv|ped|pinpad|icc|mag(?!e))", "an in-person payment SDK", "pos", ""),
     (r"play-services-wallet|com\.google\.android\.gms\.wallet|IsReadyToPayRequest|PKPaymentRequest"
      r"|PKPaymentAuthorization(?:Controller|ViewController)", "Google Pay or Apple Pay", "ecommerce", ""),
     # Card fields: names that mean a card, never a bare "cvc" (Signal names a view controller `cvc`).
@@ -114,6 +145,12 @@ NEEDLES: Dict[str, Tuple[str, ...]] = {
     "a payment SDK": ("raintree", "dyen", "com.checkout", "frames-", "aypal", "PayPal", "squareup", "azorpay",
                       "aystack", "lutterwave", "mercadopago", "com.payu", "paymob", "fawry", "oppwa", "OPPWA",
                       "lutterwave", "larna", "afterpay"),
+    "an in-person payment SDK": ("tripeterminal", "tripeTerminal", "stripe-terminal", "stripe_terminal", "mobile-payments-sdk",
+                                 "mobilepayments", "MobilePaymentsSDK", "mobile_payments_sdk", "sdk.reader", "reader-sdk",
+                                 "reader_sdk", "sumup", "SumUp", "zettle", "iZettle", "adyen.ipp", "AdyenPOS", "clover",
+                                 "Clover", "remote-pay", "com.mypos", "point_integration", "nearpay", "softpos", "SoftPOS",
+                                 "sunmi", "PaymentCardReader", "proximity-reader", "com.pax", "verifone", "newland",
+                                 "nexgo", "topwise", "ftpos", "telpo", "bbpos", "com.usdk"),
     "Google Pay or Apple Pay": ("wallet", "IsReadyToPayRequest", "PKPayment"),
     "card-number fields": ("card", "cvv", "primaryAccountNumber"),
     "an open-banking SDK": ("plaid", "LinkKit", "truelayer", "tink.link", "tink-link", "yapily"),
@@ -139,9 +176,12 @@ class Clue:
     app_type: Optional[str]    # the least risky type the evidence implies; None if it names no type
     note: str = ""
 
-    def describe(self) -> str:
+    def describe(self, chosen: str = "") -> str:
+        """The clue in one line. `chosen`: the app type in use, when it's known."""
         if self.app_type is None:
             return f"Found {self.label} in {self.path} — {self.note}"
+        if self.app_type in COVERS.get(chosen, ()):
+            return f"Found {self.label} in {self.path} — if they hold full card numbers, banking may fit better"
         return f"Found {self.label} in {self.path} — {self.app_type} may fit"
 
 
@@ -167,6 +207,13 @@ def find_clues(texts: Dict[str, str], strip: Optional[Callable[[str, str], str]]
     return list(found.values())
 
 
+def distinct(clues: Sequence[Clue], chosen: str = "") -> List[Clue]:
+    """The clues worth showing: not one that only repeats the type in use, nor one that a more fitting clue
+    answers (card fields beside a card reader: `pos`, not also `ecommerce-cards`)."""
+    covered = {t for c in clues if c.app_type != chosen for t in COVERS.get(c.app_type or "", ())}
+    return [c for c in clues if c.app_type is None or c.app_type != chosen and c.app_type not in covered]
+
+
 def infer_clues(texts: Dict[str, str]) -> List[str]:
     """Human-readable suggestions from code clues (path -> text)."""
     return [c.describe() for c in find_clues(texts)]
@@ -190,10 +237,13 @@ def check(profile: Profile, clues: List[Clue], rules, findings=(), applies: Call
     rules = [r for r in rules if applies(r)]
     chosen = _needed(profile.app_type, rules)
     titles = {r.id: r.title for r in rules}
+    # A suggested type speaks for the ones it covers, unless the team declined it.
+    speaking = {profile.app_type} | {c.app_type for c in clues if c.app_type and c.app_type not in reviewed}
+    covered = {t for s in speaking for t in COVERS.get(s, ())}
     candidates = []
     for clue in clues:
         t = clue.app_type
-        if t is None or t == profile.app_type or t in reviewed or any(c[0].app_type == t for c in candidates):
+        if t is None or t == profile.app_type or t in reviewed or t in covered or any(c[0].app_type == t for c in candidates):
             continue
         skipped = _needed(t, rules) - chosen
         if skipped:
@@ -207,7 +257,8 @@ def check(profile: Profile, clues: List[Clue], rules, findings=(), applies: Call
                          if f.bucket == "not-needed" and f.status == "open" and f.rule.id in skipped})
         warnings.append(AppTypeWarning(
             chosen=profile.app_type, source=profile.source, suggested=clue.app_type or "", evidence=clue.label,
-            path=clue.path, extra_checks=len(skipped), hidden=[(i, titles[i]) for i in hidden]))
+            path=clue.path, extra_checks=len(skipped), fewer_checks=len(chosen - _needed(clue.app_type or "", rules)),
+            hidden=[(i, titles[i]) for i in hidden]))
     return warnings
 
 
@@ -226,12 +277,20 @@ def make(app_type: str, source: str) -> Profile:
     return Profile(app_type=key, mas_profiles=list(APP_TYPES[key][0]), source=source)
 
 
-def describe(profile: Profile) -> str:
-    profiles = "+".join(p for p in ["L1", "L2", "R", "P"] if p in profile.mas_profiles)
-    source = {
+def profiles_text(profile: Profile) -> str:
+    return "+".join(p for p in ["L1", "L2", "R", "P"] if p in profile.mas_profiles)
+
+
+def source_text(profile: Profile) -> str:
+    """Where the app type came from."""
+    return {
         "flag": "from --app-type",
         "config": "from .masaudit.ini",
         "prompt": "from your answer",
         "default": "assumed (no app type given)",
     }.get(profile.source, profile.source)
-    return f"{profile.app_type} ({APP_TYPES[profile.app_type][1]}); MAS-{profiles}; {source}"
+
+
+def describe(profile: Profile) -> str:
+    return (f"{profile.app_type} ({APP_TYPES[profile.app_type][1]}); MAS-{profiles_text(profile)}; "
+            f"{source_text(profile)}")
