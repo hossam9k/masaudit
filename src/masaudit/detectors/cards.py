@@ -92,8 +92,8 @@ _DART_MODELS = _Language(
 _JS_MODELS = _Language(re.compile(r"@Entity\b"), re.compile(r"(?!)"), re.compile(r"\b(\w+)[!?]?\s*:\s*(?=string|number|Buffer)"))
 
 _CLASS = re.compile(r"(\bclass|\bstruct|@interface)\s+(\w+)")
-_CONSTRUCTOR = re.compile(r"\s*(?:<[^<>(){}]{0,200}>)?\s*(?:(?:@[\w.]{1,60}|private|internal|public|protected)\s+){0,4}(?:constructor\s*)?\(")
-_PARENT = re.compile(r"\s*[\w.]{1,100}(?:<[^(){}]{0,200}?>)?\s*(?:\([^(){}]{0,300}\))?(?:\s+by\s+[\w.]{1,100}(?:\([^(){}]{0,100}\))?)?\s*(,)?")
+_CONSTRUCTOR = re.compile(r"(?:\s*<[^<>(){}]{0,200}>)?\s*(?:(?:@[\w.]{1,60}|private|internal|public|protected)\s+){0,4}(?:constructor\s*)?\(")
+_PARENT = re.compile(r"\s*[\w.]{1,100}(?:<[^(){}]{0,200}?>)?(?:\s*\([^(){}]{0,300}\))?(?:\s+by\s+[\w.]{1,100}(?:\([^(){}]{0,100}\))?)?\s*(,)?")
 _HEADER = re.compile(r"[^{}();]{0,400}\{")
 _BRACE = re.compile(r"\s*\{")
 _NOT_SAVED = re.compile(r"@(?:\w+:)?(?:Ignore|Transient|Ephemeral|ignore|transient)\b|@Attribute\s*\([^()\n]*\.ephemeral|"
@@ -104,7 +104,7 @@ _REALM_MARK, _COLUMN_MARK = re.compile(r"@Persisted\b|\bdynamic\b"), re.compile(
 _IGNORED_LIST = re.compile(r"\bignored(?:Properties|Columns)\b[^\[{\n]{0,60}(?:\[String\]\s*\{[^\[}]{0,60})?[\[{]([^\]}]{0,500})")
 _COLUMN_NAME = re.compile(r"\b(?:name|columnName|property)\s*[=:]\s*\"(\w+)\"")
 # A flag, a drawing position, or a screen part, not card data. A computed property is not stored.
-_NOT_CARD_TYPE = re.compile(r"\s*\??\s*(?::\s*(?:Boolean|Bool|boolean|bool|Float|Double|CGFloat|\w*(?:Controller|View|Cell)\b)|"
+_NOT_CARD_TYPE = re.compile(r"(?:\s*\?)?\s*(?::\s*(?:Boolean|Bool|boolean|bool|Float|Double|CGFloat|\w*(?:Controller|View|Cell)\b)|"
                             r"=\s*(?:true|false)\b|(?::\s*[\w.<>\[\]?]{1,60}\s*)?(?:get\s*\(|\{(?!\s*(?:didSet|willSet)\b)))")
 _BOUNDARY = re.compile(r"[;{}]|\bfunc?\b")
 _EMBEDDED = re.compile(r"@(?:field:)?Embedded\b(?:\s*\([^()\n]{0,200}\))?\s*(?:(?:public|private|protected|internal|final|override|"
@@ -124,7 +124,7 @@ def _regions(blank: str, cls: "re.Match[str]", ends: List[int]) -> Tuple[List[Tu
         close = min(bracket_match(blank, constructor.end() - 1, "(", ")"), limit)
         out.append((constructor.end(), close))
         at = close + 1
-    colon = re.compile(r"\s*(?:<[^<>(){}]{0,200}>)?\s*:").match(blank, at)
+    colon = re.compile(r"(?:\s*<[^<>(){}]{0,200}>)?\s*:").match(blank, at)
     if colon:
         start = at = colon.end()
         for _ in range(12):
@@ -242,10 +242,10 @@ def _columns_in(code: str, table: str, start: int, end: int) -> Iterator[Tuple[i
 _JVM_STORE = re.compile(r"\bput(?:String(?:Set)?|Int|Long)?\s*\(|\b(?:string|int|byteArray)PreferencesKey\s*\(|"
                         r"\b(?:MMKV\s*\.\s*\w+\s*\([^()\n]{0,60}\)|mmkv|Hawk)\s*\.\s*(?:encode|put\w{0,12})\s*\(|"
                         r"\bPaper\s*\.\s*book\s*\([^()\n]{0,60}\)\s*\.\s*write\s*\(")
-_APPLE_STORE = re.compile(r"\b\w{0,40}(?:[dD]efaults|[kK]eychain)\w{0,20}(?:\s*[?!]?\s*\.\s*(?!set\b|setValue\b)\w{1,40}(?:\([^()\n]{0,80}\))?){0,3}"
-                          r"\s*[?!]?\s*\.\s*(?:set|setValue)\s*\(|@(?:AppStorage|SceneStorage)\s*\(|"
+_APPLE_STORE = re.compile(r"\b\w{0,40}(?:[dD]efaults|[kK]eychain)\w{0,20}(?:(?:\s*[?!])?\s*\.\s*(?!set\b|setValue\b)\w{1,40}(?:\([^()\n]{0,80}\))?){0,3}"
+                          r"(?:\s*[?!])?\s*\.\s*(?:set|setValue)\s*\(|@(?:AppStorage|SceneStorage)\s*\(|"
                           r"\b(?:NSUserDefaults\s+\w{1,40}\s*\]|\w{0,40}[dD]efaults)\s+set(?:Object|Value)\s*:")
-_DART_STORE = re.compile(r"(?:\b\w{0,40}(?:[pP]refs?|[pP]references)|\bgetInstance\s*\(\s*\)\s*\))\s*[!?]?\s*\.\s*set(?:String(?:List)?|Int)\s*\(|"
+_DART_STORE = re.compile(r"(?:\b\w{0,40}(?:[pP]refs?|[pP]references)|\bgetInstance\s*\(\s*\)\s*\))(?:\s*[!?])?\s*\.\s*set(?:String(?:List)?|Int)\s*\(|"
                          r"\b\w{0,40}[sS]torage\s*(?:\(\s*\)\s*)?\.\s*write\s*\(|\b\w{0,40}[bB]ox\s*(?:\([^()\n]{0,60}\)\s*)?\.\s*(?:put|write)\s*\(")
 _JS_STORE = re.compile(r"\b(?!sessionStorage)(?:SecureStore|\w{0,40}[sS]torage|mmkv|MMKV)\s*\.\s*(?:setItem|setItemAsync|set|setString\w{0,10})\s*\(|"
                        r"\bKeychain\s*\.\s*set(?:Generic|Internet)Password\s*\(")
@@ -255,18 +255,18 @@ _FOR_KEY = re.compile(r"\b(?:forKey|key)\s*:\s*")
 _NO_VALUE = re.compile(r"\s*(?:null|nil|true|false|@?\"\"|''|R\.\w+\.\w+)\s*(?:[,)\]]|$|forKey)")
 
 # A key written next to its value: `"cvv": x`, `"cvv" to x`, `put("cvv", x)`, `d["cvv"] = x`, `forKey: "cvv"`.
-_KEY_AND_VALUE = re.compile(r"([\"'])([^\"'\n]{1,60})\1(?:\s*:(?!:)|\s+to\b|\s*\]\s*=(?!=))\s*(?!null\b|nil\b|\"\"|'')|"
-                            r"\(\s*([\"'])([^\"'\n]{1,60})\3\s*,\s*(?!null\b|nil\b|\"\"|'')|\bforKey\s*:\s*@?(\")([^\"\n]{1,60})\"")
+_KEY_AND_VALUE = re.compile(r"([\"'])([^\"'\n]{1,60})\1(?:\s*:(?!:)|\s+to\b|\s*\]\s*=(?!=))(?!\s*(?:null\b|nil\b|\"\"|''))|"
+                            r"\(\s*([\"'])([^\"'\n]{1,60})\3\s*,(?!\s*(?:null\b|nil\b|\"\"|''))|\bforKey\s*:\s*@?(\")([^\"\n]{1,60})\"")
 _FILE_NAME = re.compile(r"\b(?:File|FileWriter|FileOutputStream|openFileOutput|appendingPathComponent|appending)\s*\([^;\n\"]{0,120}\"([^\"\n]{1,60})\"")
 
 # A variable that is given card data: `val o = mapOf("cvv" to cvv)`, `o.put("cvv", cvv)`, `d["cvv"] = cvv`.
-_GIVEN = re.compile(r"\b([A-Za-z_]\w*)\s*(?:\??\s*:\s*[\w.<>\[\]?:, ]{1,60}?)?\s*=(?![=>])|"
-                    r"\b([A-Za-z_]\w*)\s*[?!]?\s*\.\s*(?:put\w{0,12}|set\w{0,12}|add\w{0,12}|append\w{0,12}|write)\s*(?=\()|"
+_GIVEN = re.compile(r"\b([A-Za-z_]\w*)(?:(?:\s*\?)?\s*:\s*[\w<\[][\w.<>\[\]?:, ]{0,60}?)?\s*=(?![=>])|"
+                    r"\b([A-Za-z_]\w*)(?:\s*[?!])?\s*\.\s*(?:put\w{0,12}|set\w{0,12}|add\w{0,12}|append\w{0,12}|write)\s*(?=\()|"
                     r"\b([A-Za-z_]\w*)\s*(?=\[[^\]\n]{1,60}\]\s*=(?!=))|\[\s*([A-Za-z_]\w*)\s+set(?:Object|Value)(?=\s*:)")
 # The right-hand side holds the value itself: a name, a literal, or a call that packs it. `api.pay(cvv)` doesn't.
-_PACKS = re.compile(r"\s*(?!\([^()\n]{0,200}\)\s*(?::[^=\n]{0,60})?=>)(?:try\s*[!?]?\s+|await\s+|new\s+|return\s+)*(?:[\[{(\"'`@]|(?:mutable|hash|linked)?[mM]apOf\b|(?:mutable|array)?[lL]istOf\b|"
+_PACKS = re.compile(r"\s*(?!\([^()\n]{0,200}\)\s*(?::[^=\n]{0,60})?=>)(?:try(?:\s*[!?])?\s+|await\s+|new\s+|return\s+)*(?:[\[{(\"'`@]|(?:mutable|hash|linked)?[mM]apOf\b|(?:mutable|array)?[lL]istOf\b|"
                     r"arrayOf\b|build(?:String|JsonObject|Map|List)\b|JSON\w*\b|[jJ]son\w*\b|[gG]son\b|NS\w*(?:Dictionary|String|Data)\b|String\b|"
-                    r"utf8\b|\w+(?:\s*[?!]{0,2}\s*\.\s*\w+(?:\(\s*\))?){0,4}(?:\s*\.\s*(?:toByteArray|encodeToByteArray|getBytes|data)\s*\([^()\n]{0,60}\))?\s*"
+                    r"utf8\b|\w+(?:(?:\s*[?!]{1,2})?\s*\.\s*\w+(?:\(\s*\))?){0,4}(?:\s*\.\s*(?:toByteArray|encodeToByteArray|getBytes|data)\s*\([^()\n]{0,60}\))?\s*"
                     r"(?:[;+\n]|$))")
 
 _Found = List[Tuple[str, str]]
@@ -285,7 +285,7 @@ def _in_text(code: str, blank: str, start: int, end: int, context: bool) -> _Fou
 
 
 # A variable that is passed on whole (`o`, `o.toString()`), not one other thing in it (`order.id`).
-_WHOLE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\b(?!\s*[?!]?\s*\.\s*(?!(?:to[A-Z]\w*|write\w*|encode\w*|getBytes|bytes|data|trim\w*|"
+_WHOLE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\b(?!(?:\s*[?!])?\s*\.\s*(?!(?:to[A-Z]\w*|write\w*|encode\w*|getBytes|bytes|data|trim\w*|"
                     r"orEmpty|description|joined|joinToString)\b)\w)")
 
 

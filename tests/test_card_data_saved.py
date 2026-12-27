@@ -151,6 +151,7 @@ NOT_SAVED = {
         "reading": 'fun a(prefs: SharedPreferences) { prefs.getString("cvv", null); prefs.edit().remove("cvv").apply() }',
         "a resource": EDITOR % '.putInt("cvv", R.string.cvv)',
         "a request": 'fun a(f: File, cvv: String) {\n  val r = api.pay(cvv)\n  f.writeText(r.toString())\n}',
+        "an empty key": 'fun a(f: File) {\n  val o = mapOf("cvv" to null)\n  f.writeText(Json.encodeToString(o))\n}',
         "a value beside it": 'fun a(f: File, cvv: String) {\n  val o = Pair("cvv", cvv); val m = mapOf("cvv" to cvv)\n  f.writeText(m.size)\n}',
         "another value of the object": 'fun a(f: File, cvv: String) {\n  val o = Card(cvv)\n  f.writeText(o.last4)\n}',
         "the same name in another function": 'fun a(cvv: String) {\n  val o = "$cvv"\n}\nfun b(f: File, o: String) {\n  f.writeText(o)\n}',
