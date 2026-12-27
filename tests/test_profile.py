@@ -45,7 +45,8 @@ class Profiles(unittest.TestCase):
         # fintech was merged into banking; a saved .masaudit.ini with it keeps working.
         for name, expected in (("fintech", "banking"), ("rewards", "loyalty"), ("coupons", "loyalty"),
                                ("restaurant", "ecommerce"), ("password-manager", "identity"),
-                               ("smart-home", "device-control"), ("dating", "social")):
+                               ("smart-home", "device-control"), ("dating", "social"),
+                               ("softpos", "pos"), ("till", "pos"), ("Tap to Pay", "pos"), ("retail", "ecommerce")):
             with self.subTest(name=name):
                 self.assertEqual(profile.normalize(name), expected)
 
@@ -55,6 +56,18 @@ class Profiles(unittest.TestCase):
             with self.subTest(app_type=key):
                 self.assertIn("L1", profiles)
                 self.assertIn("P", profiles)
+
+    def test_the_menu_groups_hold_every_type_in_order(self):
+        self.assertEqual([t for _heading, types in profile.GROUPS for t in types], list(profile.APP_TYPES))
+        self.assertEqual(list(profile.APP_TYPES)[-1], "general")
+
+    def test_banking_runs_everything_pos_does(self):
+        rules = engine.load_rules()
+        pos, banking = profile._needed("pos", rules), profile._needed("banking", rules)
+        self.assertLess(pos, banking)
+        pinning = {r.id for r in rules if r.app_types == PINNING_TYPES}
+        self.assertTrue(pinning)
+        self.assertFalse(pos & pinning)                          # the provider's SDK owns those connections
 
     def test_describe_states_the_source(self):
         p = profile.make("banking", "flag")

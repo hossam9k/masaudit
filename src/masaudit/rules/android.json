@@ -198,7 +198,7 @@
         "health",
         "ecommerce-cards"
       ],
-      "not_needed_reason": "Pinning is for apps that handle money, health data, identity credentials, or card numbers. For other apps the book recommends strict TLS plus Certificate Transparency monitoring: pinning adds outage risk for little gain, and if you can't update the pins securely, don't pin (§8.8). Enterprise apps: trust your private CA explicitly instead (§8.8).",
+      "not_needed_reason": "Pinning is for apps that handle money, health data, identity credentials, or card numbers. For other apps the book recommends strict TLS plus Certificate Transparency monitoring: pinning adds outage risk for little gain, and if you can't update the pins securely, don't pin (§8.8). Enterprise apps: trust your private CA explicitly instead (§8.8). In a point-of-sale app, the payment SDK or the terminal owns the connections that carry card data.",
       "fix_code": {
         "lang": "xml",
         "code": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- res/xml/network_security_config.xml -->\n<network-security-config>\n    <domain-config cleartextTrafficPermitted=\"false\">\n        <domain includeSubdomains=\"true\">api.example.com</domain>\n        <!-- base64 SHA-256 of the SPKI, not of the whole certificate -->\n        <pin-set expiration=\"2027-12-31\">\n            <!-- Primary: your CA's intermediate -->\n            <pin digest=\"SHA-256\">YLh1dUR9y6Kja30RrAn7JKnbQG/uEtLMkBgFF2Fuihg=</pin>\n            <!-- Backup: an intermediate at a second CA, or a spare key you hold -->\n            <pin digest=\"SHA-256\">Vjs8r4z+80wjNcr1YKepWQboSIRi63WsWXhIMN+eWys=</pin>\n        </pin-set>\n    </domain-config>\n</network-security-config>\n<!-- The pin values are placeholders: generate your own (§8.10). -->"
@@ -1196,7 +1196,8 @@
         "identity",
         "health",
         "ecommerce-cards",
-        "device-control"
+        "device-control",
+        "pos"
       ],
       "not_needed_reason": "Overlay tricks matter where one tap moves money, shares health or identity data, or controls a device.",
       "fix_code": {
@@ -1340,7 +1341,8 @@
       "app_types": [
         "banking",
         "identity",
-        "ecommerce-cards"
+        "ecommerce-cards",
+        "pos"
       ],
       "not_needed_reason": "Explicit confirmation matters for prompts that approve payments or identity actions.",
       "confidence": "high",

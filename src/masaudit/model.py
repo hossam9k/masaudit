@@ -95,17 +95,19 @@ class AppTypeWarning:
     path: str                          # the first file it was found in
     extra_checks: int                  # checks the suggested type runs that the chosen one skips
     hidden: List[Tuple[str, str]] = field(default_factory=list)  # (rule id, title) under Not needed
+    fewer_checks: int = 0              # checks the chosen type runs that the suggested one skips
 
     def lines(self) -> List[str]:
         """The warning as short plain lines: the first is the headline."""
         chose = ("No app type was given, so masaudit assumed general." if self.source == "default"
                  else f"You chose:  {self.chosen}")
         n = self.extra_checks
+        less = f" It skips {self.fewer_checks} that {self.chosen} runs." if self.fewer_checks else ""
         out = [
             "Check your app type.",
             chose,
             f"The code:   {self.path} has {self.evidence}.",
-            f"Suggests:   {self.suggested}, which adds {n} {'check' if n == 1 else 'checks'} for this project.",
+            f"Suggests:   {self.suggested}, which adds {n} {'check' if n == 1 else 'checks'} for this project.{less}",
         ]
         if self.hidden:
             names = "; ".join(title for _id, title in self.hidden[:3]) + ("; ..." if len(self.hidden) > 3 else "")
@@ -126,7 +128,7 @@ class AppTypeWarning:
     def to_dict(self) -> dict:
         return {"chosen": self.chosen, "source": self.source, "suggested": self.suggested,
                 "evidence": {"label": self.evidence, "path": self.path},
-                "extra_checks": self.extra_checks,
+                "extra_checks": self.extra_checks, "fewer_checks": self.fewer_checks,
                 "hidden": [{"rule_id": i, "title": t} for i, t in self.hidden],
                 "message": self.summary()}
 
@@ -137,6 +139,7 @@ class Profile:
     mas_profiles: List[str]            # e.g. ["L1", "L2", "P", "R"]
     source: str                        # "flag", "config", "prompt", "default"
     suggestions: List[str] = field(default_factory=list)   # code clues, stated, never applied silently
+    shown_clues: List[str] = field(default_factory=list)   # the ones the first-run question already showed
     warnings: List["AppTypeWarning"] = field(default_factory=list)  # the code suggests a riskier type
 
 

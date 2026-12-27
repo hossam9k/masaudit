@@ -10,7 +10,7 @@ inputs:
     description: Project folder to scan.
     default: "."
   app-type:
-    description: "banking, identity, health, ecommerce-cards, ecommerce, loyalty, marketplace, social, content, device-control, enterprise, game, or general. Default: the app type saved in .masaudit.ini, else general."
+    description: "banking, ecommerce-cards, ecommerce, pos, loyalty, identity, health, device-control, enterprise, marketplace, social, content, game, or general. Default: the app type saved in .masaudit.ini, else general."
     default: ""
   fail-on:
     description: "Fail the job on findings at or above: critical, high, medium, low, or none. Default: fail_on in .masaudit.ini, else high. none never fails on findings."

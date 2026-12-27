@@ -419,7 +419,7 @@ def _import_detectors() -> None:
     # Listing modules can fail inside a zipapp on old Pythons, so the known modules are always
     # imported, plus anything else that's discoverable.
     names = {"android", "ios", "cross", "ci", "kmp", "flutter", "reactnative", "rn_storage", "rn_network",
-             "rn_webview", "rn_platform", "rn_build", "rn_expo", "agents"}
+             "rn_webview", "rn_platform", "rn_build", "rn_expo", "agents", "cards"}
     names |= {mod.name for mod in pkgutil.iter_modules(pkg.__path__)}
     for name in sorted(names):
         importlib.import_module(f"masaudit.detectors.{name}")

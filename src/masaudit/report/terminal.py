@@ -7,11 +7,12 @@ import os
 import re
 import shutil
 import sys
-from typing import List, Optional
+import textwrap
+from typing import List, Optional, Tuple
 
 from masaudit import __version__, fix, safety
 from masaudit import profile as profile_mod
-from masaudit.model import Rule
+from masaudit.model import Rule, a_type
 from masaudit.report.jsonout import counts, excluded_count, project_name, top_fixes
 
 _ASCII = {
@@ -20,7 +21,7 @@ _ASCII = {
 }
 _RESET = "\033[0m"
 _COLORS = {"critical": "\033[1;31m", "high": "\033[31m", "medium": "\033[33m", "low": "\033[36m",
-           "info": "\033[37m", "bold": "\033[1m", "dim": "\033[2m"}
+           "info": "\033[37m", "bold": "\033[1m", "dim": "\033[2m", "ok": "\033[32m"}
 
 
 def asciify(value: str) -> str:
@@ -40,64 +41,114 @@ def use_color(no_color: bool, stream=None) -> bool:
         return False
 
 
-def _c(color: bool, key: str, s: str) -> str:
+def paint(color: bool, key: str, s: str) -> str:
     return f"{_COLORS[key]}{s}{_RESET}" if color and key in _COLORS else s
 
 
-def render(result, report_path: Optional[str] = None, color: bool = False) -> str:
+def window_width(stream) -> Optional[int]:
+    """How wide to wrap for a person at a terminal. None for a pipe or a file: a log keeps whole lines."""
+    try:
+        return max(30, min(shutil.get_terminal_size((80, 24)).columns, 100)) - 1 if stream.isatty() else None
+    except (AttributeError, ValueError):
+        return None
+
+
+def wrap(text: str, width: Optional[int], indent: int = 0) -> List[str]:
+    """`text` in lines of at most `width`, later lines indented. A path is never cut."""
+    if not width or len(text) <= width:
+        return [text]
+    start = text[:len(text) - len(text.lstrip())]
+    return textwrap.wrap(text.strip(), width, initial_indent=start, subsequent_indent=" " * indent,
+                         break_long_words=False, break_on_hyphens=False)
+
+
+def _verdict(result, c) -> Tuple[str, str]:
+    """(color, the one line that answers "can I release this?")."""
+    first, soon = c["fix-before-release"], c["fix-soon"]
+    if not result.project.platforms:
+        return "high", "Nothing was scanned: no supported platform was found, so this is not a clean result."
+    if first:
+        return "critical", f"Not ready to release: fix {first} issue{'s' if first != 1 else ''} first."
+    if soon:
+        return "medium", f"No release blockers found. Fix {soon} issue{'s' if soon != 1 else ''} soon."
+    if result.profile.warnings:
+        return "medium", "No open findings to fix. Check your app type first (see the warning above)."
+    if c["check-by-hand"]:
+        return "medium", f"No open findings to fix. Check {c['check-by-hand']} by hand."
+    return "ok", "No open findings to fix. Read Residual risk in the report for what a scanner can't see."
+
+
+def _shorter(path: str) -> str:
+    """The path from the current folder when it's inside it, else as it is."""
+    try:
+        near = os.path.relpath(path)
+    except ValueError:              # Windows: another drive
+        return path
+    return path if near.startswith("..") else near
+
+
+def render(result, report_path: Optional[str] = None, color: bool = False,
+           width: Optional[int] = None) -> str:
     # Clean every piece of text first, then add colors: cleaning the finished text would also strip
     # the escape character the colors use.
     a = asciify
     c = counts(result.findings)
+    prof = result.profile
     lines: List[str] = [
-        _c(color, "bold", a(f"masaudit {__version__} (rules {result.rules_version}) - {project_name(result)}")),
-        a(f"Platforms: {', '.join(result.project.platforms) or 'none detected'}"),
-        a(f"Profile:   {profile_mod.describe(result.profile)}"),
+        paint(color, "bold", a(f"masaudit {__version__} - {project_name(result)}")),
+        a(f"App type:   {prof.app_type} ({profile_mod.source_text(prof)})"),
+        a(f"Platforms:  {', '.join(result.project.platforms) or 'none detected'}"),
+        *wrap(a(f"Rules:      {result.rules_version}, for OWASP MAS profiles {profile_mod.profiles_text(prof)}"), width, 12),
     ]
-    if result.profile.source == "default":
+    for s in prof.suggestions:
+        if s not in prof.shown_clues:
+            lines += wrap(a(f"Clue:       {s}"), width, 12)
+    if prof.source == "default":
         lines.append("Assumed a general app (MAS-L1+P). Set --app-type for accurate results.")
-    for w in result.profile.warnings:
-        wl = w.lines()
-        lines.append(_c(color, "high", a(f"WARNING: {wl[0]}")))
-        lines += [a(f"  {x}") for x in wl[1:]]
-    for s in result.profile.suggestions:
-        lines.append(a(f"Clue:      {s}"))
-    lines += [
-        "",
-        f"Fix before release: {_c(color, 'high', str(c['fix-before-release'])) if c['fix-before-release'] else 0}"
-        f"   Fix soon: {c['fix-soon']}",
-        f"Check by hand: {c['check-by-hand']}   Hardening: {c['hardening']}   Notes: {c['notes']}"
-        f"   Not needed: {c['not-needed']}   Accepted: {c['suppressed'] + c['baselined']}",
-    ]
+    for w in prof.warnings:
+        first, *rest = w.lines()
+        lines += ["", paint(color, "medium", a(f"WARNING: {first}"))]
+        for x in rest:
+            lines += wrap(a(f"  {x}"), width, 14)
+    tone, verdict = _verdict(result, c)
+    lines += ["", *(paint(color, tone, x) for x in wrap(verdict, width))]
+    if result.project.platforms:
+        accepted = c["suppressed"] + c["baselined"]
+        rows = [("Fix before release:", c["fix-before-release"], "critical", ""),
+                ("Fix soon:", c["fix-soon"], "medium", ""),
+                ("Check by hand:", c["check-by-hand"], "", "confirm each one before you fix it"),
+                ("Hardening:", c["hardening"], "", "protections to plan, not bugs"),
+                ("Notes:", c["notes"], "", ""),
+                ("Not needed:", c["not-needed"], "", a(f"for {a_type(prof.app_type)} app")),
+                ("Accepted:", accepted, "", "by your team")]
+        lines.append("")
+        for i, (label, n, tone, hint) in enumerate(rows):
+            if n or i < 2:                            # an empty bucket says nothing, except the two that block
+                count = paint(color and bool(n), tone, f"{n:>4}")
+                lines.append(f"  {label:<19} {count}" + (paint(color, "dim", f"   {hint}") if hint else ""))
     top = top_fixes(result.findings)
     if top:
-        lines += ["", "Top fixes:"]
+        lines += ["", paint(color, "bold", "Top fixes:")]
         for i, f in enumerate(top, 1):
             loc = f"{f.location.path}:{f.location.line}" if f.location.line else (f.location.path or "project")
-            sev = _c(color, f.effective_severity, a(f"[{f.effective_severity}]"))
-            lines.append(f"  {i}. {sev} {a(f'{f.rule.title} ({f.rule.id}) - {loc}')}")
-    elif not result.project.platforms:
-        lines += ["", "Nothing was scanned: no supported platform was found, so this is not a clean result."]
-    else:
-        lines += ["", "No open findings to fix." + (_soft_tail(c) or (" Check your app type first (see the warning above)."
-                                                                if result.profile.warnings else ""))]
-    notes = list(getattr(result, "notes", []))
-    for n in notes:
-        lines.append(a(f"Note: {n}"))
+            tag = a(f"[{f.effective_severity}]")
+            first, *rest = wrap(f"  {i}. {tag} {a(f.rule.title)}", width, 5)
+            lines += [first.replace(tag, paint(color, f.effective_severity, tag), 1), *rest,
+                      f"     {paint(color, 'low', a(loc))} ({a(f.rule.id)})"]
+    extra = [a(f"Note: {n}") for n in getattr(result, "notes", [])]
     if result.project.unknowns:
         n = len(result.project.unknowns)
-        lines.append(f"Couldn't decide {n} {'thing' if n == 1 else 'things'}; see Residual risk in the report.")
+        extra.append(f"Couldn't decide {n} {'thing' if n == 1 else 'things'}; see Residual risk in the report.")
     skipped, excluded = len(getattr(result.project, "skipped", [])), excluded_count(result.project)
     if skipped or excluded:
         parts = ([f"{skipped} file{'s' if skipped != 1 else ''} not read"] if skipped else []) + \
                 ([f"{excluded} excluded by .masaudit.ini"] if excluded else [])
-        lines.append(f"Not scanned: {', '.join(parts)}.")
+        extra.append(f"Not scanned: {', '.join(parts)}.")
+    lines += ["", *(x for e in extra for x in wrap(e, width, 2))] if extra else []
     lines.append("")
     if report_path:
-        lines.append(a(f"Report: {report_path}"))
-        lines.append(a(_next_step(result, report_path)))
-    else:
-        lines.append(a(_next_step(result, None)))
+        lines.append(a(f"Report: {_shorter(report_path)}"))
+    lines += wrap(a(_next_step(result, report_path)), width, 6)
     return "\n".join(lines) + "\n"
 
 
@@ -123,16 +174,6 @@ def invocation() -> str:
     if on_path and argv0 and os.path.realpath(on_path) == os.path.realpath(argv0):
         return "masaudit"
     return "masaudit"
-
-
-def _soft_tail(c) -> str:
-    """For an empty fix list: what the two buckets that never block a release still hold."""
-    parts = []
-    if c["check-by-hand"]:
-        parts.append(f"{c['check-by-hand']} to check by hand")
-    if c["hardening"]:
-        parts.append(f"{c['hardening']} hardening item{'s' if c['hardening'] != 1 else ''} to consider")
-    return f" Still: {' and '.join(parts)}." if parts else ""
 
 
 def _start_with(result) -> str:

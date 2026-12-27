@@ -8,11 +8,13 @@ read), 2 tool error.
 from __future__ import annotations
 
 import argparse
+import difflib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -128,65 +130,125 @@ def _is_interactive() -> bool:
         return False
 
 
+def _shows_progress() -> bool:
+    try:
+        return sys.stderr.isatty() and not os.environ.get("CI")
+    except (AttributeError, ValueError):
+        return False
+
+
 def _ask(prompt: str) -> Optional[str]:
     sys.stderr.write(prompt)
     sys.stderr.flush()
     try:
         return input()
     except EOFError:
+        sys.stderr.write("\n")                    # Ctrl-D leaves the cursor on the question's line
         return None
 
 
-def prompt_app_type(root: str, suggestions: List[str]) -> Optional[str]:
-    """Ask the one question. Returns an app type, or None if the user gave no usable answer."""
-    types = list(profile_mod.APP_TYPES)
-    lines = ["", "What kind of app is this?"]
-    for i, key in enumerate(types, 1):
-        lines.append(f"  {i:>2}. {key:<16} {profile_mod.APP_TYPES[key][1]}")
-    if suggestions:
+def _menu(clues: Sequence[profile_mod.Clue], color: bool, width: int) -> str:
+    """The app types in groups, wrapped to the window, with a star on the ones the code points to."""
+    from masaudit.report.terminal import paint
+
+    clues = profile_mod.distinct(clues)
+    number = {key: i for i, key in enumerate(profile_mod.APP_TYPES, 1)}
+    hinted = {c.app_type for c in clues}
+    names = max(len(key) for key in number)
+    indent = " " * (names + 8)
+    lines = ["", paint(color, "bold", "What kind of app is this?"),
+             *textwrap.wrap("Your answer decides which checks count. If two fit, pick the riskier one.", width)]
+    for heading, keys in profile_mod.GROUPS:
+        lines += ["", *(paint(color, "bold", x) for x in textwrap.wrap(heading, width))]
+        for key in keys:
+            text = profile_mod.APP_TYPES[key][1]
+            star = paint(color, "medium", "*") if key in hinted else " "
+            left = f"{star} {number[key]:>2}  " + paint(color, "low", f"{key:<{names}}")
+            if width < len(indent) + 24:              # a narrow window: the description goes below the name
+                lines += [left.rstrip(), *textwrap.wrap(text, width, initial_indent=" " * 6, subsequent_indent=" " * 6)]
+            else:
+                first, *rest = textwrap.wrap(text, width - len(indent)) or [""]
+                lines += [f"{left}  {first}", *(indent + x for x in rest)]
+    shown = [c for c in clues if c.app_type]
+    if shown:
         lines.append("")
-        lines.append("Code clues (suggestions only):")
-        lines += [f"  - {s}" for s in suggestions]
-    sys.stderr.write(asciify("\n".join(lines)) + "\n")
-    default_num = types.index("general") + 1
+        for c in shown:
+            lines += textwrap.wrap(asciify(f"* {c.app_type} may fit: your code has {c.label} ({c.path})"), width,
+                                   subsequent_indent="  ", break_long_words=False, break_on_hyphens=False)
+    return "\n".join(lines) + "\n\n"
+
+
+def _match_type(answer: str) -> Tuple[Optional[str], str]:
+    """(app type, "") for a number, a name, or the only type that starts with it; else (None, what to say)."""
+    types = list(profile_mod.APP_TYPES)
+    if answer.isascii() and answer.isdigit():
+        number = answer.lstrip("0")
+        if 1 <= len(number) <= 3 and int(number) <= len(types):
+            return types[int(number) - 1], ""
+        return None, f"Pick a number from 1 to {len(types)}, or type a name."
+    try:
+        return profile_mod.normalize(answer), ""
+    except ValueError:
+        pass
+    key = answer.lower()[:40]
+    close = [t for t in types if t.startswith(key)]
+    if len(close) == 1:
+        return close[0], ""
+    if not close:
+        near = difflib.get_close_matches(key, [*types, *profile_mod.ALIASES], n=3, cutoff=0.7)
+        close = list(dict.fromkeys(profile_mod.normalize(n) for n in near))
+    hint = f"Did you mean {' or '.join(close)}?" if close else f"Pick a number from 1 to {len(types)}, or type a name."
+    return None, f"'{answer[:40]}' isn't on the list. {hint}"
+
+
+def prompt_app_type(clues: Sequence[profile_mod.Clue] = (), color: bool = False) -> Optional[str]:
+    """Ask the one question. Returns an app type, or None if the user gave no usable answer."""
+    from masaudit.report.terminal import window_width
+
+    sys.stderr.write(_menu(clues, color, window_width(sys.stderr) or 79))
     for _ in range(3):
-        answer = _ask(f"Enter a number or name [{default_num} = general]: ")
+        answer = _ask("Number or name (Enter = general): ")
         if answer is None:
             return None
-        answer = answer.strip()
-        if not answer:
+        if not answer.strip():
             return "general"
-        if answer.isdigit() and 1 <= int(answer) <= len(types):
-            return types[int(answer) - 1]
-        try:
-            return profile_mod.normalize(answer)
-        except ValueError:
-            sys.stderr.write("Not one of the listed types. Try again.\n")
+        chosen, problem = _match_type(answer.strip())
+        if chosen:
+            return chosen
+        sys.stderr.write(asciify(problem) + "\n")
     return None
 
 
 def _confirm_against_clues(chosen: str, clues: Sequence[profile_mod.Clue], rules: Sequence[Rule],
                            platforms: Sequence[str] = ()) -> Tuple[str, List[str]]:
-    """If the code suggests a riskier type than the answer, say so once and offer to switch. Returns the type
-    and, when the user keeps theirs, the suggested type as reviewed (so it doesn't warn again)."""
-    warnings = profile_mod.check(profile_mod.make(chosen, "prompt"), list(clues), list(rules),
-                                 applies=lambda r: engine.applies_to_platforms(r, platforms))
-    if not warnings:
-        return chosen, []
-    w = warnings[0]
-    lines = w.lines()[:4]                       # headline, choice, evidence, suggestion
-    sys.stderr.write(asciify("\n" + "\n".join(lines[:1] + ["  " + x for x in lines[1:]])) + "\n")
-    answer = _ask(f"Use '{w.suggested}' instead? Press Enter to keep '{chosen}', or type y or another type: ")
-    if answer is None:
-        return chosen, []
-    if not answer.strip():
-        return chosen, [w.suggested]
-    if answer.strip().lower() in ("y", "yes"):
-        return w.suggested, []
-    try:
-        return profile_mod.normalize(answer), []
-    except ValueError:
-        return chosen, []
+    """If the code suggests a riskier type than the answer, say so and offer to switch. Returns the type and
+    the suggested types the user turned down, as reviewed (so they don't warn again). Turning one down can bring
+    up another (not a till, but it does hold card numbers), so it asks up to twice, here and not in the results."""
+    from masaudit.report.terminal import window_width, wrap
+
+    width = window_width(sys.stderr)
+    reviewed: List[str] = []
+    for _ in range(2):
+        warnings = profile_mod.check(profile_mod.make(chosen, "prompt"), list(clues), list(rules), reviewed=reviewed,
+                                     applies=lambda r: engine.applies_to_platforms(r, platforms))
+        if not warnings:
+            break
+        suggested = warnings[0].suggested
+        headline, *facts = warnings[0].lines()[:4]  # the choice, the evidence, and the suggestion
+        shown = [headline, *(x for fact in facts for x in wrap(asciify("  " + fact), width, 14))]
+        sys.stderr.write(asciify("\n" + "\n".join(shown)) + "\n")
+        answer = _ask(f"Switch to {suggested}? [y/N, or another type]: ")
+        if answer is None:
+            break
+        if answer.strip().lower() in ("y", "yes"):
+            return suggested, reviewed
+        if answer.strip().lower() not in ("", "n", "no"):
+            other, problem = _match_type(answer.strip())
+            if other is None:
+                sys.stderr.write(asciify(f"{problem} Keeping {chosen}.") + "\n")
+            return other or chosen, reviewed
+        reviewed.append(suggested)
+    return chosen, reviewed
 
 
 def _gh_escape(value: str, prop: bool = False) -> str:
@@ -216,12 +278,12 @@ def _annotate_github(warnings: Sequence[AppTypeWarning], root: str = ".") -> Non
 
 
 def _offer_save(root: str, app_type: str, reviewed: Sequence[str] = ()) -> None:
-    answer = _ask(f"Save '{app_type}' to {config.FILE_NAME} so you aren't asked again? [Y/n]: ")
+    answer = _ask(f"Save {app_type} in {config.FILE_NAME}, so you aren't asked again? [Y/n]: ")
     if answer is None or answer.strip().lower() not in ("", "y", "yes"):
         return
     try:
-        path = config.save_app_type(root, app_type, reviewed)
-        sys.stderr.write(f"Saved {path}\n")
+        config.save_app_type(root, app_type, reviewed)
+        sys.stderr.write(f"Saved. To change it later, edit {config.FILE_NAME} or use --app-type.\n")
     except OSError as exc:
         sys.stderr.write(f"Couldn't save {config.FILE_NAME}: {exc}\n")
 
@@ -229,7 +291,7 @@ def _offer_save(root: str, app_type: str, reviewed: Sequence[str] = ()) -> None:
 def resolve_profile(cli_type: Optional[str], cfg: Dict[str, object], root: str,
                     suggestions: List[str], allow_prompt: bool = True,
                     clues: Sequence[profile_mod.Clue] = (), rules: Sequence[Rule] = (),
-                    platforms: Sequence[str] = ()) -> Profile:
+                    platforms: Sequence[str] = (), color: bool = False) -> Profile:
     if cli_type:
         try:
             prof = profile_mod.make(cli_type, "flag")
@@ -238,13 +300,15 @@ def resolve_profile(cli_type: Optional[str], cfg: Dict[str, object], root: str,
     elif cfg.get("app_type"):
         prof = profile_mod.make(str(cfg["app_type"]), "config")
     else:
-        chosen = prompt_app_type(root, suggestions) if allow_prompt and _is_interactive() else None
+        chosen = prompt_app_type(clues, color) if allow_prompt and _is_interactive() else None
         if chosen:
             chosen, reviewed = _confirm_against_clues(chosen, clues, rules, platforms)
             prof = profile_mod.make(chosen, "prompt")
             if reviewed:              # kept on purpose: this run doesn't warn about it again either
                 cfg["app_type_reviewed"] = list(cfg.get("app_type_reviewed") or []) + reviewed  # type: ignore
+            prof.shown_clues = [c.describe() for c in clues]
             _offer_save(root, chosen, reviewed)
+            sys.stderr.write("\n")
         else:
             prof = profile_mod.make("general", "default")
     prof.suggestions = list(suggestions)
@@ -315,7 +379,8 @@ def _skipped_messages(skipped: Sequence[Tuple[str, str]]) -> List[str]:
 def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, object]] = None,
          rules: Optional[List[Rule]] = None, import_sarif: Sequence[str] = (),
          baseline: Optional[str] = None, update_baseline: bool = False,
-         allow_prompt: bool = True, baseline_reason: str = "", baseline_expires: str = "") -> ScanResult:
+         allow_prompt: bool = True, baseline_reason: str = "", baseline_expires: str = "",
+         color: bool = False, progress: bool = False) -> ScanResult:
     root = os.path.abspath(root)
     if not os.path.isdir(root):
         raise ToolError(f"not a directory: {root}")
@@ -339,12 +404,19 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
     platforms = detect.platforms(files, root)
     clues = collect_clues(root, files)
     all_rules = rules if rules is not None else engine.load_rules()
+    already_reviewed = set(cfg.get("app_type_reviewed") or [])  # type: ignore[call-overload]
     prof = resolve_profile(cli_type, cfg, root, [c.describe() for c in clues], allow_prompt, clues, all_rules,
-                           platforms)
+                           platforms, color)
 
     project = Project(root=root, platforms=platforms, files=files, exclude=excludes, skipped=skipped,
                       excluded=excluded, links=links)
-    findings = engine.run(project, all_rules, prof)       # adds files a rule found it couldn't read
+    busy = f"Scanning {len(files):,} files..." if progress and platforms else ""
+    sys.stderr.write(busy)
+    sys.stderr.flush()
+    try:
+        findings = engine.run(project, all_rules, prof)   # adds files a rule found it couldn't read
+    finally:
+        sys.stderr.write("\r" + " " * len(busy) + "\r" if busy else "")
     project.unknowns += _skipped_messages(project.skipped)
     notes: List[str] = []
     for sarif_path in import_sarif:
@@ -387,11 +459,13 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
     prof.warnings = profile_mod.check(prof, clues, all_rules, findings, reviewed=reviewed,
                                       applies=lambda r: engine.applies_to_platforms(r, platforms))
     warned = {(w.evidence, w.path) for w in prof.warnings}
-    prof.suggestions = [c.describe() for c in clues if (c.label, c.path) not in warned]
+    prof.suggestions = [c.describe(prof.app_type) for c in profile_mod.distinct(clues, prof.app_type)
+                        if (c.label, c.path) not in warned]
     for t in reviewed:
         if any(c.app_type == t for c in clues):
-            notes.append(f"App type {prof.app_type} kept on purpose: the code suggests {t}, and .masaudit.ini "
-                         f"marks that as reviewed (app_type_reviewed).")
+            why = f"and {config.FILE_NAME} marks that as reviewed (app_type_reviewed)" if t in already_reviewed \
+                else "and you kept your answer"
+            notes.append(f"App type {prof.app_type} kept on purpose: the code suggests {t}, {why}.")
     return ScanResult(root=root, project=project, profile=prof, findings=findings, rules=all_rules,
                       rules_version=engine.rules_version(), notes=notes, baseline=outcome)
 
@@ -593,7 +667,8 @@ def _main(args) -> int:
     fail_on = config.resolve_fail_on(args.fail_on, cfg)
     result = scan(root, cli_type=args.app_type, cfg=cfg, import_sarif=args.import_sarif,
                   baseline=args.baseline, update_baseline=args.update_baseline,
-                  baseline_reason=args.baseline_reason, baseline_expires=args.baseline_expires)
+                  baseline_reason=args.baseline_reason, baseline_expires=args.baseline_expires,
+                  color=terminal.use_color(args.no_color, sys.stderr), progress=_shows_progress())
 
     if args.fix_safe:
         if not result.project.platforms:
@@ -605,7 +680,8 @@ def _main(args) -> int:
     if args.format is None:
         out_path = os.path.abspath(args.output) if args.output else os.path.join(root, DEFAULT_REPORT)
         _write_file(out_path, markdown.render(result), root)
-        sys.stdout.write(terminal.render(result, report_path=out_path, color=color))
+        sys.stdout.write(terminal.render(result, report_path=out_path, color=color,
+                                         width=terminal.window_width(sys.stdout)))
     else:
         if args.format == "md":
             text = markdown.render(result)

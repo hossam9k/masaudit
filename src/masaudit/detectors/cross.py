@@ -2921,7 +2921,7 @@ _DB_SECRET_FIELD = re.compile(
     r"(?:^|[(,])[ \t]*(?:@\w+(?:\([^)\n]*\))?\s+)*(?:(?:private|public|protected|internal|override|final|open|lateinit|"
     r"@JvmField)\s+)*(?:val|var|String|Int|Long|dynamic|late\s+String\??|final\s+String\??)\s+"
     r"(password|passwd|passcode|pin|pinCode|accessToken|refreshToken|authToken|sessionToken|token|apiKey|secret|"
-    r"clientSecret|privateKey|cardNumber|cvv|cvc|iban|ssn)\b", re.MULTILINE | re.IGNORECASE)
+    r"clientSecret|privateKey|cardNumber|iban|ssn)\b", re.MULTILINE | re.IGNORECASE)
 _DB_ENCRYPTED = re.compile(r"SupportOpenHelperFactory\s*\(|SupportFactory\s*\(|net\.zetetic|sqlcipher|"
                            r"SQLiteDatabase\.loadLibs|encryptionKey\b|encryptionCipher\s*:|HiveAesCipher|"
                            r"sqflite_sqlcipher|encrypted_shared|EncryptedRealm|NSPersistentStoreFileProtectionKey")
@@ -2929,7 +2929,7 @@ _DB_ENCRYPTED = re.compile(r"SupportOpenHelperFactory\s*\(|SupportFactory\s*\(|n
 
 _DB_SECRET_NAMES = {"password", "passwd", "passcode", "pin", "pincode", "accesstoken", "refreshtoken", "authtoken",
                     "sessiontoken", "token", "apikey", "secret", "clientsecret", "privatekey", "cardnumber",
-                    "creditcard", "cvv", "cvc", "iban", "ssn", "useraccesstoken", "appaccesstoken"}
+                    "creditcard", "iban", "ssn", "useraccesstoken", "appaccesstoken"}
 # Whose credential it is: a bare `token` or `secret` in a SQL table, and any field of a Realm or Core Data
 # model, counts only on a user, account, or session record (a share link's password or a password-history
 # entry the app encrypted first are not the user's login).
@@ -3883,7 +3883,9 @@ def dom_injection(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 # ---------------------------------------------------------------------------- XPL-044
 
-_FILE_SECRET_WORDS = _SECRET_WORDS | {"pwd", "credential", "credentials", "creds"}
+# A card security code or a PIN block belongs to XPL-050: encrypting it isn't a fix.
+_PIN_BLOCK = re.compile(r"(?i)\b\w{0,40}pin_?block\w*")
+_FILE_SECRET_WORDS = (_SECRET_WORDS | {"pwd", "credential", "credentials", "creds"}) - {"cvv", "cvc"}
 # Opening a file for writing in the JVM; the writes that follow go to that file.
 _JVM_FILE_OPEN = re.compile(r"\b(?:FileWriter|FileOutputStream|PrintWriter|BufferedWriter|OutputStreamWriter|"
                             r"RandomAccessFile)\s*\(|\bopenFileOutput\s*\(")
@@ -3915,8 +3917,8 @@ def _file_secret(ctx: Context, path: str, code: str, blank: str, idx: int, call_
     the same function, or the file's own name (`File(dir, "secret.txt")`)."""
     start, end, _head = _enclosing_function(blank, idx, path)
     start = max(start, idx - 3000)
-    line_s, _line_e = _line_span(blank, idx)
-    stmt_blank = blank[line_s:call_end]
+    line_s = max(_line_span(blank, idx)[0], idx - 3000)
+    stmt_blank = _PIN_BLOCK.sub("", blank[line_s:call_end])
     if _FILE_PROTECTED.search(blank[start:min(end, idx + 600)]) or _NOT_A_FILE_WRITE.search(stmt_blank):
         return []
     found = set(_words_of(stmt_blank)) & _FILE_SECRET_WORDS
@@ -3936,6 +3938,28 @@ def _file_secret(ctx: Context, path: str, code: str, blank: str, idx: int, call_
     return sorted(found)
 
 
+def _file_writes(path: str, blank: str) -> Iterator[Tuple[int, int]]:
+    """(start, end) of each call that writes to a file, at most 600 characters of it."""
+    if path.endswith(JVM):
+        if not (_JVM_FILE_OPEN.search(blank) or _JVM_DIRECT_WRITE.search(blank)):
+            return
+        regex = _JVM_FILE_WRITE
+    else:
+        regex = _DART_FILE_WRITE if path.endswith(".dart") else _APPLE_FILE_WRITE
+    done = 0
+    for m in regex.finditer(blank):
+        if m.start() < done:
+            continue                          # inside the arguments of the write before it
+        if path.endswith(JVM) and not re.search(r"writeText|writeBytes|appendText|Files", m.group(0)):
+            start = _enclosing_function(blank, m.start(), path)[0]
+            if not _JVM_FILE_OPEN.search(blank, max(start, m.start() - 3000), m.start()):
+                continue                      # a write to something other than a file opened here
+        open_paren = blank.find("(", m.start())
+        call_end = bracket_match(blank, open_paren, "(", ")") if open_paren >= 0 else m.end()
+        done = min(call_end, m.start() + 600)
+        yield m.start(), done
+
+
 @detector("xpl_plaintext_secret_file")
 def plaintext_secret_file(ctx: Context, rule: Rule) -> Iterable[Hit]:
     # Each language needs its own literal before its write regex can match: a JVM file must open a file.
@@ -3948,27 +3972,13 @@ def plaintext_secret_file(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, code, blank in candidates:
         if scope_of(path) == "test" or _test_file(ctx, path):
             continue
-        if path.endswith(JVM):
-            if not (_JVM_FILE_OPEN.search(blank) or _JVM_DIRECT_WRITE.search(blank)):
-                continue
-            regex = _JVM_FILE_WRITE
-        elif path.endswith(".dart"):
-            regex = _DART_FILE_WRITE
-        else:
-            regex = _APPLE_FILE_WRITE
         seen: Set[int] = set()
-        for m in regex.finditer(blank):
-            if path.endswith(JVM) and not re.search(r"writeText|writeBytes|appendText|Files", m.group(0)):
-                start = _enclosing_function(blank, m.start(), path)[0]
-                if not _JVM_FILE_OPEN.search(blank, max(start, m.start() - 3000), m.start()):
-                    continue                  # a write to something other than a file opened here
-            open_paren = blank.find("(", m.start())
-            call_end = bracket_match(blank, open_paren, "(", ")") if open_paren >= 0 else m.end()
-            found = _file_secret(ctx, path, code, blank, m.start(), min(call_end, m.start() + 600))
-            line = ctx.line_of(code, m.start())
+        for at, call_end in _file_writes(path, blank):
+            found = _file_secret(ctx, path, code, blank, at, call_end)
+            line = ctx.line_of(code, at)
             if found and line not in seen:
                 seen.add(line)
-                yield _hit_at(ctx, path, code, m.start(), f"A `{found[0]}` is written to a file in plain text.", blank)
+                yield _hit_at(ctx, path, code, at, f"A `{found[0]}` is written to a file in plain text.", blank)
     yield from _js_plaintext_secret_file(ctx)
 
 
@@ -5146,24 +5156,30 @@ _FILE_SECRET = {"password", "passwd", "passcode", "token", "secret", "mnemonic",
                 "accesstoken", "refreshtoken", "apikey", "credentials", "pin"}
 
 
+def _js_file_writes(code: str, blank: str) -> Iterator[Tuple[int, int]]:
+    """(opening parenthesis, end) of each call that writes to a file with an RN file library."""
+    if not any(mod in code for mod in ("react-native-fs", "expo-file-system", "rn-fetch-blob",
+                                       "react-native-blob-util")):
+        return
+    for m in _JS_FILE_WRITE.finditer(blank):
+        paren = blank.find("(", m.end() - 1)
+        end = bracket_match(blank, paren, "(", ")")
+        if end - paren <= 2000:
+            yield paren, end
+
+
 def _js_plaintext_secret_file(ctx: Context) -> Iterable[Hit]:
     for path, code, blank in _js_sources(ctx, ("writeFile", "appendFile", "writeAsStringAsync", ".write(")):
-        if not any(mod in code for mod in ("react-native-fs", "expo-file-system", "rn-fetch-blob",
-                                           "react-native-blob-util")):
-            continue
-        for m in _JS_FILE_WRITE.finditer(blank):
-            paren = blank.find("(", m.end() - 1)
-            if bracket_match(blank, paren, "(", ")") - paren > 2000:
-                continue
+        for paren, _end in _js_file_writes(code, blank):
             args = rn.call_args(blank, paren)
             if not args:
                 continue
-            region_blank = blank[args[0][0]:args[-1][1]]
+            region_blank = _PIN_BLOCK.sub("", blank[args[0][0]:args[-1][1]])
             found = sorted((_words_of(region_blank) | _words_of(_js_literals(code[args[0][0]:args[0][1]])))
                            & _FILE_SECRET)
             if not found or re.search(r"(?i)encrypt|cipher|seal", region_blank):
                 continue
-            yield _hit_at(ctx, path, code, m.start(), f"A `{found[0]}` is written to a file in plain text.", blank)
+            yield _hit_at(ctx, path, code, paren, f"A `{found[0]}` is written to a file in plain text.", blank)
 
 
 # ---------------------------------------------------------------------------- XPL-031 (JS)
@@ -5171,7 +5187,7 @@ def _js_plaintext_secret_file(ctx: Context) -> Iterable[Hit]:
 JS_REALM_SCHEMA_PROP = re.compile(r"\b([A-Za-z_$][\w$]*)\s*:\s*(?:['\"]string\??['\"]|\{\s*type\s*:\s*['\"]string['\"])")
 JS_CREATE_TABLE = re.compile(r"(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"\[]?(\w+)[`\"\]]?\s*\(([^;`'\"]{0,2000})\)")
 _DB_SECRET_COL = {"password", "passwd", "passcode", "pin", "token", "accesstoken", "refreshtoken", "authtoken",
-                  "secret", "privatekey", "mnemonic", "apikey", "sessiontoken", "cvv", "cardnumber"}
+                  "secret", "privatekey", "mnemonic", "apikey", "sessiontoken", "cardnumber"}
 
 
 def _js_db_plain_credentials(ctx: Context) -> Iterable[Hit]:
@@ -5185,7 +5201,8 @@ def _js_db_plain_credentials(ctx: Context) -> Iterable[Hit]:
                 start, done = max(m.end(), done), max(done, min(close, m.end() + 3000))
                 for p in JS_REALM_SCHEMA_PROP.finditer(code, start, done):
                     name = p.group(1)
-                    if (_identifier_words(name) | {name.lower()}) & _DB_SECRET_COL and blank[p.start()] != " ":
+                    if (_identifier_words(name) | {name.lower()}) & _DB_SECRET_COL and blank[p.start()] != " " \
+                            and not _PIN_BLOCK.match(name):
                         yield _hit_at(ctx, path, code, p.start(), f"Realm property `{name}` is stored in an "
                                                                   "unencrypted Realm file.", blank)
         if encrypted_sqlite or re.search(r"(?i)PRAGMA\s+key|encryptionKey|SQLCipher", code):
@@ -5196,7 +5213,8 @@ def _js_db_plain_credentials(ctx: Context) -> Iterable[Hit]:
         for t in JS_CREATE_TABLE.finditer(code):
             for col in re.split(r",", t.group(2)):
                 cm = re.match(r"\s*[`\"\[]?(\w+)[`\"\]]?\s+(?:TEXT|VARCHAR|CHAR|BLOB|STRING)", col, re.IGNORECASE)
-                if cm and (_identifier_words(cm.group(1)) | {cm.group(1).lower()}) & _DB_SECRET_COL:
+                if cm and (_identifier_words(cm.group(1)) | {cm.group(1).lower()}) & _DB_SECRET_COL \
+                        and not _PIN_BLOCK.match(cm.group(1)):
                     yield _hit_at(ctx, path, code, t.start(), f"Column `{cm.group(1)}` of `{t.group(1)}` is stored "
                                                               "in a plain SQLite file.", blank)
                     break

@@ -5,10 +5,26 @@ their own version (`rules_version`), shown in every report.
 
 ## Unreleased
 
+- **New app type, `pos` (point of sale):** for an app on a payment terminal, a phone or tablet with a card reader,
+  tap to pay, or a till that hands the payment to another app. It runs every check that `banking` does except
+  certificate pinning, because the payment provider's SDK makes those connections. `softpos`, `mpos`, `till`,
+  `tap-to-pay`, and similar names work too. There are now 14 app types.
+- **New rule, XPL-050:** a card security code, magnetic-stripe data, or a PIN block saved on the device: a database
+  column, preferences, a keychain, or a file, in Android, iOS, React Native, and Flutter. It's under *Check by hand*. In
+  46 public projects it adds 3 findings, all real. XPL-031 and XPL-044 no longer report card security codes: XPL-050
+  does, also when the database is encrypted. It doesn't follow a value into another function, or into an object that is
+  saved whole (`Json.encodeToString(card)`).
+- **New clue:** a card-reader, tap-to-pay, or payment-terminal SDK suggests `pos`. Receipt printers and barcode scanners
+  don't. An app with such an SDK and card-number fields gets one suggestion, not two.
+- **The first question is easier to answer:** the app types are in four groups, a star marks the ones your code points
+  to, and a misspelled name gets a suggestion. You can type the start of a name.
+- **The results are easier to read:** a line above the counts says whether the app is ready to release, each count has its
+  own line, and long text wraps to your window. If a script reads the terminal output, use `--format json` instead: the
+  text changed.
 - **Card data in logs (XPL-010):** now recognizes card numbers, magnetic-stripe data, PIN blocks, and security
   codes by name (`track2`, `pinBlock`) or by label (`"cardNo: $value"`), and reads an app's own loggers
   (`LogUtil.e`, `PosLogger.d`) for them in Kotlin, Java, Objective-C, and Dart. In 35 public payment projects this
-  adds 35 findings, in 5 of them. 33 are full card numbers, stripe data, or PIN blocks; 2 may be encrypted copies.
+  adds 35 findings, in 5 of them. 33 are full card numbers, magnetic-stripe data, or PIN blocks; 2 may be encrypted copies.
 - **Fewer false alarms (XPL-010):** a masked number (`maskCardNo(pan)`, `strPanMask`, `card.last4`) and a method's
   name (`"onConfirmCardNo[…]"`) are no longer reported as a card number. That removes 10 false alarms from one of the
   same projects.

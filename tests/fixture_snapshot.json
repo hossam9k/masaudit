@@ -4579,5 +4579,15 @@
  "XPL-049/clean": {},
  "XPL-049/vulnerable": {
   "XPL-049": 5
+ },
+ "XPL-050/clean": {
+  "XPL-031": 1
+ },
+ "XPL-050/rn_clean": {},
+ "XPL-050/rn_vulnerable": {
+  "XPL-050": 4
+ },
+ "XPL-050/vulnerable": {
+  "XPL-050": 11
  }
 }

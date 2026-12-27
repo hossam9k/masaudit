@@ -34,6 +34,7 @@ SCANNED_SUFFIXES = {
     ".xcconfig", ".entitlements", ".gradle", ".toml", ".properties", ".yml", ".yaml",
     ".json", ".pro", ".cfg", ".txt", ".strings", ".dart", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs",
     ".xcprivacy",
+    ".sq",            # SQLDelight tables
     ".c", ".cc", ".cpp", ".mk", ".podspec", ".storyboard", ".xib", ".sh",
     ".html", ".htm",  # pages bundled with the app and shown in a WebView
 }

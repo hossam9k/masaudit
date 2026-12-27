@@ -436,7 +436,8 @@
       "app_types": [
         "banking",
         "identity",
-        "health"
+        "health",
+        "pos"
       ],
       "not_needed_reason": "A device-passcode fallback is fine for unlocking an app that holds no high-value data.",
       "confidence": "high",
@@ -1133,6 +1134,25 @@
       },
       "confidence": "high",
       "detector": "xpl_trojan_source"
+    },
+    {
+      "id": "XPL-050",
+      "title": "Card security code, magnetic-stripe data, or PIN block is saved on the device",
+      "platform": "cross",
+      "severity": "high",
+      "profiles": [
+        "L1"
+      ],
+      "why": "With a card's magnetic-stripe data or security code, a thief can make a copy of the card or pay online with it. PCI DSS forbids keeping the security code, the magnetic-stripe data, or a PIN block after the payment is authorized, even encrypted. A record on the device also reaches backups, support exports, and anyone who takes the device.",
+      "fix": "Don't save it. Let the payment provider's SDK or the terminal handle the card, and keep the provider's payment ID, which is enough for a refund or a lookup. If a payment waits to be sent, ask your payment provider how to hold it, and delete these fields as soon as the payment is authorized.",
+      "verify": "Pay with a test card, then copy the app's databases, preferences, and files from the test device and search them for the card's security code and magnetic-stripe data. Nothing should match, also after a payment that failed.",
+      "effort": "days",
+      "book": "§35.3",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#353-card-data-your-app-must-never-keep",
+      "masvs": "MASVS-STORAGE-1",
+      "mastg": [],
+      "confidence": "manual",
+      "detector": "xpl_card_auth_data_saved"
     }
   ]
 }
