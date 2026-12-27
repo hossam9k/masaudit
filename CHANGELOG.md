@@ -163,7 +163,7 @@ A baseline from 0.7.1 keeps matching: no fingerprint changed.
   masaudit now reads these agent files: MCP server lists (including `.vscode/mcp.json`, the only file read
   in `.vscode`), agent settings, and the Markdown agents load as instructions. No other Markdown is read.
   Of the 116 apps measured, 55 commit agent files (over 400 files in all). CI-009 finds 3 MCP servers
-  started from `@latest` or with no version (Expensify, WooCommerce iOS, wger), all real; the other five
+  started from `@latest` or with no version, all real; the other five
   rules find nothing, which matches a reading of every hook, MCP server, and hidden comment. See
   [Accuracy](docs/precision.md#hidden-characters-and-ai-coding-agents-rules-240).
 
