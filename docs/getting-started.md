@@ -66,7 +66,7 @@ certificates; a news app isn't. [Choose your app type](app-type.md) explains how
 The scan takes a few seconds. masaudit prints a summary like this (paths shortened):
 
 ```text
-masaudit 0.9.0 - acme-wallet
+masaudit 0.9.1 - acme-wallet
 App type:   banking (from your answer)
 Platforms:  android, ios, ci
 Rules:      2.5.0, for OWASP MAS profiles L1+L2+R+P

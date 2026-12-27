@@ -3,7 +3,10 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.9.1 — 2026-12-27
+
+**Scans app code that 0.9.0 skipped.** The rules don't change (2.5.0). A scan can report findings in files it didn't read
+before, so a CI job that passed can fail.
 
 - **App code in a folder named `build`, `out`, `generated`, `intermediates`, `coverage`, or `dist` is now scanned** when
   the folder is a package inside your source, such as `src/main/java/com/acme/build`. It was skipped, and the report
