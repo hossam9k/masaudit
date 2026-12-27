@@ -164,8 +164,8 @@ independent human experts, and every verdict is published so you can check it:
 - **It doesn't scan web or Windows tills.** For point of sale, it reads the Android, iOS, React Native,
   Kotlin Multiplatform, or Flutter app. It doesn't check the payment terminal itself, or whether a shop
   meets PCI DSS.
-- **It skips some folders without listing them:** build output, dependencies, and any source folder with
-  a name like `build`, `generated`, or `dist`. See
+- **It skips build output, dependencies, and tool folders without listing them.** Your own code in a
+  package named `build` or `generated` is scanned: see
   [what masaudit reads](https://github.com/hossam9k/masaudit/blob/main/docs/how-it-works.md#what-masaudit-reads-and-what-it-doesnt). The report does list
   the files it tried to read and couldn't, such as one over 2 MiB.
 

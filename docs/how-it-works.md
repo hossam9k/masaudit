@@ -104,8 +104,13 @@ finding.
   `generated`, `intermediates`, `.cxx`, `.externalNativeBuild`, `.gradle`, `DerivedData`, `Pods`,
   `Carthage`, `node_modules`, `.dart_tool`, `.build`, `.swiftpm`, `xcuserdata`, `.expo`, `.expo-shared`,
   `dist`, `web-build`, `coverage`, version-control and
-  IDE folders, and Python virtual environments. A source folder with one of these names is skipped
-  too. To skip more, use `exclude` in the [config file](config.md).
+  IDE folders, and Python virtual environments. The report doesn't list them. To skip more, use `exclude` in the
+  [config file](config.md).
+- **Your own code in a folder with one of those names** is scanned when the name is `build`, `out`, `generated`,
+  `intermediates`, `coverage`, or `dist` and the folder is inside your source: `src/<source set>/java` or `kotlin`,
+  a Swift package's `Sources`, `lib` in a Flutter app, or `src` beside a `package.json` (there, `dist` and `out` are
+  still skipped). A `build` folder next to a module's own project file, such as `build.gradle.kts`, is always build
+  output. If you scan a folder inside the source rather than the project, masaudit can't tell, and skips it.
 - **Skipped files:** files over 2 MiB (16 MiB for `project.pbxproj`), hard links, symbolic links to
   folders, symbolic links to files outside the folder, and anything that isn't a regular file, such
   as a FIFO. A scan reads at most 200,000 files; in a

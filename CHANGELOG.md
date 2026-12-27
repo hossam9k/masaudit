@@ -3,6 +3,13 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+- **App code in a folder named `build`, `out`, `generated`, `intermediates`, `coverage`, or `dist` is now scanned** when
+  the folder is a package inside your source, such as `src/main/java/com/acme/build`. It was skipped, and the report
+  didn't say so. Real build output is still skipped. In 45 public projects this adds 7 files and no findings. See
+  [what masaudit reads](docs/how-it-works.md#what-masaudit-reads-and-what-it-doesnt).
+
 ## 0.9.0 — 2026-12-27
 
 **Adds point-of-sale apps, and finds card data that an app logs or saves.** Rules 2.5.0, 215 rules: one is new
