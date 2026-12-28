@@ -3,10 +3,10 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.11.0 — 2026-12-29
 
-**Reads more loggers on every platform, and knows a logger that writes only in debug builds.** All of it is in XPL-010;
-no rule was added or removed. The new findings are under *Check by hand*, so they don't fail a CI job.
+**Reads more loggers on every platform, and knows a logger that writes only in debug builds.** Rules 2.7.0, 216 rules:
+none was added or removed, and every change is in XPL-010. A baseline from 0.10.0 keeps matching. The new findings are under *Check by hand*, so they don't fail a CI job.
 
 - **Passwords passed to an app's own logger** are reported, such as `AppLog.d("pw $password")`. Before, own loggers were
   read for card data only. A token passed to one is still not reported: most are push tokens, which aren't secrets.
