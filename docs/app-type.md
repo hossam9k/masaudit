@@ -78,7 +78,7 @@ type than yours, masaudit warns instead of switching on its own:
 WARNING: Check your app type.
   You chose:  content
   The code:   app/src/main/java/com/news/Checkout.kt has card-number fields.
-  Suggests:   ecommerce-cards, which adds 19 checks for this project.
+  Suggests:   ecommerce-cards, which adds 24 checks for this project.
   Hidden:     1 finding is under Not needed: No certificate pinning (needed for high-risk apps)
   To fix:     run again with --app-type ecommerce-cards.
   Keeping content on purpose? Add app_type_reviewed = ecommerce-cards to .masaudit.ini.
