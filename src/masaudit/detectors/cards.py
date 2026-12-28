@@ -1,20 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
-"""XPL-050: a card security code, magnetic-stripe data, or a PIN block that the app saves on the device.
+"""Card data that the app saves on the device (book §35.3).
 
-PCI DSS 3.3.1 forbids keeping them after the payment is authorized, even encrypted, so an encrypted database is
-reported too. The code can't show when the record is deleted, so every hit is a question for a person (book §35.3).
+XPL-050: a card security code, magnetic-stripe data, or a PIN block. PCI DSS 3.3.1 forbids keeping them after the
+payment is authorized, even encrypted, so an encrypted database is reported too.
+XPL-051: a full card number in preferences or a file. PCI DSS 3.5.1 allows keeping one that can't be read, so a value
+or a store that is encrypted isn't reported. XPL-031 covers database columns.
+The code can't show when the record is deleted or what a variable really holds, so every hit is a question for a person.
 """
 
 from __future__ import annotations
 
 import bisect
 import re
+from itertools import islice
 from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
 from masaudit import carddata
 from masaudit.detect import scope_of
 from masaudit.detectors.android import _is_prefs_editor
-from masaudit.detectors.cross import (_NOT_A_FILE_WRITE, APPLE, DART, JVM, _current_core_data_models,
+from masaudit.detectors.cross import (_FILE_PROTECTED, _NOT_A_FILE_WRITE, APPLE, DART, JVM, _current_core_data_models,
                                       _enclosing_function, _file_writes, _files_with, _hit_at, _js_file_writes,
                                       _js_sources, _line_span, _test_file)
 from masaudit.engine import Context, Hit, detector
@@ -22,6 +26,7 @@ from masaudit.model import Rule
 from masaudit.textscan import bracket_match
 
 _FORBIDDEN = (carddata.SECURITY_CODE, carddata.TRACK, carddata.PIN_BLOCK)
+_NUMBER = (carddata.CARD_NUMBER,)
 _NEEDLES = ("cvv", "Cvv", "CVV", "cvc", "Cvc", "CVC", "cvn", "Cvn", "CVN", "ecurityCode", "ecurity_code", "ECURITY_CODE",
             "erificationCode", "erification_code", "erificationValue", "erification_value",
             "pinBlock", "PinBlock", "PINBlock", "pin_block", "PIN_BLOCK", "pinblock", "Pinblock",
@@ -44,16 +49,16 @@ _PAN_IS_A_POSITION = re.compile(r"\bpan\s*:\s*(?:Float|Double|CGFloat|float|doub
                                 r"\bpan\s*=\s*-?\d")
 
 
-def _forbidden(name: str, context: bool) -> Optional[str]:
+def _forbidden(name: str, context: bool, kinds: Tuple[str, ...] = _FORBIDDEN) -> Optional[str]:
     name = _SUFFIX.sub("", _PREFIX.sub("", name))
     what = carddata.kind(name.lower() if name.isupper() else name, context)
-    return what if what in _FORBIDDEN else None
+    return what if what in kinds else None
 
 
-def _forbidden_text(text: str, context: bool) -> Optional[str]:
+def _forbidden_text(text: str, context: bool, kinds: Tuple[str, ...] = _FORBIDDEN) -> Optional[str]:
     """The same for a key or a file name: `"cvv"`, `"@card/cvv"`, `"cvv_$id"`, `"cvv.txt"`, `Keys.CVV`."""
     parts = (part.strip("_") for part in re.split(r"\W+", text))
-    return next((what for what in (_forbidden(part, context) for part in parts) if what), None)
+    return next((what for what in (_forbidden(part, context, kinds) for part in parts) if what), None)
 
 
 def _has_context(code: str, low: str) -> bool:
@@ -276,23 +281,30 @@ _GIVEN = re.compile(r"\b([A-Za-z_]\w*)(?:(?:\s*\?)?\s*:\s*[\w<\[][\w.<>\[\]?:, ]
                     r"\b([A-Za-z_]\w*)\s*(?=\[[^\]\n]{1,60}\]\s*=(?!=))|\[\s*([A-Za-z_]\w*)\s+set(?:Object|Value)(?=\s*:)")
 # The right-hand side holds the value itself: a name, a literal, or a call that packs it. `api.pay(cvv)` doesn't.
 _PACKS = re.compile(r"\s*(?!\([^()\n]{0,200}\)\s*(?::[^=\n]{0,60})?=>)(?:try(?:\s*[!?])?\s+|await\s+|new\s+|return\s+)*(?:[\[{(\"'`@]|(?:mutable|hash|linked)?[mM]apOf\b|(?:mutable|array)?[lL]istOf\b|"
-                    r"arrayOf\b|build(?:String|JsonObject|Map|List)\b|JSON\w*\b|[jJ]son\w*\b|[gG]son\b|NS\w*(?:Dictionary|String|Data)\b|String\b|"
+                    r"arrayOf\b|build(?:String|JsonObject|Map|List)\b|JSON\w*\b|[jJ]son\w*\b|[gG]son\b|NS\w*(?:Dictionary|String|Data)\b|String\b|Data\b|"
                     r"utf8\b|\w+(?:(?:\s*[?!]{1,2})?\s*\.\s*\w+(?:\(\s*\))?){0,4}(?:\s*\.\s*(?:toByteArray|encodeToByteArray|getBytes|data)\s*\([^()\n]{0,60}\))?\s*"
-                    r"(?:[;+\n]|$))")
+                    r"(?:[;+\n]|$)|"
+                    # Swift: `guard let d = cvv.data(using: .utf8) else {`
+                    r"\w+(?:\s*\.\s*\w+){0,4}\s*\.\s*data\s*\([^()\n]{0,60}\)\s*(?:else\b|\{|,))")
 
 _Found = List[Tuple[str, str]]
 
 
-def _in_text(code: str, blank: str, start: int, end: int, context: bool) -> _Found:
+def _in_text(code: str, blank: str, start: int, end: int, context: bool, kinds: Tuple[str, ...] = _FORBIDDEN) -> _Found:
     """The forbidden data written in code[start:end], as (name, what it is)."""
-    text = code[start:end]
-    out = [(name, what) for name, what in carddata.logged(text, blank[start:end], context, encrypted=True) if what in _FORBIDDEN]
+    text, readable = code[start:end], kinds is _NUMBER
+    out = [(name, what) for name, what in carddata.logged(text, blank[start:end], context, encrypted=not readable) if what in kinds]
     for m in _KEY_AND_VALUE.finditer(text):
         name = m.group(2) or m.group(4) or m.group(6)
-        what = _forbidden_text(name, context)
-        if what:
+        what = _forbidden_text(name, context, kinds)
+        if what and not (readable and _unreadable(re.split(r"[,;\n]", text[m.end():m.end() + 160])[0])):
             out.append((name, what))
     return out
+
+
+def _unreadable(value: str) -> bool:
+    """Is it masked, cut, hashed, or encrypted right there: `mask(pan)`, `card.last4`, `pan.takeLast(4)`?"""
+    return carddata.is_masked(value) or carddata.is_cut(value)
 
 
 # A variable that is passed on whole (`o`, `o.toString()`), not one other thing in it (`order.id`).
@@ -303,10 +315,10 @@ _WHOLE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\b(?!(?:\s*[?!])?\s*\.\s*(?!(?:to[
 class _Variables:
     """The variables of one file that hold forbidden data, one step away from the value."""
 
-    def __init__(self, path: str, code: str, blank: str, context: bool) -> None:
+    def __init__(self, path: str, code: str, blank: str, context: bool, kinds: Tuple[str, ...] = _FORBIDDEN) -> None:
         self.path, self.blank = path, blank
         self.given: Dict[str, List[Tuple[int, _Found]]] = {}
-        needles = [m.start() for m in _NEEDLE.finditer(code)]
+        needles = [m.start() for m in (_NUMBER_NEEDLE if kinds is _NUMBER else _NEEDLE).finditer(code)]
         done = count = 0
         for m in _GIVEN.finditer(blank):
             start = m.end()
@@ -324,7 +336,7 @@ class _Variables:
                 continue
             done, count = end, count + 1
             # From the bracket on, so that `d["cvv"] = x` shows its key.
-            found = _in_text(code, blank, start, end, context)
+            found = _in_text(code, blank, start, end, context, kinds)
             if found:
                 self.given.setdefault(next(g for g in m.groups() if g), []).append((m.start(), found))
 
@@ -391,7 +403,8 @@ def _key_of(code: str, start: int, end: int) -> Tuple[int, str, bool]:
     return at, found, bool(value) and _NO_VALUE.match(value) is not None
 
 
-def _in_files(path: str, code: str, blank: str, js: bool, variables: _Variables, context: bool) -> Iterator[Tuple[int, _Found]]:
+def _in_files(path: str, code: str, blank: str, js: bool, variables: _Variables, context: bool,
+              kinds: Tuple[str, ...] = _FORBIDDEN) -> Iterator[Tuple[int, _Found]]:
     done = 0
     for at, end in _js_file_writes(code, blank) if js else _file_writes(path, blank):
         if at < done:
@@ -403,17 +416,47 @@ def _in_files(path: str, code: str, blank: str, js: bool, variables: _Variables,
         done = end
         if _NOT_A_FILE_WRITE.search(blank, statement, end):
             continue
-        found = _in_text(code, blank, statement, at, context) + _in_text(code, blank, at, end, context) \
+        found = _in_text(code, blank, statement, at, context, kinds) + _in_text(code, blank, at, end, context, kinds) \
             or variables.read_in(statement, end)
         if not found:
             start = max(_enclosing_function(blank, at, path)[0], at - _FUNCTION_MAX)
             names = [name for m in _FILE_NAME.finditer(code, start, at) for name in m.groups()]
-            found = [(name, what) for name in names for what in [_forbidden_text(name, context)] if what]
+            found = [(name, what) for name in names for what in [_forbidden_text(name, context, kinds)] if what]
         if found:
             yield at, found
 
 
-# ---------------------------------------------------------------------------- the rule
+# ---------------------------------------------------------------------------- the iOS keychain, called directly
+
+_KEYCHAIN_CALL = re.compile(r"\bSecItem(?:Add|Update)\s*\(")
+_KEYCHAIN_CALLS_MAX, _KEYCHAIN_NAMES_MAX = 200, 8
+# What the item is called: `kSecAttrAccount as String: "cvv"`, `query[kSecAttrAccount] = Keys.cvv`, `(__bridge id)kSecAttrAccount: @"cvv"`.
+_KEYCHAIN_LABEL = re.compile(r"\bkSecAttr(?:Account|Service|Label|Generic)\b[^\n,:=\]]{0,40}(?::|\]\s*=(?!=))\s*"
+                             r"(?:@?\"([^\"\n]{1,60})\"|([A-Za-z_][\w.]{0,80}))")
+
+
+def _in_keychain(path: str, code: str, blank: str, variables: _Variables, context: bool) -> Iterator[Tuple[int, _Found]]:
+    """(offset, what is saved) of each SecItemAdd or SecItemUpdate. Its item is often a dictionary built above the
+    call, from a `data` variable built above that."""
+    for m in islice(_KEYCHAIN_CALL.finditer(blank), _KEYCHAIN_CALLS_MAX):
+        end = min(bracket_match(blank, m.end() - 1, "(", ")"), m.end() + _STATEMENT_MAX)
+        first = max(_enclosing_function(blank, m.start(), path)[0], m.start() - _FUNCTION_MAX)
+        parts = [(m.end(), end)]
+        for name in islice(dict.fromkeys(_WHOLE.findall(blank[m.end():end])), _KEYCHAIN_NAMES_MAX):
+            given = re.compile(rf"(?<![\w.]){name}\b(?:\s*:[^=\n]{{1,80}})?\s*=(?!=)|(?<![\w.]){name}\s*(?=\[)|"
+                               rf"\[\s*{name}\s+set(?:Object|Value)\s*:|"
+                               rf"(?<![\w.]){name}\s*\.\s*(?:setValue|setObject|updateValue)\s*\(")
+            parts += [(g.end(), _statement_end(blank, g.end())) for g in given.finditer(blank, first, m.start())]
+        for start, stop in parts:
+            found = _in_text(code, blank, start, stop, context) or variables.read_in(start, stop) or [
+                (label, what) for item in _KEYCHAIN_LABEL.finditer(code, start, stop)
+                for label in [item.group(1) or item.group(2)] for what in [_forbidden_text(label, context)] if what]
+            if found:
+                yield m.start(), found
+                break
+
+
+# ---------------------------------------------------------------------------- XPL-050
 
 _JS_REALM = re.compile(r"\bproperties\s*:\s*\{")
 _JS_REALM_PROPERTY = re.compile(r"\b([A-Za-z_$][\w$]*)\s*:\s*(?:['\"](?:string|data|int)\??['\"]|\{\s*type\s*:)")
@@ -467,6 +510,9 @@ def card_auth_data_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 yield from report(at, name, kind, "in the app's storage")
         for at, found in _in_files(path, code, blank, js, variables, context):
             yield from report(at, found[0][0], found[0][1], "to a file")
+        if path.endswith(APPLE):
+            for at, found in _in_keychain(path, code, blank, variables, context):
+                yield from report(at, found[0][0], found[0][1], "in the keychain")
 
     for path, code, blank in _files_with(ctx, JVM + APPLE + DART, _NEEDLES):
         if scope_of(path) != "test" and not _test_file(ctx, path):
@@ -491,3 +537,78 @@ def card_auth_data_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if name and what:
                 line = ctx.line_of(text, a.start())
                 yield Hit(path, line, ctx.snippet(path, line), _message(what, name.group(1), "in the app's database"))
+
+
+# ---------------------------------------------------------------------------- XPL-051
+
+_NUMBER_NEEDLES = ("ardNo", "ardno", "ardNum", "ardnum", "ard_n", "ard_N", "ARD_N", "ARDN", "rimaryAccountN", "rimary_account_n",
+                   "pan", "Pan", "PAN")
+_NUMBER_NEEDLE = re.compile(r"(?i:card_?n(?:o|um)|primary_?account_?n)|(?<![A-Za-z])pan(?![a-z])|Pan(?![a-z])|PAN(?![A-Z])")
+# `pan` held as text next to a payment card is the card's number, not a gesture or a mixer's position. In India, a
+# PAN is also a tax number, printed on a "PAN card".
+_PAN_IS_TEXT = re.compile(r"\bpan\s*:\s*String\b|\bString\??\s+pan\b|\bNSString\s*\*\s*pan\b|\bpan\s*:\s*string\b")
+_PAYMENT_CARD = re.compile(r"(?i)(?:credit|debit|payment|bank)[_ ]?card|card_?holder|card_?(?:expiry|brand|scheme|token|details)|"
+                           r"\bluhn|\"(?:[^\"\n]{0,60}[^a-z\"\n])?(?<!pan[ _-])card[^\"\n]{0,60}\"")
+_TAX_NUMBER = re.compile(r"(?i)aadhaa?r|income.?tax|\bgst(?:in)?\b|pan[ _-]?card|\bkyc")
+# A store that encrypts what it is given: by its own name, or because the file creates one with a key. Another kind of
+# encryption in the file says nothing about this store, so elsewhere only the saving function counts.
+_ENCRYPTED_STORE = re.compile(r"(?i)encrypt|secure|crypt|keychain|keystore|vault|\bhawk\b")
+_CREATES_ENCRYPTED = re.compile(r"\bEncryptedSharedPreferences\b|\bcryptKey\b|\bencryption(?:Key|Cipher)\b|\bHiveAesCipher\b|"
+                                r"\bAeadSerializer\b")
+_ENCRYPTS = re.compile(r"(?i)(?<!un)encrypt|\baead\b|\bcipher\b|\bdoFinal\b")
+_COUNTS = re.compile(r"(?:put|set|int)Int|int")
+
+
+def _number_context(code: str, low: str) -> bool:
+    return _has_context(code, low) or _PAN_IS_TEXT.search(code) is not None and _PAYMENT_CARD.search(code) is not None \
+        and _TAX_NUMBER.search(code) is None
+
+
+@detector("xpl_card_number_saved")
+def card_number_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    def file_hits(path: str, code: str, blank: str) -> Iterator[Hit]:
+        if not _NUMBER_NEEDLE.search(code):
+            return
+        context, seen = _number_context(code, ctx.lower(path) or ""), set()     # type: ignore[var-annotated]
+        js = not path.endswith(JVM + APPLE + DART)
+
+        def report(at: int, name: str, where: str) -> Iterator[Hit]:
+            line = ctx.line_of(code, at)
+            if line not in seen:
+                seen.add(line)
+                yield _hit_at(ctx, path, code, at, f"A full card number (`{name}`) is saved {where} without encryption. Confirm "
+                              "what the value holds: keep only the last four digits, or the provider's token.", blank)
+
+        variables = _Variables(path, code, blank, context, _NUMBER)
+        for at, start, end in () if _CREATES_ENCRYPTED.search(blank) else _stores(path, code, blank, js):
+            line_start = max(_line_span(blank, at)[0], at - 300)
+            if _ENCRYPTED_STORE.search(blank, line_start, start) or _COUNTS.match(blank, at) \
+                    or path.endswith(DART) and _is_secure_storage(blank, at, start) \
+                    or path.endswith(JVM) and "ContentValues" in blank and _on_content_values(blank, at):
+                continue
+            key_at, key, clears = _key_of(code, start, end)
+            if clears or _unreadable(blank[start:end]):
+                continue
+            first = max(_enclosing_function(blank, at, path)[0], at - _FUNCTION_MAX)
+            if _ENCRYPTS.search(blank, first, end):
+                continue
+            if _forbidden_text(key, context, _NUMBER):
+                yield from report(key_at, key, "in the app's storage")
+                continue
+            for name, _what in (_in_text(code, blank, start, end, context, _NUMBER) or variables.read_in(start, end))[:1]:
+                yield from report(at, name, "in the app's storage")
+        for at, found in _in_files(path, code, blank, js, variables, context, _NUMBER):
+            first, last, _head = _enclosing_function(blank, at, path)
+            if not _FILE_PROTECTED.search(blank, max(first, at - _FUNCTION_MAX), min(last, at + _STATEMENT_MAX)):
+                yield from report(at, found[0][0], "to a file")
+
+    for path, code, blank in _files_with(ctx, JVM + APPLE + DART, _NUMBER_NEEDLES):
+        if scope_of(path) != "test" and not _test_file(ctx, path):
+            yield from file_hits(path, code, blank)
+    for path, code, blank in _js_sources(ctx, _NUMBER_NEEDLES):
+        yield from file_hits(path, code, blank)
+
+
+def _is_secure_storage(blank: str, at: int, end: int) -> bool:
+    """`storage.write(` is flutter_secure_storage's, unless the file uses get_storage, which writes a plain file."""
+    return re.search(r"[sS]torage\b[^\n]{0,20}\.\s*write", blank[at:end]) is not None and "GetStorage" not in blank

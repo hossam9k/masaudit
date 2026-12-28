@@ -42,6 +42,10 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("AND-020", {"app/src/main/java/A.java": "class A{long getId(){return 1;}" * (N // 40)
                     + 'void f(){' + 'db.rawQuery("SELECT * FROM t WHERE a=" + a.getId(), null);' * 200 + "}A a;"}, True,
      "0.9 s; 4.3 s on a CI runner"),
+    ("AND-020", {"app/src/main/java/A.java": "class A{long getId(){" * (N // 40)
+                    + 'db.rawQuery("SELECT * FROM t WHERE a=" + getKey(), null);' * 200}, True, "new"),
+    ("AND-020", {K: "class A(" * (N // 40) + "{\n" + 'db.rawQuery("SELECT * FROM t WHERE a=" + getId(), null)\n' * 200},
+     True, "new"),
     ("AND-074", {K: "val b = KeyGenParameterSpec.Builder(a, 1).setUserAuthenticationRequired(true)"
                     ".setUserAuthenticationValidityDurationSeconds(" + "9" * 5000 + ")\n"}, True, "ValueError"),
     ("XPL-009", {K: "".join(f'val a{i} = "http://"\n' for i in range(N // 18))
@@ -64,6 +68,12 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-050", {K: "// emv\n" + rep("@DatabaseField(") + rep("@ColumnInfo ")}, True, "new"),
     ("XPL-050", {K: "// emv\n" + rep("@Entity ") + "\nval cvv = 1\n"}, True, "new"),
     ("XPL-050", {K: "val cvv = 1\n" + rep("class A : RealmObject { ")}, True, "new"),
+    ("XPL-050", {"ios/A.swift": "// emv\nlet cvv = 1\n" + rep("SecItemAdd(q as CFDictionary, ")}, False, "new"),
+    ("XPL-050", {"ios/A.swift": "// emv\nlet cvv = 1\n" + rep("q[kSecAttrAccount as String] = [\nSecItemAdd(q, nil)\n")}, False, "new"),
+    ("XPL-051", {K: "// emv\n" + rep('prefs.edit().putString("card_number", ')}, True, "new"),
+    ("XPL-051", {K: "// emv\n" + rep("File(d).writeText(cardNumber + ")}, True, "new"),
+    ("XPL-051", {K: "val pan: String\n" + rep('"card')}, True, "new"),
+    ("XPL-051", {K: "val pan: String\nval cardNumber = " + rep("credit_")}, True, "new"),
     ("XPL-050", {K: rep('val o = "$cvv"; f.writeText(o); ')}, True, "new"),
     ("XPL-050", {"App/A.swift": rep("@Model class A{ var cvv:")}, True, "new"),
     ("XPL-050", {"App/A.swift": rep("cvv.write(to:mask(cvv+")}, True, "new"),

@@ -586,6 +586,7 @@
  "AND-020/clean": {},
  "AND-020/clean_identifiers_and_numbers": {},
  "AND-020/clean_migration": {},
+ "AND-020/clean_own_getter": {},
  "AND-020/clean_query_builder": {
   "AND-015": 1,
   "AND-045": 1,
@@ -610,6 +611,9 @@
  },
  "AND-020/vulnerable_migration_db_value": {
   "AND-020": 1
+ },
+ "AND-020/vulnerable_own_getter": {
+  "AND-020": 5
  },
  "AND-020/vulnerable_provider_uri": {
   "AND-020": 1
@@ -4589,5 +4593,9 @@
  },
  "XPL-050/vulnerable": {
   "XPL-050": 11
+ },
+ "XPL-051/clean": {},
+ "XPL-051/vulnerable": {
+  "XPL-051": 4
  }
 }

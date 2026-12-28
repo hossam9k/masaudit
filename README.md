@@ -117,14 +117,14 @@ other [Agent Skills](https://agentskills.io) tools can use the same skill:
 
 ## What it checks
 
-215 rules: 70 Android, 47 iOS, 20 React Native, 50 cross-platform code, 8 Flutter, 14 CI and supply
+216 rules: 70 Android, 47 iOS, 20 React Native, 51 cross-platform code, 8 Flutter, 14 CI and supply
 chain, 6 Kotlin Multiplatform. They cover 52 of the 78 weaknesses in OWASP's MASWE catalog and
 cite 140 OWASP MASTG tests.
 
 | Area | Examples |
 |---|---|
 | **Network** | Unencrypted traffic, ignored certificate errors, old TLS versions |
-| **Storage** | Tokens saved in plain text, weak Keychain settings, secrets in backups, card numbers in logs, saved card security codes |
+| **Storage** | Tokens saved in plain text, weak Keychain settings, secrets in backups, card numbers in logs, saved card numbers and security codes |
 | **Cryptography** | Hardcoded keys, broken ciphers, predictable random values |
 | **Platform** | Exposed Android components, unsafe deep links and WebViews, SQL injection, Zip Slip |
 | **Sign-in** | Fingerprint or face checks that can be bypassed |

@@ -998,6 +998,7 @@ These checks ran and found nothing to fix.
 - App reads sensitive page data in the page's JavaScript world (`XPL-048`)
 - Hidden bidirectional character can make code read differently from how it runs (`XPL-049`)
 - Card security code, magnetic-stripe data, or PIN block is saved on the device (`XPL-050`)
+- Full card number is saved on the device without encryption (`XPL-051`)
 
 **CI/CD pipeline**
 

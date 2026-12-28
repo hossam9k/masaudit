@@ -3883,9 +3883,9 @@ def dom_injection(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 # ---------------------------------------------------------------------------- XPL-044
 
-# A card security code or a PIN block belongs to XPL-050: encrypting it isn't a fix.
+# A card security code or a PIN block belongs to XPL-050 (encrypting it isn't a fix), and a card number to XPL-051.
 _PIN_BLOCK = re.compile(r"(?i)\b\w{0,40}pin_?block\w*")
-_FILE_SECRET_WORDS = (_SECRET_WORDS | {"pwd", "credential", "credentials", "creds"}) - {"cvv", "cvc"}
+_FILE_SECRET_WORDS = (_SECRET_WORDS | {"pwd", "credential", "credentials", "creds"}) - {"cvv", "cvc", "cardnumber"}
 # Opening a file for writing in the JVM; the writes that follow go to that file.
 _JVM_FILE_OPEN = re.compile(r"\b(?:FileWriter|FileOutputStream|PrintWriter|BufferedWriter|OutputStreamWriter|"
                             r"RandomAccessFile)\s*\(|\bopenFileOutput\s*\(")

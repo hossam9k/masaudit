@@ -3137,34 +3137,96 @@ _MAX_SAME_NAME = 8            # more classes or types of one name than this is c
 
 
 def _own_members(blank: str, name: str) -> List[str]:
-    """For each class `name` declared in the text: its constructor and the top level of its body, without the
+    """_members_after for each class `name` declared in the text."""
+    classes = re.finditer(rf"\b(?:class|object|interface)\s+{re.escape(name)}\b", blank)
+    return [_members_after(blank, m.end()) for m in itertools.islice(classes, _MAX_SAME_NAME + 1)]
+
+
+def _members_after(blank: str, at: int) -> str:
+    """What the class whose name ends at `at` declares: its constructor and the top level of its body, without the
     code of its methods or nested classes."""
-    out: List[str] = []
-    for m in re.finditer(rf"\b(?:class|object|interface)\s+{re.escape(name)}\b", blank):
-        if len(out) > _MAX_SAME_NAME:
-            break
-        parts, at = [], m.end()
-        ctor = _CONSTRUCTOR.match(blank, at)
-        if ctor:
-            at = _match(blank, ctor.end() - 1, "(", ")") + 1
-            parts.append(blank[ctor.end():at - 1])
-        brace = blank.find("{", at, at + _MAX_ARGS_SPAN)
-        if brace != -1 and not _NO_CLASS_BODY.search(blank, at, brace):
-            depth, start = 1, brace + 1
-            for b in re.compile(r"[{}]").finditer(blank, brace + 1):
-                if b.group() == "{":
-                    if depth == 1:
-                        parts.append(blank[start:b.start()])
-                    depth += 1
-                else:
-                    depth -= 1
-                    if depth == 0:
-                        parts.append(blank[start:b.start()])
-                        break
-                    if depth == 1:
-                        start = b.end()
-        out.append("\n".join(parts))
-    return out
+    parts = []
+    ctor = _CONSTRUCTOR.match(blank, at)
+    if ctor:
+        at = _match(blank, ctor.end() - 1, "(", ")") + 1
+        parts.append(blank[ctor.end():at - 1])
+    brace = blank.find("{", at, at + _MAX_ARGS_SPAN)
+    if brace != -1 and not _NO_CLASS_BODY.search(blank, at, brace):
+        depth, start = 1, brace + 1
+        for b in re.compile(r"[{}]").finditer(blank, brace + 1):
+            if b.group() == "{":
+                if depth == 1:
+                    parts.append(blank[start:b.start()])
+                depth += 1
+            else:
+                depth -= 1
+                if depth == 0:
+                    parts.append(blank[start:b.start()])
+                    break
+                if depth == 1:
+                    start = b.end()
+    return "\n".join(parts)
+
+
+# A block where a call with no receiver can reach another object: an anonymous class, `with(x) {`, `x.apply {`.
+_OTHER_RECEIVER = re.compile(r"\bobject\s*(?::[^{}]*)?$|\bnew\s+[\w.]+[^{};]*\)\s*$|\b(?:with\s*\([^{}]*\)|apply|run)\s*$")
+_NAMED_CLASS = re.compile(r"\b(?:class|object|interface|enum)\s+(\w+)")
+_MAX_BLOCK_HEAD, _MAX_BLOCK_DEPTH = 2000, 40
+
+
+def _open_blocks(blank: str) -> Tuple[List[int], List[int], List[int]]:
+    """For each `{` in the text: its offset, where it closes, and the index of the one around it (-1 for none)."""
+    def build() -> Tuple[List[int], List[int], List[int]]:
+        opens: List[int] = []
+        closes: List[int] = []
+        around: List[int] = []
+        stack: List[int] = []
+        for b in re.finditer(r"[{}]", blank):
+            if b.group() == "{":
+                around.append(stack[-1] if stack else -1)
+                stack.append(len(opens))
+                opens.append(b.start())
+                closes.append(len(blank))
+            elif stack:
+                closes[stack.pop()] = b.start()
+        return opens, closes, around
+    return text_memo(blank, ("open_blocks",), build)
+
+
+def _class_around(blank: str, idx: int) -> int:
+    """The offset after the name of the class whose own method a call at idx with no receiver reaches first, or -1."""
+    opens, closes, around = _open_blocks(blank)
+    i = bisect.bisect_left(opens, idx) - 1
+    while i >= 0 and closes[i] < idx:
+        i = around[i]
+    for _ in range(_MAX_BLOCK_DEPTH):
+        if i < 0:
+            return -1
+        start = max(0, opens[i] - _MAX_BLOCK_HEAD)
+        start = max(start, *(blank.rfind(c, start, opens[i]) + 1 for c in ";{}"))
+        if _OTHER_RECEIVER.search(blank, start, opens[i]):
+            return -1
+        for cls in reversed(list(_NAMED_CLASS.finditer(blank, start, opens[i]))):
+            ctor = _CONSTRUCTOR.match(blank, cls.end(), opens[i])
+            at = _match(blank, ctor.end() - 1, "(", ")") + 1 if ctor else cls.end()
+            if at <= opens[i] and not _NO_CLASS_BODY.search(blank, at, opens[i]):
+                return cls.end()
+        i = around[i]
+    return -1
+
+
+def _own_numeric_getter(expr: str, blank: str, idx: int) -> bool:
+    """`getId()` or `this.getId()` where the class around idx declares it to return a number."""
+    m = re.fullmatch(r"(?:this\s*\.\s*)?([A-Za-z_]\w*)\s*\(\s*\)", expr.strip())
+    if not m:
+        return False
+    at = _class_around(blank, idx)
+    if at < 0:
+        return False
+    name = m.group(1)
+    return text_memo(blank, ("own_numeric_getter", at, name), lambda: re.search(
+        rf"\b{_JAVA_NUMBER}\s+{name}\s*\(\s*\)|\bfun\s+{name}\s*\(\s*\)\s*:\s*{_KOTLIN_NUMBER}\b",
+        _members_after(blank, at)) is not None)
 
 
 def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
@@ -3178,7 +3240,8 @@ def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
     if not types or len(types) > _MAX_SAME_NAME:
         return False
     prop = m.group(3).lower() + m.group(4)
-    number = re.compile(rf"\b{_JAVA_NUMBER}\s+{getter}\s*\(\s*\)|\bva[lr]\s+{prop}\s*:\s*{_KOTLIN_NUMBER}\b")
+    number = re.compile(rf"\b{_JAVA_NUMBER}\s+{getter}\s*\(\s*\)|\bva[lr]\s+{prop}\s*:\s*{_KOTLIN_NUMBER}\b|"
+                        rf"\bfun\s+{getter}\s*\(\s*\)\s*:\s*{_KOTLIN_NUMBER}\b")
     _subs, _sup, files = _class_index(ctx)
 
     def returns_number(cls: str) -> bool:
@@ -3309,7 +3372,7 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 sql += "X"
                 if _sql_is_constant(expr, code, blank, m.start()) or _sql_is_numeric(expr, code) \
                         or _enum_typed(ctx, expr, code) or _numeric_here(expr, blank, m.start()) \
-                        or _numeric_getter(ctx, expr, code):
+                        or _numeric_getter(ctx, expr, code) or _own_numeric_getter(expr, blank, m.start()):
                     continue
                 if quoted:
                     bad = expr
