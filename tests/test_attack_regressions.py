@@ -14,7 +14,7 @@ import types
 import unittest
 from unittest import mock
 
-import helpers  # noqa: F401  (sets sys.path)
+import helpers  # sets sys.path
 from masaudit import cli, detect, engine, profile, safety
 from masaudit.model import Project
 from masaudit.parsers import workflows
@@ -158,7 +158,7 @@ class AttackRegressions(unittest.TestCase):
         crafted = "jobs: {\n" + "x: \n" * 200_000
         start = time.monotonic()
         workflows.load(crafted)
-        self.assertLess(time.monotonic() - start, 2.0)
+        helpers.assert_fast(self, time.monotonic() - start, 2.0)
 
     def test_thousands_of_hits_in_one_file_scan_in_linear_time(self):
         # Found by the performance review (2026-10-24): per hit, rules re-split the file for the snippet,

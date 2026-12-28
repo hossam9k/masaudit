@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 
-import helpers  # noqa: F401  (sets sys.path)
+import helpers  # sets sys.path
 from masaudit import detect, engine, profile, safety
 from masaudit.model import Project
 
@@ -129,7 +129,7 @@ class CraftedInputs(unittest.TestCase):
     def test_crafted_files_scan_fast(self):
         for rule_id, files, android, before in CASES:
             with self.subTest(rule=rule_id, before=before):
-                self.assertLess(self._run(rule_id, files, android), 3.0)
+                helpers.assert_fast(self, self._run(rule_id, files, android), 3.0)
 
 
 if __name__ == "__main__":
