@@ -3,14 +3,15 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.10.0 — 2026-12-28
 
-**Finds card data in two more places, and drops an SQL false alarm.** 216 rules: one is new (XPL-051) and none was removed.
+**Finds card data in two more places, and drops an SQL false alarm.** Rules 2.6.0, 216 rules: one is new (XPL-051) and
+none was removed. A baseline from 0.9.2 keeps matching, except for a card number written to a file: that finding moves
+from XPL-044 to XPL-051. The new card findings are under *Check by hand*, so they don't fail a CI job.
 
 - **New rule, XPL-051:** a full card number saved without encryption in preferences or a file, in Android, iOS, React
-  Native, and Flutter. It's under *Check by hand*, so it doesn't fail a CI job. A number that is masked, cut, or encrypted
-  isn't reported, and neither is one in the iOS keychain. PCI DSS allows keeping a card number only in a form nobody can
-  read. XPL-031 still covers database columns. XPL-044 no longer reports a card number written to a file: XPL-051 does.
+  Native, and Flutter. A number that is masked, cut, or encrypted isn't reported, and neither is one in the iOS
+  keychain. PCI DSS allows keeping a card number only in a form nobody can read. XPL-031 still covers database columns.
 - **XPL-050** now finds a card security code, magnetic-stripe data, or a PIN block that an iOS app saves by calling
   `SecItemAdd` or `SecItemUpdate` directly. Before, it recognized only keychain wrappers such as `keychain.set(…)`. It
   also reads `Data(cvv.utf8)` written to a file.
