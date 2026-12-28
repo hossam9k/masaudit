@@ -25,7 +25,7 @@ _OTHER_CARD = {"loyalty", "gift", "member", "membership", "library", "sim", "bus
                "vip", "bus", "metro", "travel", "staff", "employee", "report", "flash", "key"}
 _ABOUT = {"is", "has", "should", "can", "show", "use", "needs", "valid", "validate", "supports", "enable", "enabled",
             "layout", "hint", "label", "error", "invalid", "require", "requires", "required", "ask", "asks", "collect",
-            "collects", "skip", "need", "verify", "prompt"}
+            "collects", "skip", "need", "verify", "prompt", "hide", "remember"}
 # Words that say a value is no longer the card data. Compared as whole words: `unmasked`, `decrypted`, and a
 # `HashMap` are the opposite, or nothing to do with it.
 _MASK = {"mask", "masked", "masking", "masker", "redact", "redacted", "redactor", "truncate", "truncated", "obfuscate",
@@ -41,7 +41,7 @@ _DERIVED = re.compile(
 _SPACES_OUT = re.compile(r"\.\s*replace(?:All)?\s*\(\s*(?:[\"'](?:[\s-]|\\{1,2}s\+?|\[[\s\\-]*s?\]\+?)*[\"']|/[^/\n]{1,12}/g?)"
                          r"\s*,\s*(?:\"\"|'')\s*\)")
 _KEEPS = re.compile(r"^(?:\s*(?:\?|!!)?\s*\.\s*(?:toString|trim|text|value|orEmpty|getText|string|toByteArray|getBytes|"
-                    r"encodeToByteArray|data|"
+                    r"encodeToByteArray|data|utf8|"
                     r"contentToString|decodeToString|joinToString|to(?:Upper|Lower)Case|to\w{0,12}Hex\w{0,12}|hexEncodedString|toBase64\w{0,8})\b"
                     r"|\s*\(\s*\)|\s*\[[^\]\n]{0,40}\]|\s*!!?)*")
 _FILLER = r"(?:\s+(?:is|was|entered|typed|scanned|read|input|value|details?|data|info|for|from|by|the|user|raw|full))"
@@ -174,6 +174,11 @@ def _label(text: str, context: bool) -> Optional[str]:
 
 def _derived(rest: str) -> bool:
     return _DERIVED.search(_SPACES_OUT.sub("", rest)) is not None
+
+
+def is_cut(expr: str) -> bool:
+    """Does the code keep only a part of the value, or a fact about it: `pan.takeLast(4)`, `pan.length`?"""
+    return _derived(expr)
 
 
 def _labelled(expr: str) -> bool:

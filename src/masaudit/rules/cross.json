@@ -1153,6 +1153,26 @@
       "mastg": [],
       "confidence": "manual",
       "detector": "xpl_card_auth_data_saved"
+    },
+    {
+      "id": "XPL-051",
+      "title": "Full card number is saved on the device without encryption",
+      "platform": "cross",
+      "severity": "medium",
+      "profiles": [
+        "L2"
+      ],
+      "why": "Preferences and files in the app's folder are readable on a rooted or jailbroken device and are copied into backups. A full card number there can be used for fraud, and PCI DSS lets you keep one only in a form nobody can read.",
+      "fix": "Keep the last four digits or the payment provider's token instead of the number. If you must keep the number, encrypt it with a key in the Android Keystore or the iOS Keychain.",
+      "verify": "Pay with a test card, then copy the app's preferences and files from the test device and search them for the test card's number. It should not appear.",
+      "effort": "hours",
+      "book": "§35.3",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#353-card-data-your-app-must-never-keep",
+      "maswe": "MASWE-0001",
+      "masvs": "MASVS-STORAGE-1",
+      "mastg": [],
+      "confidence": "manual",
+      "detector": "xpl_card_number_saved"
     }
   ]
 }

@@ -53,6 +53,14 @@ class Precision(unittest.TestCase):
         self.assertEqual(severities("AND-020", "vulnerable_sibling_getter"),
                          {("Store.java", 23): "high", ("Orders.java", 7): "high", ("Accounts.java", 7): "high"})
 
+    def test_sql_with_a_getter_of_the_same_class(self):
+        # `getId()` with no receiver is the enclosing class's own method, so its declared type decides.
+        self.assertEqual(severities("AND-020", "clean_own_getter"), {})
+        # It returns text, or the call can reach another object's method: a parent's, an anonymous class's, `with`'s.
+        self.assertEqual(severities("AND-020", "vulnerable_own_getter"),
+                         {("Notes.java", 17): "high", ("Outer.java", 16): "high", ("Outer.java", 22): "high",
+                          ("Outer.java", 29): "high", ("Label.kt", 9): "high"})
+
     def test_file_provider_not_exported_stays_high(self):
         # AndroidX's FileProvider throws unless it is android:exported="false", so that attribute says nothing
         # about the risk: lowering the severity for it would lower it for every app.
