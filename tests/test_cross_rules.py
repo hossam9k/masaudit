@@ -222,5 +222,77 @@ class DebuggerEvidence(unittest.TestCase):
         self.assertTrue(cross._real_debugger_check("Utils.m", release, cross.DEBUGGER_IOS.search(release)))
 
 
+class LoggingLibraries(unittest.TestCase):
+    """Log calls that go through a logging library or an app's own logger, not `android.util.Log`."""
+
+    def _hits(self, files):
+        with tempfile.TemporaryDirectory() as root:
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            return [(h.location.line, h.scope, h.message) for h in scan_dir(root, {"XPL-010"})]
+
+    def _logged(self, line, name="F.kt"):
+        hits = self._hits({"app/src/main/java/a/" + name: "class Reader {}\nfun f() {\n" + line + "\n}\n"})
+        return hits[0][2] if hits else None
+
+    def test_napier_and_tagged_timber_are_read_like_log(self):
+        for line in ('Napier.e("saved token=$token")', 'Napier.d("pw: " + password, tag = "Auth")',
+                     'Timber.tag("Auth").d("saved token=$token")', 'Timber.tag(TAG).e("pw: " + password)',
+                     'Napier.i("card number: $cardNumber")'):
+            self.assertIsNotNone(self._logged(line), line)
+        for line in ('Napier.e("token refreshed")', 'Napier.d("has token ${token != null}")',
+                     'Timber.tag("Auth").d("token length ${token.length}")', 'Napier.i("last four ${card.last4}")'):
+            self.assertIsNone(self._logged(line), line)
+        self.assertIsNotNone(self._logged('Timber.tag("Auth").d("pw: " + password);', "F.java"))
+
+    def test_message_in_a_trailing_lambda(self):
+        for line in ('Napier.e { "saved token=$token" }', 'Napier.d(tag = "Auth") { "pw: $password" }',
+                     'Napier.e(throwable) {\n    "saved token=$token"\n}'):
+            self.assertIsNotNone(self._logged(line), line)
+        for line in ('Logger.e { "card number: $cardNumber" }', 'logger.info { "cardNo $cardNo" }',
+                     'Logger.d(throwable, tag = TAG) { "cardNo: $cardNo" }',
+                     'Logger.withTag("Pay").e { "card number: $cardNumber" }',
+                     'Logger.withTag("Pay").e("card number: $cardNumber")'):
+            self.assertEqual(self._logged(line), "A card number (`%s`) is written to the log."
+                             % ("cardNo" if "cardNo" in line else "cardNumber"), line)
+        for line in ('Napier.e { "token refreshed" }', 'logger.info { "last four ${card.last4}" }',
+                     'Logger.e { "token=$token" }',            # an app's own logger is read for card data only
+                     'Logger.withTag("Pay").e { "paid" }'):
+            self.assertIsNone(self._logged(line), line)
+
+    def test_a_logger_declaration_is_not_a_log_call(self):
+        self.assertIsNone(self._logged("}\nfun Logger.e(message: String) {\n    val cardNo = message\n    send(cardNo)"))
+
+    WRAPPER = ("package a\nimport android.util.Log\nobject AppLog {\n"
+               "    fun d(tag: String, message: String) {\n        if (BuildConfig.DEBUG) Log.d(tag, message)\n    }\n"
+               "    fun i(tag: String, message: String) {\n        if (!BuildConfig.DEBUG) return\n"
+               "        Log.i(tag, message)\n    }\n"
+               "    fun e(tag: String, message: String) {\n        Log.e(tag, message)\n    }\n}\n")
+    CALLS = ("package a\nclass Reader {\n    fun f(cardNumber: String) {\n"
+             "        AppLog.d(TAG, \"card number: $cardNumber\")\n"
+             "        AppLog.i(TAG, \"card number: $cardNumber\")\n"
+             "        AppLog.e(TAG, \"card number: $cardNumber\")\n    }\n}\n")
+
+    def test_a_logger_that_writes_only_in_debug_builds_lowers_the_hit(self):
+        hits = self._hits({"app/src/main/java/a/AppLog.kt": self.WRAPPER, "app/src/main/java/a/Reader.kt": self.CALLS})
+        self.assertEqual([(line, scope) for line, scope, _ in hits], [(4, "debug"), (5, "debug"), (6, "main")])
+
+    def test_two_loggers_of_one_name_are_not_trusted(self):
+        other = self.WRAPPER.replace("package a", "package b").replace("if (BuildConfig.DEBUG) ", "")
+        hits = self._hits({"app/src/main/java/a/AppLog.kt": self.WRAPPER, "app/src/main/java/b/AppLog.kt": other,
+                           "app/src/main/java/a/Reader.kt": self.CALLS})
+        self.assertEqual([(line, scope) for line, scope, _ in hits], [(4, "main"), (5, "main"), (6, "main")])
+
+    def test_java_logger_that_writes_only_in_debug_builds(self):
+        wrapper = ("package a;\npublic final class LogUtil {\n    public static void d(String tag, String message) {\n"
+                   "        if (BuildConfig.DEBUG) {\n            Log.d(tag, message);\n        }\n    }\n}\n")
+        calls = ("package a;\nclass Reader {\n    void f(String cardNumber) {\n"
+                 "        LogUtil.d(TAG, \"card number: \" + cardNumber);\n    }\n}\n")
+        hits = self._hits({"app/src/main/java/a/LogUtil.java": wrapper, "app/src/main/java/a/Reader.java": calls})
+        self.assertEqual([(line, scope) for line, scope, _ in hits], [(4, "debug")])
+
+
 if __name__ == "__main__":
     unittest.main()

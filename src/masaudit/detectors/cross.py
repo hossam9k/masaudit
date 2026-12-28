@@ -1168,20 +1168,30 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
 # ---------------------------------------------------------------------------- XPL-010
 
 LOG_CALL = re.compile(
-    r"(?<![\w.])(?:android\.util\.)?(?:Log\.(?:v|d|i|w|e|wtf)|Timber\.(?:v|d|i|w|e|wtf)|"
+    r"(?<![\w.])(?:android\.util\.)?(?:Log\.(?:v|d|i|w|e|wtf)|"
+    r"Timber\.(?:tag\s*\([^()\n]{0,80}\)\s*\.\s*)?(?:v|d|i|w|e|wtf)|Napier\.(?:v|d|i|w|e|wtf)|"
     r"System\.(?:out|err)\.print(?:ln|f)?|println|print|debugPrint|NSLog|os_log)\s*\("
 )
+# Kotlin only: the message is the trailing lambda, `Napier.e { "..." }`.
+NAPIER_LAMBDA = re.compile(r"(?<![\w.])Napier\.(?:v|d|i|w|e|wtf)\s*\{")
 DART_LOG_CALL = re.compile(r"(?<![\w.])(?:print|debugPrint|debugPrintSynchronously|log|developer\.log)\s*\(")
 # An app's own logger: `LogUtil.e(`, `PosLogger.d(`, `AppLog.w(`, `logger.info(`. Read for card data only: for
 # other secrets, most of what real apps pass to these is a push token, which isn't one.
-WRAPPED_LOG = re.compile(r"(?:Log(?:ger|Utils?)?|(?<![A-Za-z0-9])(?:logger|log|LOG|LOGGER))(?:\(\s?\))?\s{0,4}\.\s{0,4}(?:[vdiwe]Tag|"
-                         r"v|d|i|w|e|wtf|verbose|debug|info|warn|warning|error|trace)\s{0,4}\(")
+_WRAPPED_HEAD = (r"(?:Log(?:ger|Utils?)?|(?<![A-Za-z0-9])(?:logger|log|LOG|LOGGER))(?:\(\s?\))?"
+                 r"(?:\s{0,4}\.\s{0,4}withTag\s?\([^()\n]{0,80}\))?\s{0,4}\.\s{0,4}(?:[vdiwe]Tag|"
+                 r"v|d|i|w|e|wtf|verbose|debug|info|warn|warning|error|trace)\s{0,4}")
+WRAPPED_LOG = re.compile(_WRAPPED_HEAD + r"\(")
+# Kotlin only: `Logger.e { "..." }`, `logger.info { "..." }`.
+WRAPPED_LAMBDA = re.compile(_WRAPPED_HEAD + r"\{")
 # The literals each log-call match starts with (`print` also starts `println`, `debugPrint` also starts
 # `debugPrintSynchronously`); every match therefore contains one of them.
-_STARTS[LOG_CALL] = ("android.util.Log.", "Log.", "Timber.", "System.", "print", "debugPrint", "NSLog",
+_STARTS[LOG_CALL] = ("android.util.Log.", "Log.", "Timber.", "Napier.", "System.", "print", "debugPrint", "NSLog",
                         "os_log")
+_STARTS[NAPIER_LAMBDA] = ("Napier.",)
 _STARTS[DART_LOG_CALL] = ("print", "debugPrint", "log", "developer.")
-_STARTS[WRAPPED_LOG] = ("Log", "log", "LOG")
+_STARTS[WRAPPED_LOG] = _STARTS[WRAPPED_LAMBDA] = ("Log", "log", "LOG")
+# A Kotlin declaration, `fun Logger.e(message: String) {`, up to the name a log pattern matched.
+_FUN_HEAD = re.compile(r"\bfun\s+(?:<[^>\n]*>\s*)?[\w.]*$")
 SENSITIVE_WORD = re.compile(r"(?i)token|passw(?:or)?d|passwd|secret|authorization|bearer|card_?number|credit_?card|"
                             r"(?<![a-z])cvv|(?<![a-z])cvc(?![a-z])")
 _OTHER_SECRET = re.compile(r"(?i)token|passw|secret|authorization|bearer")
@@ -1213,13 +1223,16 @@ _WRAPPED = re.compile(r"(?:isEmpty|isNullOrEmpty|isNullOrBlank|isNotEmpty|TextUt
                       r"isNull|nonNull|Strings\.isNullOrEmpty|hasText)\s*\(\s*$")
 
 
-def _close_paren(code: str, start: int, limit: int = 600) -> int:
+def _close_bracket(code: str, start: int, limit: int = 600) -> int:
+    """Where the `(` or `{` at `start` closes, or the end of the window."""
+    opener = code[start:start + 1]
+    closer = "}" if opener == "{" else ")"
     depth = 0
     end = min(len(code), start + limit)
     for i in range(start, end):
-        if code[i] == "(":
+        if code[i] == opener:
             depth += 1
-        elif code[i] == ")":
+        elif code[i] == closer:
             depth -= 1
             if depth == 0:
                 return i
@@ -1285,6 +1298,107 @@ def _logged_message(names: List[str], card: List[Tuple[str, str]], where: str = 
     return f"`{names[0]}` is written to the log{where}"
 
 
+# An app's logger type, by the names WRAPPED_LOG reads: `AppLog`, `PosLogger`, `LogUtil`.
+_LOGGER_TYPE = re.compile(r"(?<![\w.])(?:object|class)\s+(\w*Log(?:ger|Utils?)?)\b")
+_ANY_TYPE = re.compile(r"(?<![\w.])(?:object|class|interface)\s+[A-Za-z_]\w*")
+_KOTLIN_FUN = re.compile(r"\bfun\s+(?:<[^>\n]*>\s*)?([A-Za-z_]\w*)\s*\(")
+_JAVA_STATIC = re.compile(r"\bstatic\b[^;{}()=\n]*?\b([A-Za-z_]\w*)\s*\(")
+_BODY_OPENS = re.compile(r"\s*(?::\s*[\w.<>?, ]+?|throws\s+[\w., ]+?)?\s*([{=])")
+_PLATFORM_LOG = re.compile(r"(?<![\w.])(?:android\.util\.)?Log\.(?:v|d|i|w|e|wtf|println)\s*\(|"
+                           r"(?<![\w.])(?:System\.(?:out|err)\.print(?:ln|f)?|println|print)\s*\(")
+_RELEASE_RETURNS = re.compile(r"\{\s*if\s*\(\s*!\s*BuildConfig\.DEBUG\s*\)\s*return\b")
+# A logger is a small file of short functions; a larger one is not read, so its calls keep their scope.
+_LOGGER_FUNCTIONS, _LOGGER_BODY = 100, 4000
+_STATIC_CALL = re.compile(r"([A-Z]\w*)\s{0,4}\.\s{0,4}(\w+)\s{0,4}[({]")
+
+
+def _debug_only_functions(path: str, bare: str) -> Set[str]:
+    """The functions of a logger file that reach the platform log only in a debug build: every log call in the
+    body sits under `if (BuildConfig.DEBUG)` or after `if (!BuildConfig.DEBUG) return`, or the body is one call
+    to such a function. A name declared twice counts only when every declaration does."""
+    bodies: List[Tuple[str, int, int]] = []
+    declared = list(itertools.islice((_KOTLIN_FUN if path.endswith(".kt") else _JAVA_STATIC).finditer(bare),
+                                     _LOGGER_FUNCTIONS + 1))
+    if len(declared) > _LOGGER_FUNCTIONS:
+        return set()
+    for m in declared:
+        params_end = bracket_match(bare, m.end() - 1, "(", ")")
+        opens = _BODY_OPENS.match(bare, params_end + 1, params_end + 200)
+        if not opens:
+            continue                                        # abstract, or a call that reads like a declaration
+        start = opens.end() - 1
+        if bare[start] == "{":
+            bodies.append((m.group(1), start, bracket_match(bare, start, "{", "}")))
+        else:
+            line_end = bare.find("\n", start)
+            bodies.append((m.group(1), start, len(bare) if line_end < 0 else line_end))
+    gated: Set[str] = set()
+    open_: Set[str] = set()
+    forwarding: List[Tuple[str, str]] = []
+    for name, start, end in bodies:
+        if end - start > _LOGGER_BODY:
+            open_.add(name)
+            continue
+        logs = [c.start() for c in _PLATFORM_LOG.finditer(bare, start, end)]
+        if logs:
+            if _RELEASE_RETURNS.match(bare, start, end) or all(debug_guarded(path, bare, at) for at in logs):
+                gated.add(name)
+            else:
+                open_.add(name)
+        else:
+            forwarding.append((name, bare[start + 1:end].strip().rstrip(";")))
+    gated -= open_
+    for name, body in forwarding:
+        callee = re.fullmatch(r"(?:return\s+)?([A-Za-z_]\w*)\s*\([^;\n{}]*\)", body)
+        if callee and callee.group(1) in gated and callee.group(1) != name:
+            continue
+        open_.add(name)
+    return (gated | {name for name, _ in forwarding}) - open_
+
+
+def _debug_only_loggers(ctx: Context) -> dict:
+    """{type name: its debug-only functions} for the app's own loggers. A file that declares one type, and a
+    name the project declares once: with two `AppLog`s a call can't be told apart."""
+    cached = getattr(ctx, "_xpl_debug_only_loggers", None)
+    if cached is not None:
+        return cached
+    found: dict = {}
+    for path in ctx.files(*JVM):
+        text = ctx.text(path)
+        if not text or "BuildConfig.DEBUG" not in text or "Log" not in text:
+            continue
+        bare = ctx.code(path, keep_strings=False) or ""
+        types = _LOGGER_TYPE.findall(bare)
+        if len(types) != 1 or len(_ANY_TYPE.findall(bare)) != 1:
+            continue
+        functions = _debug_only_functions(path, bare)
+        if functions:
+            found.setdefault(types[0], []).append((path, functions))
+    out: dict = {}
+    if found:
+        declares = re.compile(r"(?<![\w.])(?:object|class|interface)\s+(" + "|".join(sorted(found)) + r")\b")
+        count: dict = {}
+        for path in ctx.files(*JVM):
+            text = ctx.text(path)
+            if text and any(name in text for name in found):
+                for name in set(declares.findall(ctx.code(path, keep_strings=False) or "")):
+                    count[name] = count.get(name, 0) + 1
+        out = {name: files[0][1] for name, files in found.items() if count.get(name) == 1}
+    ctx._xpl_debug_only_loggers = out  # type: ignore[attr-defined]
+    return out
+
+
+def _debug_only_logger_call(ctx: Context, bare: str, m: "re.Match[str]") -> bool:
+    """Whether the logger call `m` is `AppLog.d(...)` on an app logger whose `d` writes only in a debug build."""
+    start = m.start()
+    while start > 0 and (bare[start - 1].isalnum() or bare[start - 1] == "_"):
+        start -= 1
+    call = _STATIC_CALL.fullmatch(bare, start, m.end())
+    if not call or bare[start - 1:start] == ".":
+        return False
+    return call.group(2) in _debug_only_loggers(ctx).get(call.group(1), ())
+
+
 @detector("xpl_sensitive_log")
 def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in ctx.files(*CODE):
@@ -1301,10 +1415,13 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
         full = ctx.code(path, keep_strings=True) or ""      # same offsets, strings kept
         seen: Set[int] = set()
         lexical: Optional[bool] = None          # _LEXICAL_TOKEN_FILE.search(bare), once per file
-        direct = list(_finditer(log_call, bare))
+        kotlin = path.endswith(".kt")
+        direct = list(_finditer(log_call, bare)) + (list(_finditer(NAPIER_LAMBDA, bare)) if kotlin else [])
         opened = {m.end() for m in direct}
         # os.Logger hides the values it logs by default, so Swift's own loggers aren't read.
         wrapped = [] if path.endswith(".swift") else [m for m in _finditer(WRAPPED_LOG, bare) if m.end() not in opened]
+        if kotlin:
+            wrapped += [m for m in _finditer(WRAPPED_LAMBDA, bare) if m.end() not in opened]
         calls = sorted(direct + wrapped, key=lambda m: m.start())
         around: List[int] = []                  # where each log call around this one ends
         for k, m in enumerate(calls):
@@ -1315,9 +1432,16 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 around.pop()
             if len(around) >= _MAX_NESTED_LOGS:
                 continue
+            head_from = max(0, m.start() - 200)             # a bounded look back: a file can be one long line
+            if kotlin and _FUN_HEAD.search(bare, bare.rfind("\n", head_from, m.start()) + 1 or head_from, m.start()):
+                continue                                    # declares a logger function, doesn't call one
             open_at = m.end() - 1
-            close = _close_paren(bare, open_at)
-            if bare[close:close + 1] != ")" and k + 1 < len(calls):
+            close = _close_bracket(bare, open_at)
+            if kotlin and bare[open_at] == "(" and bare[close:close + 1] == ")":
+                block = close + 1 + len(bare[close + 1:close + 9]) - len(bare[close + 1:close + 9].lstrip(" \t"))
+                if bare[block:block + 1] == "{":
+                    close = _close_bracket(bare, block)     # the message is the trailing lambda
+            if bare[close:close + 1] not in (")", "}") and k + 1 < len(calls):
                 close = min(close, calls[k + 1].start())    # unclosed: its arguments end where the next call starts
             around.append(close)
             if m.group(0).startswith("os_log") and "{public}" not in full[open_at:close]:
@@ -1352,8 +1476,10 @@ def sensitive_log(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if not names and not card:
                 continue
             seen.add(line)
-            yield Hit(path, line, ctx.snippet(path, line), _logged_message(names, card),
-                      _hit_scope(ctx, path, m.start(), bare))
+            scope = _hit_scope(ctx, path, m.start(), bare)
+            if not scope and m.end() not in opened and path.endswith(JVM) and _debug_only_logger_call(ctx, bare, m):
+                scope = "debug"
+            yield Hit(path, line, ctx.snippet(path, line), _logged_message(names, card), scope)
     yield from _js_sensitive_log(ctx)
 
 
@@ -4469,7 +4595,7 @@ def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
             if len(around) >= _MAX_NESTED_LOGS:
                 continue
             open_at = m.end() - 1
-            close = _close_paren(bare, open_at)
+            close = _close_bracket(bare, open_at)
             if bare[close:close + 1] != ")" and k + 1 < len(calls):
                 close = min(close, calls[k + 1].start())    # unclosed: its arguments end where the next call starts
             around.append(close)

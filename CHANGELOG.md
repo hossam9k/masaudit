@@ -3,6 +3,20 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+**Reads more logging libraries, and knows a logger that writes only in debug builds.** No rule was added or removed.
+
+- **Napier and tagged Timber calls (XPL-010)** are read like `Log.d`: `Napier.e("token=$token")` and
+  `Timber.tag("Auth").d(...)` are reported for a token, a password, or card data.
+- **A message in a trailing lambda (XPL-010)** is read in Kotlin: `Napier.e { "..." }`, Kermit's `Logger.e { "..." }`
+  and `Logger.withTag("Pay").e(...)`, and kotlin-logging's `logger.info { "..." }`. Kermit, kotlin-logging, and an app's
+  own logger are still read for card data only.
+- **A logger that writes only in debug builds (XPL-010):** when `AppLog.d` logs under `if (BuildConfig.DEBUG)`, or
+  returns first in a release build, a card number passed to it is lowered as debug code, in Kotlin and Java. masaudit
+  reads a logger the project declares once, called by its type name (`AppLog.d(...)`). It can't follow a logger held
+  in a variable (`logger.debug(...)`), or one that drops messages by level, so those findings keep their severity.
+
 ## 0.10.0 — 2026-12-28
 
 **Finds card data in two more places, and drops an SQL false alarm.** Rules 2.6.0, 216 rules: one is new (XPL-051) and

@@ -3889,9 +3889,16 @@
  "XPL-010/debug": {
   "XPL-010": 2
  },
+ "XPL-010/debug_only_logger": {
+  "XPL-010": 2
+ },
  "XPL-010/fully_qualified": {
   "XPL-010": 1
  },
+ "XPL-010/logging_libraries": {
+  "XPL-010": 6
+ },
+ "XPL-010/logging_libraries_clean": {},
  "XPL-010/nearmiss_option_names": {},
  "XPL-010/rn_clean": {
   "RN-015": 1
