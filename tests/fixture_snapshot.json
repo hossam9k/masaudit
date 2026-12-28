@@ -3906,11 +3906,22 @@
  "XPL-010/rn_debug": {
   "XPL-010": 1
  },
+ "XPL-010/rn_loggers": {
+  "RN-015": 1,
+  "XPL-010": 2
+ },
+ "XPL-010/rn_loggers_clean": {
+  "RN-015": 1
+ },
  "XPL-010/rn_stripped": {},
  "XPL-010/rn_vulnerable": {
   "RN-015": 1,
   "XPL-010": 3
  },
+ "XPL-010/swift_loggers": {
+  "XPL-010": 3
+ },
+ "XPL-010/swift_loggers_clean": {},
  "XPL-010/vulnerable": {
   "XPL-010": 13
  },

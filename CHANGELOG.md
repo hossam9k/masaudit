@@ -5,17 +5,21 @@ their own version (`rules_version`), shown in every report.
 
 ## Unreleased
 
-**Reads more logging libraries, and knows a logger that writes only in debug builds.** No rule was added or removed.
+**Reads more loggers on every platform, and knows a logger that writes only in debug builds.** All of it is in XPL-010;
+no rule was added or removed. The new findings are under *Check by hand*, so they don't fail a CI job.
 
-- **Napier and tagged Timber calls (XPL-010)** are read like `Log.d`: `Napier.e("token=$token")` and
-  `Timber.tag("Auth").d(...)` are reported for a token, a password, or card data.
-- **A message in a trailing lambda (XPL-010)** is read in Kotlin: `Napier.e { "..." }`, Kermit's `Logger.e { "..." }`
-  and `Logger.withTag("Pay").e(...)`, and kotlin-logging's `logger.info { "..." }`. Kermit, kotlin-logging, and an app's
-  own logger are still read for card data only.
-- **A logger that writes only in debug builds (XPL-010):** when `AppLog.d` logs under `if (BuildConfig.DEBUG)`, or
-  returns first in a release build, a card number passed to it is lowered as debug code, in Kotlin and Java. masaudit
-  reads a logger the project declares once, called by its type name (`AppLog.d(...)`). It can't follow a logger held
-  in a variable (`logger.debug(...)`), or one that drops messages by level, so those findings keep their severity.
+- **Passwords passed to an app's own logger** are reported, such as `AppLog.d("pw $password")`. Before, own loggers were
+  read for card data only. A token passed to one is still not reported: most are push tokens, which aren't secrets.
+- **Android and Kotlin Multiplatform:** `Napier.e("token=$token")` and `Timber.tag("Auth").d(...)` are read like `Log.d`.
+  A Kotlin message in a trailing lambda is read too: `Napier.e { "..." }`, Kermit's `Logger.e { "..." }` and
+  `Logger.withTag("Pay").e(...)`, and kotlin-logging's `logger.info { "..." }`.
+- **iOS:** a value that `Logger` or `os_log` is told to show, `\(token, privacy: .public)`, is reported. One without
+  `.public` isn't, because iOS hides it. CocoaLumberjack (`DDLogInfo`) and `SwiftyBeaver.info` are read like `print`. An
+  app's own logger is read when the project declares it and it writes with something that doesn't hide values.
+- **React Native:** loggers other than `console` are read for card data and passwords: `logger.info('pw', password)`.
+- **A logger that writes only in debug builds** lowers the finding as debug code: `if (BuildConfig.DEBUG)` in Kotlin and
+  Java, `#if DEBUG` in Swift, and `if (__DEV__)` in React Native. masaudit can't follow a Kotlin or Java logger held in a
+  variable (`logger.debug(...)`), or one that drops messages by level, so those findings keep their severity.
 
 ## 0.10.0 — 2026-12-28
 

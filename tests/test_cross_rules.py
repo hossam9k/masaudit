@@ -118,10 +118,10 @@ class CardDataInLogs(unittest.TestCase):
         self.assertEqual(self._logged('NSLog("credit card: %@ cvv: %@", num, code)', "F.swift"),
                          "A card number (`num`) is written to the log.")
 
-    def test_own_loggers_are_read_for_card_data_only(self):
-        for variable in ("authToken", "password"):
-            self.assertIsNone(self._logged(f'LogUtil.d(TAG, "x " + {variable})'), variable)
-        for name, line in (("F.kt", 'LogUtils.dTag(TAG, "x " + cardNo)'), ("F.dart", "_logger.d('cardNo $cardNo');"),
+    def test_own_loggers_are_read_for_card_data_and_passwords(self):
+        self.assertIsNone(self._logged('LogUtil.d(TAG, "x " + authToken)'))      # most are push tokens
+        for name, line in (("F.kt", 'LogUtil.d(TAG, "x " + password)'), ("F.kt", 'logger.info { "pw $password" }'),
+                           ("F.dart", "_logger.d('pw $password');"),("F.kt", 'LogUtils.dTag(TAG, "x " + cardNo)'), ("F.dart", "_logger.d('cardNo $cardNo');"),
                            ("F.dart", "Logger().d('cardNo $cardNo');")):
             self.assertIsNotNone(self._logged(line, name), line)
         self.assertIsNone(self._logged('AppLog.d("card " + cardNumber)', "F.swift"))
@@ -222,9 +222,7 @@ class DebuggerEvidence(unittest.TestCase):
         self.assertTrue(cross._real_debugger_check("Utils.m", release, cross.DEBUGGER_IOS.search(release)))
 
 
-class LoggingLibraries(unittest.TestCase):
-    """Log calls that go through a logging library or an app's own logger, not `android.util.Log`."""
-
+class _LogFiles(unittest.TestCase):
     def _hits(self, files):
         with tempfile.TemporaryDirectory() as root:
             for rel, text in files.items():
@@ -232,6 +230,10 @@ class LoggingLibraries(unittest.TestCase):
                 with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
                     f.write(text)
             return [(h.location.line, h.scope, h.message) for h in scan_dir(root, {"XPL-010"})]
+
+
+class LoggingLibraries(_LogFiles):
+    """Log calls that go through a logging library or an app's own logger, not `android.util.Log`."""
 
     def _logged(self, line, name="F.kt"):
         hits = self._hits({"app/src/main/java/a/" + name: "class Reader {}\nfun f() {\n" + line + "\n}\n"})
@@ -292,6 +294,77 @@ class LoggingLibraries(unittest.TestCase):
                  "        LogUtil.d(TAG, \"card number: \" + cardNumber);\n    }\n}\n")
         hits = self._hits({"app/src/main/java/a/LogUtil.java": wrapper, "app/src/main/java/a/Reader.java": calls})
         self.assertEqual([(line, scope) for line, scope, _ in hits], [(4, "debug")])
+
+
+class SwiftLoggers(_LogFiles):
+    """os.Logger hides a value unless the call marks it public; other loggers write it as it is."""
+
+    def _swift(self, line, header="import os", **others):
+        files = {"ios/App/A.swift": header + "\nclass CardReader {}\nfunc f() {\n" + line + "\n}\n"}
+        files.update({f"ios/App/{name}.swift": text for name, text in others.items()})
+        return [(scope, message) for _, scope, message in self._hits(files)]
+
+    def test_os_logger_reports_only_public_values(self):
+        for line in ('logger.info("t \\(token, privacy: .public)")', 'Logger.auth.debug("t \\(user.token, privacy: .public)")',
+                     'self.log.error("pw \\(password, privacy: .public)")', 'logger.log(level: .info, "t \\(token, privacy: .public)")',
+                     'os_log("t \\(token, privacy: .public)")', 'logger.info("t \\(store.token(for: id), privacy: .public)")',
+                     'logger.info("card number: \\(cardNumber, privacy: .public)")'):
+            self.assertTrue(self._swift(line), line)
+        for line in ('logger.info("t \\(token)")', 'logger.info("t \\(token, privacy: .private)")',
+                     'logger.info("t \\(token, privacy: .private(mask: .hash))")',
+                     'logger.info("t \\(token) for \\(name, privacy: .public)")',
+                     'logger.info("n \\(token.count, privacy: .public)")',
+                     'logger.info("card number: \\(number) \\(name, privacy: .public)")'):
+            self.assertEqual(self._swift(line), [], line)
+
+    def test_logging_libraries(self):
+        for line in ('DDLogInfo("t \\(token)")', 'DDLogError("pw \\(password)")', 'SwiftyBeaver.info("t \\(token)")'):
+            self.assertTrue(self._swift(line, "import CocoaLumberjackSwift"), line)
+        self.assertTrue(self._swift('log.debug("pw \\(password)")', "import SwiftyBeaver"))
+        self.assertEqual(self._swift('log.debug("pw \\(password)")', "import Foundation"), [])   # may be os.Logger
+        self.assertEqual(self._swift('DDLogInfo("token refreshed")'), [])
+        self.assertTrue(self._hits({"ios/App/A.m": "void f() {\n  DDLogInfo(@\"pw %@\", password);\n}\n"}))
+
+    def test_own_logger_needs_a_declaration_that_writes_the_value(self):
+        def own(body):
+            return "enum AppLog {\n  static func d(_ message: String) {\n" + body + "\n  }\n}\n"
+        line = 'AppLog.d("pw \\(password)")'
+        self.assertEqual(self._swift(line), [])                                      # not declared here
+        self.assertEqual([s for s, _ in self._swift(line, AppLog=own("print(message)"))], ["main"])
+        self.assertEqual([s for s, _ in self._swift(line, AppLog=own("NSLog(message)"))], ["main"])
+        self.assertEqual([s for s, _ in self._swift(line, AppLog=own('logger.debug("\\(message, privacy: .public)")'))], ["main"])
+        self.assertEqual(self._swift(line, AppLog=own('logger.debug("\\(message)")')), [])     # hidden by os.Logger
+        self.assertEqual([s for s, _ in self._swift(line, AppLog=own("#if DEBUG\nprint(message)\n#endif"))], ["debug"])
+        self.assertEqual(self._swift('AppLog.d("t \\(token)")', AppLog=own("print(message)")), [])
+        self.assertTrue(self._swift('AppLog.d("card number: \\(cardNumber)")', AppLog=own("print(message)")))
+
+
+class ReactNativeLoggers(_LogFiles):
+    """A logger other than `console` in a React Native app."""
+
+    def _js(self, line, header="", **others):
+        files = {"package.json": '{"name": "t", "dependencies": {"react-native": "0.76.0"}}',
+                 "src/a.ts": header + "\nexport function f(token: string, password: string, cardNumber: string) {\n"
+                             + line + "\n}\n"}
+        files.update({f"src/{name}.ts": text for name, text in others.items()})
+        return [(scope, message) for _, scope, message in self._hits(files)]
+
+    def test_card_data_and_passwords(self):
+        for line in ("logger.info('card number', cardNumber);", "log.debug(`card number: ${cardNumber}`);",
+                     "Logger.error('pw', password);", "this.logger.warn(`pw ${password}`);", "AppLog.d('pw ' + password);"):
+            self.assertTrue(self._js(line), line)
+        for line in ("logger.info('token', token);", "logger.info('password length', password.length);",
+                     "logger.info('Password reset sent');", "logger.info('has password', !!password);",
+                     "Math.log(password);", "blog.info(password);", "catalog.info(password);"):
+            self.assertEqual(self._js(line), [], line)
+
+    def test_a_logger_that_writes_only_in_development(self):
+        use = "import { logger } from './logger';"
+        body = "export const logger = {\n  info: (...a: unknown[]) => {\n    %s\n  },\n};\n"
+        for write, scope in (("if (__DEV__) { console.log(...a); }", "debug"), ("console.log(...a);", "main"),
+                             ("if (__DEV__) { console.log(...a); }\n    console.warn(...a);", "main")):
+            hits = self._js("logger.info('pw', password);", use, logger=body % write)
+            self.assertEqual([s for s, _ in hits], [scope], write)
 
 
 if __name__ == "__main__":
