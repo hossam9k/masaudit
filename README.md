@@ -124,7 +124,7 @@ cite 140 OWASP MASTG tests.
 | Area | Examples |
 |---|---|
 | **Network** | Unencrypted traffic, ignored certificate errors, old TLS versions |
-| **Storage** | Tokens saved in plain text, weak Keychain settings, secrets in backups, card numbers in logs, saved card numbers and security codes |
+| **Storage** | Tokens saved in plain text, weak Keychain settings, secrets in backups, tokens, passwords, and card numbers in logs, saved card numbers and security codes |
 | **Cryptography** | Hardcoded keys, broken ciphers, predictable random values |
 | **Platform** | Exposed Android components, unsafe deep links and WebViews, SQL injection, Zip Slip |
 | **Sign-in** | Fingerprint or face checks that can be bypassed |
