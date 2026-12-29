@@ -887,6 +887,7 @@ _JS_OPERAND_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012
 JS_STRING_CONST = re.compile(r"(?:\b(?:const|let|var)\s+|,\s*)([A-Za-z_$][\w$]*)\s*(?::\s*string\s*)?=\s*"
                              r"(['\"])([^'\"\\\n]{1,100})\2\s*(?=[,;\n])")
 _JS_CRED_TAIL = {"pass", "pw"}
+_KIND_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
 _JS_NOT_CRED_VALUE = {"string", "number", "boolean", "object", "function", "symbol", "bigint", "include", "omit",
                       "same-origin"}
 
@@ -919,7 +920,10 @@ def _js_credential_check(ctx: Context) -> Iterable[Hit]:
             if left is not None:
                 at, expr = left
                 if lit:
-                    found.append((at, _js_credential(expr), lit.group(2)))
+                    cred = _js_credential(expr)
+                    if cred.startswith("credential") and _KIND_NAME.match(lit.group(2)):
+                        continue              # which kind of credential (`"ITW_TS_V2"`), not its value
+                    found.append((at, cred, lit.group(2)))
                 elif name and name.group(1) in consts:
                     value, since, until = consts[name.group(1)]
                     if since < at < until:    # outside that block the same name is something else, a parameter say

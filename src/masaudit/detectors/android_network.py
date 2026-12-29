@@ -511,7 +511,9 @@ def pin_set(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 if when is not None and when < today:
                     problems.append(f"its pins expired on {exp}, so Android no longer enforces them")
             if problems:
-                yield _hit(ctx, path, ps.line, "This pin-set is risky: " + "; ".join(problems) + ".")
+                # With a backup pin, no expiration date is a choice: a forgotten update breaks the app, not its security.
+                yield _hit(ctx, path, ps.line, "This pin-set is risky: " + "; ".join(problems) + ".",
+                           severity="low" if len(pins) > 1 and not exp else "")
     if rn_expo.is_rn_app(ctx):
         # react-native-ssl-public-key-pinning: initializeSslPinning({ host: { publicKeyHashes, expirationDate } })
         for js in rn_expo.js_pin_sets(ctx):

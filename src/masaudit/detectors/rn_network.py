@@ -164,7 +164,8 @@ def _http_log_hits(ctx: Context, path: str, kept: Optional[FrozenSet[str]]) -> I
             if module == "redux-logger" and imported == "createLogger":
                 for c in re.finditer(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*" + re.escape(local) + r"\s*\(",
                                      blank):
-                    loggers.add(c.group(1))
+                    if not _dev_predicate(blank, c.end() - 1):
+                        loggers.add(c.group(1))
         if loggers:
             use = re.compile(r"[(\[,]\s*(?:\.\.\.\s*)?(" + "|".join(re.escape(x) for x in loggers) +
                              r")(?![\w$])(?!\s*[.(=:])")
@@ -182,6 +183,21 @@ def _http_log_hits(ctx: Context, path: str, kept: Optional[FrozenSet[str]]) -> I
                     yield m.start(), ("`startNetworkLogging()` runs in every build: react-native-network-logger "
                                       "records each request and response, headers and bodies included, and "
                                       "shows them in the app.")
+
+
+_PREDICATE = re.compile(r"\bpredicate\s*:\s*(?:\([^()]{0,100}\)|\w+)\s*(?::\s*\w+\s*)?=>\s*(\w+)\s*[,}\n]")
+_DEV_NAME = re.compile(r"(?:__DEV__|is_?[Dd]ev\w*|IS_DEV\w*)\b")
+
+
+def _dev_predicate(blank: str, paren: int) -> bool:
+    """`createLogger({ predicate: () => __DEV__ })`, or a constant of this file that is only true with it."""
+    m = _PREDICATE.search(blank, paren, bracket_match(blank, paren, "(", ")"))
+    if not m:
+        return False
+    if _DEV_NAME.fullmatch(m.group(1)):
+        return True
+    held = re.search(rf"\bconst\s+{re.escape(m.group(1))}\s*=\s*([^;\n|]*);", blank)
+    return bool(held and _DEV_NAME.match(held.group(1)))
 
 
 @detector("rn_http_logging")

@@ -11,6 +11,7 @@ which lowers the finding one level but never hides it.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import stat
@@ -1018,6 +1019,34 @@ def _gradle_passwords(ctx: Context) -> Iterable[Hit]:
                       severity="medium" if testers else "high")
 
 
+_ENCRYPTING_FILTER = re.compile(r"\sfilter=(?:git-crypt(?:-[\w.-]+)?|crypt)(?:\s|$)")      # git-crypt, transcrypt
+
+
+def _git_crypted(ctx: Context, path: str) -> bool:
+    """.gitattributes sends the file through git-crypt or transcrypt, so the repository holds it encrypted."""
+    rules = ctx.memo("git_crypt", lambda: [
+        (line.split()[0], bool(_ENCRYPTING_FILTER.search(line)))
+        for line in (ctx.text(".gitattributes") or "").splitlines()[:2000]
+        if len(line.split()) > 1 and not line.startswith("#") and "filter" in line])
+    encrypted = False
+    for pattern, on in rules:                         # the last matching line wins
+        if _attribute_matches(pattern, path):
+            encrypted = on
+    return encrypted
+
+
+def _attribute_matches(pattern: str, path: str) -> bool:
+    """A .gitattributes pattern: with a slash it is matched from the root, folder by folder; without one, on the name."""
+    if "/" not in pattern.rstrip("/"):
+        return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern)
+    want, have = pattern.strip("/").split("/"), path.split("/")
+    if want[-1] == "**":
+        want, have = want[:-1], have[:len(want) - 1]
+    elif want[0] == "**":
+        want, have = want[1:], have[-len(want) + 1:]
+    return len(want) == len(have) and all(map(fnmatch.fnmatchcase, have, want))
+
+
 @detector("ci_signing_material")
 def signing_material(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in _all_names(ctx):
@@ -1029,6 +1058,8 @@ def signing_material(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if _debug_keystore(ctx, base):
             yield Hit(path, 0, base, f"`{base}` is a debug keystore (a debug signing config or Android's public "
                                      "`android` password). It signs nothing that ships.", severity="info")
+            continue
+        if _git_crypted(ctx, path):
             continue
         stem = base.rsplit(".", 1)[0]
         if TEST_WORD.search(stem) and not RELEASE_WORD.search(stem):

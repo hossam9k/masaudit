@@ -129,11 +129,12 @@ class Calibration(unittest.TestCase):
         self.assertEqual(f.bucket, "not-needed")
 
     def test_debug_scope_is_downgraded(self):
-        f = finding(make_rule(app_types=None, profiles=["L1"]), path="app/src/debug/AndroidManifest.xml")
-        engine.calibrate([f], profile.make("general", "default"))
-        self.assertEqual(f.effective_severity, "low")
-        self.assertEqual(f.bucket, "fix-soon")
-        self.assertIn("debug", f.bucket_reason)
+        # Code lands two levels lower: a key in it is still in the repository. A setting never leaves the debug build.
+        for name, severity, bucket in (("java/A.kt", "low", "fix-soon"), ("AndroidManifest.xml", "info", "notes")):
+            f = finding(make_rule(app_types=None, profiles=["L1"]), path="app/src/debug/" + name)
+            engine.calibrate([f], profile.make("general", "default"))
+            self.assertEqual((f.effective_severity, f.bucket), (severity, bucket))
+            self.assertIn("debug", f.bucket_reason)
 
 
 if __name__ == "__main__":

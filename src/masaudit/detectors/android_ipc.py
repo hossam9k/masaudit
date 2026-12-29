@@ -1064,6 +1064,8 @@ def serializable_extra(ctx: Context, rule: Rule) -> Iterable[Hit]:
             stmt = before[before.rfind("\n") + 1:]
             if _APP_BUNDLE.search(stmt) or "BundleCompat" in stmt and _APP_BUNDLE.search(code[m.start():m.end() + 60]):
                 continue                          # a Bundle this app wrote itself
+            if _function_at(blank, m.start())[2] in ("onRestoreInstanceState", "onViewStateRestored"):
+                continue
             recv = re.search(r"(\w+)\s*\??\s*\.\s*$", blank[max(0, m.start() - 60):m.start()])
             lo, _hi, fn = _function_at(blank, m.start())
             if recv and recv.group(1) in ("data", "result", "resultData") and (

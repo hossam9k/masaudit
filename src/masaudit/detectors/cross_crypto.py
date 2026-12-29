@@ -870,6 +870,9 @@ _STORE_SINK = re.compile(r"\bputString\s*\(|\bputBytes\s*\(|\.\s*edit\s*\(|\bedi
                          r"\.\s*write\s*\(\s*to\s*:|\bsetString\s*\(|\bFileOutputStream\s*\(")
 _KEY_WRAPPED = re.compile(r"AndroidKeyStore|WRAP_MODE|\bwrap\s*\(|SecItemAdd|FlutterSecureStorage|Keychain|"
                           r"\bencrypt\w*\s*\(|\baead\b|\bseal\s*\(")
+# EncryptedSharedPreferences, or preferences injected with a qualifier that says so: `@Mode(Encrypted) … SharedPreferences`.
+_ENCRYPTED_STORE = re.compile(r"\bEncryptedSharedPreferences\b|@\w+(?:\([^()\n]{0,60})?Encrypted\w*\)?[^;=\n]{0,80}"
+                              r"\b(?:SharedPreferences|DataStore)\b")
 
 
 @detector("xpl_key_beside_data")
@@ -882,7 +885,8 @@ def key_beside_data(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if start in reported or end - start >= len(blank):
                 continue
             body, body_code = blank[start:end], code[start:end]
-            if not _RAW_KEY.search(body) or not _STORE_SINK.search(body) or _KEY_WRAPPED.search(body_code):
+            if (not _RAW_KEY.search(body) or not _STORE_SINK.search(body) or _KEY_WRAPPED.search(body_code)
+                    or _ENCRYPTED_STORE.search(blank)):
                 continue
             reported.add(start)
             yield _hit_at(ctx, path, code, m.start(), "A key generated in app memory is written to app storage as "

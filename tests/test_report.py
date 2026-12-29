@@ -135,7 +135,7 @@ class SoftBuckets(unittest.TestCase):
 
     def test_buckets(self):
         found = [f(self.absent), f(self.manual), f(self.real),
-                 f(self.manual, path="app/src/debug/AndroidManifest.xml", scope="debug"),
+                 f(self.manual, path="app/src/debug/java/A.kt", scope="debug"),
                  f(self.absent, path="app/src/test/AndroidManifest.xml", scope="test")]
         result(found, self.rules)
         self.assertEqual([x.bucket for x in found], ["hardening", "check-by-hand", "fix-soon", "check-by-hand", "notes"])
@@ -159,7 +159,7 @@ class SoftBuckets(unittest.TestCase):
         self.assertIn("start with the Hardening checklist", terminal.render(only, report_path="/tmp/a/SECURITY-AUDIT.md"))
 
     def test_debug_reason_kept(self):
-        hit = f(self.manual, path="app/src/debug/AndroidManifest.xml", scope="debug")
+        hit = f(self.manual, path="app/src/debug/java/A.kt", scope="debug")
         result([hit], self.rules)
         self.assertEqual(hit.bucket, "check-by-hand")
         self.assertTrue(hit.bucket_reason.startswith("Lowered because it's in debug code."))

@@ -103,7 +103,7 @@ class AndroidCalibration(unittest.TestCase):
         found = self._run("AND-003", "general")
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0].scope, "debug")
-        self.assertEqual(found[0].effective_severity, "low")
+        self.assertEqual(found[0].effective_severity, "info")
 
     def test_only_and002_is_safe_fix(self):
         safe = [r.id for r in engine.load_rules() if r.safe_fix]

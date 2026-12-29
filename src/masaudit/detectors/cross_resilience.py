@@ -230,13 +230,15 @@ UPDATE_ANDROID = re.compile(r"AppUpdateManagerFactory|AppUpdateType\.IMMEDIATE|s
                             r"com\.google\.android\.play:app-update|play[.-]app[.-]update|RemoteDeprecation|"
                             r"ExpiredBuild\w*|isClientDeprecated|minAppVersion|MIN_APP_VERSION")
 UPDATE_IOS = re.compile(r"itunes\.apple\.com/lookup|SKStoreProductViewController|\bSiren\b|\bAppExpiry\b|"
-                        r"isAppExpired|minAppVersion|minimumAppVersion")
+                        r"isAppExpired|minAppVersion|minimumAppVersion|"
+                        r"\b(?:current|app|installed|bundle)Version\s*[<>]=?\s*(?:\w+\.){0,3}min(?:imum)?Version\b")
 # Dart packages (dependency lines in pubspec.yaml) and app-version keys compared at runtime.
 UPDATE_SHARED = re.compile(r"(?mi)^[ \t]+(?:upgrader|in_app_update|new_version_plus|new_version|force_update_helper|"
                            r"version_check|update_available)[ \t]*:|"
                            r"\b(?:min|minimum)_?(?:supported_?|required_?)?app_?version\b|"
                            r"\bforce_?update_?(?:required|version|app)\b|\brequired_?app_?version\b|"
                            r"\bapp_?version_?(?:expired|unsupported|deprecated)\b|"
+                           r"\bmin(?:imum)?[-_]?client[-_]?version\b|"
                            r"[Vv]ersion_?[Bb]lock(?:er|ed|Check)")
 
 
@@ -259,6 +261,8 @@ LOCK_IOS = re.compile(r"\bcanEvaluatePolicy\b|kSecAttrAccessibleWhenPasscodeSetT
 LOCK_SHARED = re.compile(r"\bisDeviceSupported\b|\bcanCheckBiometrics\b|\bgetAvailableBiometrics\b|"
                          r"passcode_set_this_device|\bscreen_lock_check\b")
 
+RN_LOCK_JS = re.compile(r"\b(?:isScreenLockSet|getEnrolledLevelAsync|isPinOrFingerprintSet|isDevicePasscodeSet)\w*\s*\(")
+
 _NEEDLES.update({
     ROOT_ANDROID.pattern: ("/su", "magisk", "kernelsu", "apatch", "test-keys", "rootbeer", "rooted", "rootdetect",
                            "integritymanager", "integrity"),
@@ -280,9 +284,10 @@ _NEEDLES.update({
     UPDATE_ANDROID.pattern: ("appupdate", "startupdateflow", "app-update", "app.update", "deprecat", "expiredbuild",
                              "minappversion", "min_app_version"),
     UPDATE_IOS.pattern: ("itunes.apple.com/lookup", "skstoreproductviewcontroller", "siren", "appexpir",
-                         "minappversion", "minimumappversion"),
+                         "minappversion", "minimumappversion", "minimumversion", "minversion"),
     UPDATE_SHARED.pattern: ("upgrader", "in_app_update", "new_version", "force_update", "version_check",
-                            "update_available", "appversion", "app_version", "forceupdate"),
+                            "update_available", "appversion", "app_version", "forceupdate", "clientversion",
+                            "client-version", "client_version"),
     LOCK_ANDROID.pattern: ("isdevicesecure", "iskeyguardsecure", "canauthenticate", "setuserauthenticationrequired",
                            "setunlockeddevicerequired"),
     LOCK_IOS.pattern: ("canevaluatepolicy", "whenpasscodeset", "secaccesscontrolcreatewithflags"),
@@ -293,6 +298,9 @@ _NEEDLES.update({
 
 @detector("xpl_no_screen_lock_check")
 def no_screen_lock_check(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    if _rn_evidence(ctx, "screen_lock", None, RN_LOCK_JS, ("isScreenLockSet", "getEnrolledLevelAsync",
+                                                           "isPinOrFingerprintSet", "isDevicePasscodeSet")):
+        return
     yield from _absence(ctx, rule, LOCK_ANDROID, LOCK_IOS, LOCK_SHARED, "check that the device has a screen lock")
 
 

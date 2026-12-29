@@ -559,8 +559,13 @@ _URI_SEGMENT = re.compile(r"\b(?:getLastPathSegment|lastPathSegment|pathSegments
 
 
 def _matched_number(expr: str, code: str, blank: str) -> bool:
-    """A URI segment that a UriMatcher `/#` pattern already limited to digits."""
-    return bool(_URI_SEGMENT.search(expr)) and "UriMatcher" in blank and '/#"' in code
+    """A URI segment, or a variable that holds one, that the UriMatcher's `/#` patterns already limit to digits."""
+    if "UriMatcher" not in blank or '/#"' not in code or '/*"' in code:
+        return False
+    if re.fullmatch(r"\w+", expr):
+        held = re.findall(rf"\b(?:val|var|String)\s+{expr}\s*(?::\s*String\??\s*)?=\s*([^;\n]*)", blank)
+        return bool(held) and all(_URI_SEGMENT.search(h) for h in held)
+    return bool(_URI_SEGMENT.search(expr))
 
 
 @detector("android_sql_concat")
@@ -686,7 +691,7 @@ def _query_builder(ctx: Context) -> Iterator[Hit]:
                     continue
                 if expr not in safe:
                     safe[expr] = _sql_is_constant(expr, code, blank, m.start()) or _sql_is_numeric(expr, code) \
-                        or _enum_typed(ctx, expr, code)
+                        or _enum_typed(ctx, expr, code) or _matched_number(expr, code, blank)
                 if safe[expr]:
                     continue
                 shown = re.sub(r"\s+", " ", expr)[:60]

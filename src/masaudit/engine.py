@@ -256,6 +256,10 @@ SCOPE_DOWNGRADE = {"main": 0, "build-script": 0, "ci": 0, "unknown": 0, "debug":
                    "unused": 4}
 
 
+# Settings only a build for developers or testers reads. A secret there is still in the repository, so code and other
+# files in the same folders keep the smaller step.
+_TESTERS_ONLY = re.compile(r"/src/\w+/(?:AndroidManifest\.xml|res/xml[\w-]*/[^/]+)$|\.plist$")
+
 _LOWERED = {
     "debug": "Lowered because it's in debug code. ",
     "test": "Lowered because it's in test code. ",
@@ -283,7 +287,9 @@ def calibrate(findings: List[Finding], profile: Profile) -> List[Finding]:
             )
             continue
         base = f.severity if f.severity in SEVERITY_RANK else rule.severity
-        rank = SEVERITY_RANK[base] + SCOPE_DOWNGRADE.get(f.scope, 0) + (1 if f.acknowledged else 0)
+        testers_only = f.scope == "debug" and _TESTERS_ONLY.search("/" + f.location.path)
+        lower = SCOPE_DOWNGRADE["test"] if testers_only else SCOPE_DOWNGRADE.get(f.scope, 0)
+        rank = SEVERITY_RANK[base] + lower + (1 if f.acknowledged else 0)
         f.effective_severity = SEVERITIES[min(rank, len(SEVERITIES) - 1)]
         if f.effective_severity in ("critical", "high"):
             f.bucket = "fix-before-release"
