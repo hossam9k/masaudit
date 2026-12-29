@@ -3,6 +3,15 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## 0.12.1 — 2026-12-29
+
+**A new README, now on PyPI too.** The scanner and its rules (2.8.0) haven't changed, so you get the same findings as
+with 0.12.0.
+
+- **AI agent checks:** the README has a section on what masaudit finds in skills, hooks, and MCP servers, and what it
+  can't tell you.
+- **Easier to start:** a cover, a one-command quick start, and a demo that begins with the app-type menu.
+
 ## 0.12.0 — 2026-12-29
 
 **Reads AI agent skills, and more of what an agent runs by itself.** Rules 2.8.0, 219 rules: three are new, and six read
