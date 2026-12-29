@@ -1561,6 +1561,10 @@
       "maswe": "MASWE-0002",
       "masvs": "MASVS-STORAGE-1",
       "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "// Private to the app: no MODE_WORLD_READABLE and no setReadable(true, false).\ncontext.openFileOutput(\"report.pdf\", Context.MODE_PRIVATE).use { it.write(bytes) }\n\n// To share it, let the app the user picks read this one file.\nval file = File(context.filesDir, \"report.pdf\")\nval uri = FileProvider.getUriForFile(context, \"${context.packageName}.files\", file)\nval share = Intent(Intent.ACTION_SEND)\n    .setType(\"application/pdf\")\n    .putExtra(Intent.EXTRA_STREAM, uri)\n    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)\ncontext.startActivity(Intent.createChooser(share, null))"
+      },
       "confidence": "high",
       "detector": "android_world_readable"
     },
@@ -1605,6 +1609,10 @@
       "mastg": [
         "MASTG-TEST-0288"
       ],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "android {\n    buildTypes {\n        release {\n            // Puts the symbols in the app bundle for Play's crash reports. Users don't download them.\n            ndk { debugSymbolLevel = \"FULL\" }\n        }\n    }\n}"
+      },
       "confidence": "high",
       "detector": "android_native_debug_symbols"
     },
@@ -1650,6 +1658,10 @@
       "mastg": [
         "MASTG-TEST-0337"
       ],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "@Parcelize                                   // needs the kotlin-parcelize plugin\ndata class Order(val id: String, val total: Long) : Parcelable\n\n// In the Activity: any other class in the extra gives null.\nval order = IntentCompat.getParcelableExtra(intent, \"order\", Order::class.java)\nif (order == null) {\n    finish()\n    return\n}"
+      },
       "confidence": "medium",
       "detector": "android_serializable_extra"
     },

@@ -83,6 +83,31 @@ fun show(w: WebView, html: String) {
         self.assertEqual(self.rated("AND-059", {path: page % asset}), [(4, "medium")])
         self.assertEqual(self.rated("AND-059", {path: page % (inline + "\n    w." + asset)}), [(4, "medium")])
 
+    def test_old_cipher_used_only_to_decrypt(self):
+        code = """package com.acme;
+class %s {
+    byte[] run(byte[] data) throws Exception {
+        SecretKey key = SecretKeyFactory.getInstance("DES").generateSecret(new DESKeySpec(K));
+        Cipher c = Cipher.getInstance("DES");
+        c.init(%s, key);
+        return c.doFinal(data);
+    }
+}
+"""
+        reads, writes = code % ("Old", "Cipher.DECRYPT_MODE"), code % ("Lock", "Cipher.ENCRYPT_MODE")
+        old, lock = test_round8.JAVA + "Old.java", test_round8.JAVA + "Lock.java"
+        self.assertEqual(self.rated("XPL-013", {old: reads}), [(4, "medium"), (5, "medium")])
+        self.assertEqual(self.rated("XPL-013", {old: writes}), [(4, "high"), (5, "high")])
+        # Another class still encrypts with it, so the old data isn't only old.
+        self.assertEqual({s for _, s in self.rated("XPL-013", {old: reads, lock: writes})}, {"high"})
+        # The mode comes from the caller.
+        self.assertEqual({s for _, s in self.rated("XPL-013", {old: code % ("Old", "mode")})}, {"high"})
+        # A test that makes old data to read back.
+        test = "app/src/test/java/com/acme/OldTest.java"
+        self.assertIn((5, "medium"), self.rated("XPL-013", {old: reads, test: writes}))
+        # Code that encrypts is never "old data", also when it is the only code and is named like a test.
+        self.assertEqual({f.severity for f in self.found("XPL-013", {test_round8.JAVA + "MastgTest.java": writes})}, {""})
+
 
 if __name__ == "__main__":
     unittest.main()

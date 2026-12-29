@@ -679,6 +679,13 @@ _VALIDATED = re.compile(r"(?i)\.\s*(?:hostname|host|origin|protocol)\b|allow_?li
 _OTHER_CHECK = re.compile(r"(?i)sanitiz\w*|\.\s*test\s*\(|startsWith\s*\(\s*['\"`](?:https?:|[a-z][\w+.-]*://)"
                           r"|\b(?:hostname|host|origin)\s*[!=]==?")
 
+# `const target = safeTarget(url)`: the whole value is one call.
+_WHOLE_CALL = re.compile(r"\s*(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(")
+# A function that hands back only links it accepts: it looks the host up or compares it, and has another way out.
+_LOOKS_UP_HOST = re.compile(r"(?i)\b\w*(?:allow|trusted|whitelist)\w*\s*\.\s*(?:has|includes)\s*\(|"
+                            r"\b(?:hostname|host|origin)\s*[!=]==?")
+_REFUSES = re.compile(r"\bnull\b|\bundefined\b|\bthrow\b|\breturn\s*(?:;|['\"`])")
+
 
 class _Fn:
     __slots__ = ("params", "start", "end")
@@ -838,6 +845,7 @@ class _DeepLinks:
         self.flows: Dict[str, _FileFlow] = {}
         self.files = set(js_files(ctx))
         self.hits: Dict[Tuple[str, int], Hit] = {}
+        self.checks: Dict[Tuple[str, int], bool] = {}         # (file, function start) -> it checks the link it gets
 
     def flow(self, path: str) -> _FileFlow:
         f = self.flows.get(path)
@@ -909,6 +917,33 @@ class _DeepLinks:
 
     # -- flow
 
+    def function(self, f: _FileFlow, name: str) -> Optional[Tuple[_FileFlow, _Fn]]:
+        """The function `name` stands for in this file, declared here or imported from the project."""
+        fn = f.index.get(name)
+        if fn is not None:
+            return f, fn
+        imp = f.imports.get(name)
+        other = self.resolve(f.path, imp[0]) if imp else None
+        if imp is None or other is None:
+            return None
+        flow = self.flow(other)
+        fn = flow.index.get(imp[1] if imp[1] not in ("default", "*") else name)
+        return (flow, fn) if fn is not None else None
+
+    def checked_result(self, f: _FileFlow, s: int, e: int) -> bool:
+        """`safeTarget(url)`: the value is what a function that checks the link gives back."""
+        call = _WHOLE_CALL.match(f.blank, s, e)
+        found = self.function(f, call.group(1)) if call else None
+        if call is None or found is None or f.blank[bracket_match(f.blank, call.end() - 1, "(", ")") + 1:e].strip():
+            return False
+        flow, fn = found
+        key = (flow.path, fn.start)
+        if key not in self.checks:
+            body = flow.code[fn.start:fn.end]
+            self.checks[key] = bool(_LOOKS_UP_HOST.search(body) and _REFUSES.search(body)
+                                    and not weak_host_tests(flow.code, flow.blank, fn.start, fn.end))
+        return self.checks[key]
+
     def run(self) -> Iterable[Hit]:
         for path in sorted(self.files):
             if scope_of(path) in _SKIP_SCOPES or _VENDORED.search(path):
@@ -940,7 +975,7 @@ class _DeepLinks:
         for _ in range(2):
             for m in _DECL.finditer(blank, s, e):
                 rhs_end = _statement_end(blank, m.end(), min(e, m.end() + 4000))
-                if _mentions(blank[m.end():rhs_end], names):
+                if _mentions(blank[m.end():rhs_end], names) and not self.checked_result(f, m.end(), rhs_end):
                     names.update(_pattern_names(m.group(1)))
                 if len(names) > 60:
                     break
@@ -955,16 +990,10 @@ class _DeepLinks:
             name = m.group(1)
             if name in _KEYWORDS:
                 continue
-            target_flow, fn = f, f.index.get(name)
-            if fn is None:
-                imp = f.imports.get(name)
-                other = self.resolve(f.path, imp[0]) if imp else None
-                if imp is None or other is None:
-                    continue
-                target_flow = self.flow(other)
-                fn = target_flow.index.get(imp[1] if imp[1] not in ("default", "*") else name)
-                if fn is None:
-                    continue
+            found = self.function(f, name)
+            if found is None:
+                continue
+            target_flow, fn = found
             if target_flow is f and fn.start <= m.start() < fn.end and s >= fn.start:
                 continue                                  # a recursive call
             for k, (a, b) in enumerate(call_args(blank, m.end() - 1)):

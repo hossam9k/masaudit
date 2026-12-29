@@ -805,6 +805,67 @@ Verify: Load a test page that fetches a `content://` URI of your app and confirm
 
 Book: [§16.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#163-file-access-the-setting-nobody-remembers-changing)
 
+## AND-061: File is readable or writable by every app
+
+Use `MODE_PRIVATE`, and share files with other apps through FileProvider.
+
+```kotlin
+// Private to the app: no MODE_WORLD_READABLE and no setReadable(true, false).
+context.openFileOutput("report.pdf", Context.MODE_PRIVATE).use { it.write(bytes) }
+
+// To share it, let the app the user picks read this one file.
+val file = File(context.filesDir, "report.pdf")
+val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+val share = Intent(Intent.ACTION_SEND)
+    .setType("application/pdf")
+    .putExtra(Intent.EXTRA_STREAM, uri)
+    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+context.startActivity(Intent.createChooser(share, null))
+```
+
+Verify: Run `adb shell run-as <package> ls -l files shared_prefs` and confirm no file is readable by others.
+
+Book: [Chapter 0.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-04-what-the-platforms-give-you-for-free)
+
+## AND-063: Release build keeps native debug symbols
+
+Remove `keepDebugSymbols` and `doNotStrip`, and set `ndk { debugSymbolLevel = "FULL" }` to upload symbols separately.
+
+```kotlin
+android {
+    buildTypes {
+        release {
+            // Puts the symbols in the app bundle for Play's crash reports. Users don't download them.
+            ndk { debugSymbolLevel = "FULL" }
+        }
+    }
+}
+```
+
+Verify: Run `llvm-nm -D` on a `.so` from the release APK and confirm only exported symbols remain.
+
+Book: [§14.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/05-resilience.md#141-the-cheap-things-which-you-should-simply-do)
+
+## AND-065: Serializable object read from an Intent
+
+Pass Parcelable or primitive extras, and on API 33+ read them with typed getters such as `getParcelableExtra(name, X::class.java)`.
+
+```kotlin
+@Parcelize                                   // needs the kotlin-parcelize plugin
+data class Order(val id: String, val total: Long) : Parcelable
+
+// In the Activity: any other class in the extra gives null.
+val order = IntentCompat.getParcelableExtra(intent, "order", Order::class.java)
+if (order == null) {
+    finish()
+    return
+}
+```
+
+Verify: Send the component an Intent with an unexpected Serializable class in that extra and confirm it's rejected.
+
+Book: [§19.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#194-deserialization)
+
 ## AND-073: SSLSocket doesn't check the server's host name
 
 After the handshake, check the session with `HttpsURLConnection.getDefaultHostnameVerifier().verify(host, socket.session)` and close the socket if it fails. Or set `endpointIdentificationAlgorithm = "HTTPS"` on the socket's `SSLParameters`. Better still, use HttpsURLConnection or OkHttp, which do this check for you.
