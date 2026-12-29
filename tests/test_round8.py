@@ -59,6 +59,16 @@ class Certs {
         self.assertEqual(self.lines("IOS-004", {"App/S.swift": handler, "App/C.swift": compares}), [])
         self.assertEqual(self.lines("IOS-004", {"App/S.swift": handler, "App/C.swift": helper % "return true"}), [3])
         self.assertEqual(self.lines("IOS-004", {"App/S.swift": handler}), [3])
+        clauses = handler.replace("if Certs.shared.checkTrusted(challenge) {", """if challenge.isServerTrust,
+           Certs.shared.checkTrusted(challenge),
+           let trust = challenge.protectionSpace.serverTrust {""")
+        self.assertEqual(self.lines("IOS-004", {"App/S.swift": clauses, "App/C.swift": compares}), [])
+        self.assertEqual(self.lines("IOS-004", {"App/S.swift": clauses, "App/C.swift": helper % "return true"}), [3])
+        # The function is asked, but not to decide.
+        ignored = handler.replace("if Certs.shared.checkTrusted(challenge) {", """if verbose { print("x") }
+        _ = Certs.shared.checkTrusted(challenge)
+        if ready {""")
+        self.assertEqual(self.lines("IOS-004", {"App/S.swift": ignored, "App/C.swift": compares}), [3])
 
     def test_a_text_that_is_not_requested(self):
         code = """class A {
