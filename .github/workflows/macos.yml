@@ -1,18 +1,16 @@
-# The tests on macOS, apart from ci.yml: GitHub cancels a job that waits about 15 minutes for a Mac, which
-# marks its whole run as failed. Here that can't hide the result of the other checks. One job runs both Python
-# versions, because two jobs need two free Macs. It asks for an Intel Mac, because GitHub is short of the ones with
-# Apple chips: https://github.com/actions/runner-images/issues/15291
+# The tests on macOS, started by hand: Actions > macos > Run workflow, or `gh workflow run macos.yml --ref BRANCH`.
+# Not on pull requests, because GitHub is short of Macs. It cancels a job that waits about 15 minutes for one, and
+# marks the run as failed: https://github.com/actions/runner-images/issues/15291
 name: macos
 
 on:
-  pull_request:
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   test:
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     permissions:
       contents: read
