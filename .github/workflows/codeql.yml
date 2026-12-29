@@ -17,6 +17,7 @@ jobs:
       matrix:
         language: [python, actions]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write

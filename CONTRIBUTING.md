@@ -20,7 +20,7 @@ Read [docs/writing-rules.md](docs/writing-rules.md), then:
 ```bash
 cd tests && python3 -m unittest -q && cd ..
 python3 scripts/generate.py
-uvx ruff@0.17.1 check src tests fuzz scripts   # the linter CI runs
+uvx ruff@0.17.8 check src tests fuzz scripts   # the linter CI runs
 python3 scripts/benchmark.py [DIR] -n 3         # per-rule timings, before and after a detector change
 ```
 
