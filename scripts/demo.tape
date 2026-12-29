@@ -27,13 +27,12 @@ Enter
 Type `uvx() { shift; PYTHONPATH="$REPO/src" python3 -m masaudit "$@"; } && export PS1='\[\e[32m\]> \[\e[0m\]' && clear`
 Enter
 Sleep 1s
-Show
-
-Sleep 600ms
+# Start on the menu: the first frame is also what a still preview shows.
 Type "uvx masaudit ."
-Sleep 400ms
 Enter
 Wait+Screen@30s /Number or name/
+Show
+
 Sleep 5s
 Type@110ms "banking"
 Sleep 600ms
