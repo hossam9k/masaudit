@@ -5,10 +5,10 @@ projects reach the rules, and that crafted files stay fast."""
 import os
 import shutil
 import tempfile
-import time
 import unittest
+from functools import partial
 
-from helpers import ALL_PLATFORMS, FIXTURES, assert_fast, scan_dir
+from helpers import ALL_PLATFORMS, FIXTURES, assert_fast, scan_dir, seconds
 from masaudit import cli, engine, profile, safety
 from masaudit.model import Project
 
@@ -205,11 +205,13 @@ class CraftedFiles(Projects):
         rules = {r.id: r for r in engine.load_rules()}
         for number, (rule_id, files) in enumerate(CRAFTED):
             root = self.project(files)
-            project = Project(root=root, platforms=ALL_PLATFORMS, files=safety.walk(root))
             with self.subTest(rule=rule_id, case=number):
-                start = time.monotonic()
-                engine.run(project, [rules[rule_id]])
-                assert_fast(self, time.monotonic() - start, 2.0)
+                assert_fast(self, partial(self.time_rule, rules[rule_id], root), 2.0)
+
+    @staticmethod
+    def time_rule(rule, root):
+        project = Project(root=root, platforms=ALL_PLATFORMS, files=safety.walk(root))
+        return seconds(lambda: engine.run(project, [rule]))
 
 
 if __name__ == "__main__":

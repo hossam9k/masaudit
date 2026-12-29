@@ -88,6 +88,8 @@ def main() -> int:
     started = time.monotonic()
     with multiprocessing.Pool() as pool:
         slow = [hit for hits in pool.imap_unordered(check, jobs) for hit in hits]
+    # A pause on a busy machine looks like a slow rule. Look again, one at a time: a slow rule is slow every time.
+    slow = [hit for rule_id, unit in sorted({(hit[0], hit[2]) for hit in slow}) for hit in check((rule_id, [unit]))]
     for rule_id, where, unit, seconds in sorted(slow):
         print(f"SLOW {rule_id}: over {seconds:.1f} s with {unit!r} repeated to {SIZE:,} bytes at the {where} of its files")
     print(f"{len(rules)} rules, {len(UNITS)} units, {len(slow)} slow, {time.monotonic() - started:.0f} s")

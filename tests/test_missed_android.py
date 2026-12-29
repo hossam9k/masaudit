@@ -6,10 +6,9 @@ file holds the levels, the words of a finding, and the time a crafted file takes
 import os
 import shutil
 import tempfile
-import time
 import unittest
 
-from helpers import assert_fast, scan_dir
+from helpers import assert_fast, scan_dir, seconds
 
 JAVA = "app/src/main/java/com/bank/"
 REPEATS = 20_000
@@ -34,9 +33,7 @@ class Missed(unittest.TestCase):
         return self.scan(rule, **{path: text})
 
     def assert_quick(self, rule, path, text):
-        start = time.perf_counter()
-        self.scan_one(rule, path, text)
-        assert_fast(self, time.perf_counter() - start, LIMIT)
+        assert_fast(self, lambda: seconds(lambda: self.scan_one(rule, path, text)), LIMIT)
 
 
 MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.bank">
