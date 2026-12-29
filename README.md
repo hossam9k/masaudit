@@ -161,7 +161,7 @@ and fix, and its OWASP IDs where they apply.
 [CI guide](https://github.com/hossam9k/masaudit/blob/main/docs/ci.md) has the complete workflow, and other CI systems:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.12.0
+- uses: hossam9k/masaudit@<commit-sha> # v0.12.1
   with:
     app-type: banking
     fail-on: high
