@@ -1,19 +1,15 @@
-# The tests on macOS, apart from ci.yml: GitHub cancels a job that waits about 15 minutes for a Mac, which
-# marks its whole run as failed. Here that can't hide the result of the other checks.
+# The tests on macOS, started by hand: Actions > macos > Run workflow, or `gh workflow run macos.yml --ref BRANCH`.
+# Not on pull requests, because GitHub is short of Macs. It cancels a job that waits about 15 minutes for one, and
+# marks the run as failed: https://github.com/actions/runner-images/issues/15291
 name: macos
 
 on:
-  pull_request:
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   test:
-    if: github.event.pull_request.user.login != 'dependabot[bot]'
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.9", "3.14"]            # the oldest and the newest; Macs are scarce
     runs-on: macos-15
     timeout-minutes: 30
     permissions:
@@ -24,22 +20,31 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: |                # the oldest and the newest
+            3.9
+            3.14
       - name: Unit tests
         working-directory: tests
         shell: bash
         # On failure, the last part of the output becomes a public annotation, so anyone can see
         # why a run failed without signing in to read the log.
         run: |
-          if ! python -m unittest -v > "$RUNNER_TEMP/unittest.txt" 2>&1; then
-            cat "$RUNNER_TEMP/unittest.txt"
-            python ../scripts/ci_annotate.py "$RUNNER_TEMP/unittest.txt"
-            exit 1
-          fi
-          tail -n 3 "$RUNNER_TEMP/unittest.txt"
+          failed=0
+          for version in 3.9 3.14; do
+            echo "Python $version"
+            if ! "python$version" -m unittest -v > "$RUNNER_TEMP/unittest.txt" 2>&1; then
+              cat "$RUNNER_TEMP/unittest.txt"
+              "python$version" ../scripts/ci_annotate.py "$RUNNER_TEMP/unittest.txt"
+              failed=1
+            fi
+            tail -n 3 "$RUNNER_TEMP/unittest.txt"
+          done
+          exit "$failed"
       - name: Zipapp builds and runs offline
         shell: bash
         run: |
-          python scripts/build_zipapp.py
-          python dist/masaudit.pyz tests/fixtures/AND-001/vulnerable --app-type banking --format json --output "$RUNNER_TEMP/report.json"
-          grep -q '"rule_id": "AND-001"' "$RUNNER_TEMP/report.json"
+          for version in 3.9 3.14; do
+            "python$version" scripts/build_zipapp.py
+            "python$version" dist/masaudit.pyz tests/fixtures/AND-001/vulnerable --app-type banking --format json --output "$RUNNER_TEMP/report-$version.json"
+            grep -q '"rule_id": "AND-001"' "$RUNNER_TEMP/report-$version.json"
+          done
