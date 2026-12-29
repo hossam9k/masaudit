@@ -7,7 +7,7 @@
     python3 scripts/benchmark_compare.py summary OUT               # findings per tool and app, shipping code only
     python3 scripts/benchmark_compare.py sample OUT N [--seed S]   # N random findings per tool, to judge by hand
 
-`--round 2` to `5` (before the subcommand) uses a later set of apps. `--buckets fix` (after `summary` or
+`--round 2` to `6` (before the subcommand) uses a later set of apps. `--buckets fix` (after `summary` or
 `sample`) keeps only masaudit's fix lists (*Fix before release*, *Fix soon*); `--buckets soft` only its *Check by
 hand* and *Hardening checklist* findings (0.6.5 and later). The default counts both, as rounds 1-3 did.
 `sample --where app` or `--where ci` draws only from app code or only from `.github/` workflows.
@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -145,7 +146,30 @@ fladder              DonutWare/Fladder                      3eb06a5385d60bf8cb1f
 simplex-chat         simplex-chat/simplex-chat              79d91e716dbb8aae80327f580aac9a6b42426466 apps                       kmp           social
 """
 
-ROUNDS = {"1": APPS_TEXT, "2": APPS2_TEXT, "3": APPS3_TEXT, "4": APPS4_TEXT, "5": APPS5_TEXT}
+# Round 6: 18 more apps, picked by what they do, before masaudit had scanned any of them, once 0.12.1's rules and the
+# fixes after it were written.
+APPS6_TEXT = """
+eudi-android         eu-digital-identity-wallet/eudi-app-android-wallet-ui a1ac0bcdcc94d9df5290c5608941e10764202d6d .                          android       identity
+woocommerce-android  woocommerce/woocommerce-android        0a7532dba46d6ba4c2ee8fc6b751eb550db3aa23 .                          android       ecommerce
+simplenote-android   Automattic/simplenote-android          2e064cd844526325e9553cf3cb3c333574442b08 .                          android       general
+owntracks-android    owntracks/android                      3636b13fb0d12d1911e3ac62b5b900a81c3daec5 .                          android       general
+davx5                bitfireAT/davx5-ose                    95276238ef5de7e3295450c63288e39bd890b0e8 .                          android       general
+freeotp-android      freeotp/freeotp-android                8ad601d1ecb5599e5e3bf4651ede20471dddfce3 .                          android       identity
+eudi-ios             eu-digital-identity-wallet/eudi-app-ios-wallet-ui acaf8282f234651fe0415a8deb0b685a80756290 .                          ios           identity
+loop                 LoopKit/Loop                           4a46cbb3d742b5ab132286713b201108539525c7 .                          ios           health
+bookplayer           TortugaPower/BookPlayer                d4937094b7f7fadfe6af230828e8ebd72f463abe .                          ios           content
+wordpress-ios        wordpress-mobile/WordPress-iOS         4a9153e06d15a307aa272c286c1ff77e0d997e46 .                          ios           content
+safe-mobile          safe-global/safe-wallet-monorepo       fc60322d8486e594d593701eb3f5e90fd0381234 apps/mobile                react-native  banking
+chatwoot-mobile      chatwoot/chatwoot-mobile-app           2d49c8ad346a31923406dc3f5b4aa80cb71c0787 .                          react-native  social
+coopcycle            coopcycle/coopcycle-app                0de4b88594eaa540dd9f473efa2ea4bfba9e6010 .                          react-native  ecommerce
+yubioath             Yubico/yubioath-flutter                a4499a0939aaf578223c37f0adc0d7be05d97fb2 .                          flutter       identity
+finamp               jmshrv/finamp                          b5747c28f88ec0e296e3e1c5675239858469696e .                          flutter       content
+zulip-flutter        zulip/zulip-flutter                    e822dcfcf15d6ec4b1cc5aa53a0e42aa439cd31f .                          flutter       social
+mifos-wallet         openMF/mobile-wallet                   aadd0616dadc305166d30d9880a9ab233e5284f5 .                          kmp           banking
+droidkaigi           DroidKaigi/conference-app-2025         07b46e6585ea6bdafe8a52142d1dd456fddda387 .                          kmp           content
+"""
+
+ROUNDS = {"1": APPS_TEXT, "2": APPS2_TEXT, "3": APPS3_TEXT, "4": APPS4_TEXT, "5": APPS5_TEXT, "6": APPS6_TEXT}
 _ROUND = ["1"]                                   # the round in use, set from --round
 
 TOOLS = ("masaudit", "mobsfscan", "semgrep", "rnsec")
@@ -188,18 +212,23 @@ def _run(cmd: List[str], cwd: Optional[str] = None, env: Optional[dict] = None, 
         return -1
 
 
+def _fetch_app(directory: str, folder: str, repo: str, commit: str) -> str:
+    path = os.path.join(directory, folder)
+    if not os.path.isdir(path):
+        os.makedirs(path)
+        subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+        subprocess.run(["git", "remote", "add", "origin", f"https://github.com/{repo}.git"], cwd=path, check=True)
+    env = {**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}
+    subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", commit], cwd=path, check=True, env=env)
+    subprocess.run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=path, check=True, env=env)
+    return f"{folder:22} {commit[:12]}"
+
+
 def fetch(directory: str) -> int:
     os.makedirs(directory, exist_ok=True)
-    for folder, repo, commit, _sub, _kind in _apps():
-        path = os.path.join(directory, folder)
-        if not os.path.isdir(path):
-            os.makedirs(path)
-            subprocess.run(["git", "init", "-q"], cwd=path, check=True)
-            subprocess.run(["git", "remote", "add", "origin", f"https://github.com/{repo}.git"], cwd=path, check=True)
-        env = {**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}
-        subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", commit], cwd=path, check=True, env=env)
-        subprocess.run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=path, check=True)
-        print(f"{folder:22} {commit[:12]}")
+    with ThreadPoolExecutor(4) as pool:
+        for line in pool.map(lambda app: _fetch_app(directory, *app[:3]), _apps()):
+            print(line, flush=True)
     return 0
 
 

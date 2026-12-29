@@ -9,7 +9,7 @@ import unittest
 from fake_secrets import FAKES
 from helpers import FIXTURES, scan_dir
 from masaudit import carddata, safety
-from masaudit.detectors import cross
+from masaudit.detectors import cross_code, cross_resilience
 
 
 def _scopes(rule_id, variant):
@@ -147,26 +147,26 @@ class Stability(unittest.TestCase):
 class Structure(unittest.TestCase):
     def test_enclosing_function_skips_control_blocks(self):
         code = "fun derive(p: String) {\n    if (p.isEmpty()) {\n        val x = 1\n    }\n}\n"
-        start, end, head = cross._enclosing_function(code, code.index("val x"), "A.kt")
-        self.assertEqual(cross._function_name(head), "derive")
+        start, end, head = cross_code._enclosing_function(code, code.index("val x"), "A.kt")
+        self.assertEqual(cross_code._function_name(head), "derive")
         self.assertEqual(code[start], "{")
 
     def test_java_method_head(self):
         code = "class A {\n  byte[] decrypt(byte[] in) throws Exception {\n    for (int i = 0; i < 2; i++) {\n" \
                "      x();\n    }\n  }\n}\n"
-        _s, _e, head = cross._enclosing_function(code, code.index("x();"), "A.java")
-        self.assertEqual(cross._function_name(head), "decrypt")
+        _s, _e, head = cross_code._enclosing_function(code, code.index("x();"), "A.java")
+        self.assertEqual(cross_code._function_name(head), "decrypt")
 
     def test_fixed_buffer_filled_by_arraycopy_is_not_literal(self):
         code = ("byte[] a() { byte[] nonce = getSecretBytes(12); use(nonce); }\n"
                 "byte[] b(byte[] in) { byte[] nonce = new byte[12]; System.arraycopy(in, 0, nonce, 0, 12); "
                 "use(nonce); }\n")
-        self.assertFalse(cross._var_is_literal(code, "nonce", code.index("use(nonce)", 60), "A.java"))
-        self.assertFalse(cross._var_is_literal(code, "nonce", code.index("use(nonce)"), "A.java"))
+        self.assertFalse(cross_code._var_is_literal(code, "nonce", code.index("use(nonce)", 60), "A.java"))
+        self.assertFalse(cross_code._var_is_literal(code, "nonce", code.index("use(nonce)"), "A.java"))
 
     def test_zero_buffer_never_written_is_literal(self):
         code = "fun a(key: SecretKey) {\n    val iv = ByteArray(16)\n    init(key, IvParameterSpec(iv))\n}\n"
-        self.assertTrue(cross._var_is_literal(code, "iv", code.index("IvParameterSpec"), "A.kt"))
+        self.assertTrue(cross_code._var_is_literal(code, "iv", code.index("IvParameterSpec"), "A.kt"))
 
 
 def _severities(rule_id, variant):
@@ -210,16 +210,16 @@ class AuditedSeverity(unittest.TestCase):
 class DebuggerEvidence(unittest.TestCase):
     def test_watchdog_and_debug_only_checks_are_not_evidence(self):
         text = "if (!uiRan && !Debug.isDebuggerConnected()) report()"
-        m = cross.DEBUGGER_ANDROID.search(text)
-        self.assertFalse(cross._real_debugger_check("app/src/main/java/A.kt", text, m))
+        m = cross_resilience.DEBUGGER_ANDROID.search(text)
+        self.assertFalse(cross_resilience._real_debugger_check("app/src/main/java/A.kt", text, m))
         text = "val attached = Debug.isDebuggerConnected()"
-        self.assertTrue(cross._real_debugger_check("app/src/main/java/A.kt", text, cross.DEBUGGER_ANDROID.search(text)))
-        self.assertFalse(cross._real_debugger_check("anrs/anrs-impl/src/main/java/AnrSupervisor.kt", text,
-                                                    cross.DEBUGGER_ANDROID.search(text)))
+        self.assertTrue(cross_resilience._real_debugger_check("app/src/main/java/A.kt", text, cross_resilience.DEBUGGER_ANDROID.search(text)))
+        self.assertFalse(cross_resilience._real_debugger_check("anrs/anrs-impl/src/main/java/AnrSupervisor.kt", text,
+                                                    cross_resilience.DEBUGGER_ANDROID.search(text)))
         objc = "#ifdef DEBUG\nBOOL f(void) { return p_flag & P_TRACED; }\n#endif\nint g;\n"
-        self.assertFalse(cross._real_debugger_check("Utils.m", objc, cross.DEBUGGER_IOS.search(objc)))
+        self.assertFalse(cross_resilience._real_debugger_check("Utils.m", objc, cross_resilience.DEBUGGER_IOS.search(objc)))
         release = "#ifndef DEBUG\nBOOL f(void) { return p_flag & P_TRACED; }\n#endif\n"
-        self.assertTrue(cross._real_debugger_check("Utils.m", release, cross.DEBUGGER_IOS.search(release)))
+        self.assertTrue(cross_resilience._real_debugger_check("Utils.m", release, cross_resilience.DEBUGGER_IOS.search(release)))
 
 
 class _LogFiles(unittest.TestCase):

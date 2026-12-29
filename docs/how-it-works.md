@@ -38,7 +38,8 @@ only to listed app types.
 2. **How severe is it here?** The rule's severity is the starting point (a detector can rate one hit
    higher or lower, and the finding says why). A finding in code that
    usually doesn't ship is lowered: two levels in debug code, four in tests and in Gradle modules no
-   shipped mobile app uses. A card number or password passed to the app's own logger counts as debug code when that logger
+   shipped mobile app uses, such as a multiplatform module's desktop or web code. masaudit works out debug conditions
+   instead of looking for the word: `if (BuildConfig.DEBUG)` is debug code, `if (BuildConfig.DEBUG || force)` ships. A card number or password passed to the app's own logger counts as debug code when that logger
    writes only in a debug build (`AppLog.d` that logs under `if (BuildConfig.DEBUG)`). masaudit reads the Gradle module graph from the app modules that are the
    product: a module reached only through debug or test dependencies counts as debug or test code, and a
    demo app, test harness, desktop app, or module nothing depends on counts as *unshipped*. When the

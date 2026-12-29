@@ -9,8 +9,8 @@ import unittest
 import helpers
 
 from helpers import ALL_PLATFORMS  # noqa: F401  (sets sys.path)
-from masaudit import engine, lexer, profile, safety
-from masaudit.detectors import android
+from masaudit import context, engine, lexer, profile, safety
+from masaudit.detectors import android_modules
 from masaudit.model import Project
 from masaudit.parsers import gradle, proguard, xmlsafe
 
@@ -94,7 +94,7 @@ class ScopeFromVariants(unittest.TestCase):
 
     def test_scope(self):
         project = Project(root=self.tmp, platforms=["android"], files=safety.walk(self.tmp))
-        ctx = engine.Context(project)
+        ctx = context.Context(project)
         expected = {
             "app/src/main/AndroidManifest.xml": "main",
             "app/src/play/AndroidManifest.xml": "main",
@@ -114,7 +114,7 @@ class ScopeFromVariants(unittest.TestCase):
         }
         for path, scope in expected.items():
             with self.subTest(path=path):
-                self.assertEqual(android._scope(ctx, path), scope)
+                self.assertEqual(android_modules._scope(ctx, path), scope)
 
 
 class ShipGraph(unittest.TestCase):
@@ -169,7 +169,7 @@ class ShipGraph(unittest.TestCase):
 
     def _ctx(self, platforms=("android", "ios", "kmp")):
         project = Project(root=self.tmp, platforms=list(platforms), files=safety.walk(self.tmp))
-        return engine.Context(project)
+        return context.Context(project)
 
     def test_scopes(self):
         ctx = self._ctx()
@@ -180,7 +180,7 @@ class ShipGraph(unittest.TestCase):
             "feature/home-demo": "unshipped", "demo-only": "unshipped", "autofill/e2e-app": "unshipped",
             "unused": "unshipped",
         }
-        scopes = android._module_scopes(ctx)
+        scopes = android_modules._module_scopes(ctx)
         for module, scope in expected.items():
             with self.subTest(module=module):
                 self.assertEqual(scopes.get(module), scope)
@@ -192,7 +192,7 @@ class ShipGraph(unittest.TestCase):
     def test_dynamic_wiring_decides_only_demo_apps(self):
         self._write_text("app/build.gradle.kts", self.FILES["app/build.gradle.kts"]
                          + 'listOf("auth", "home").forEach { dependencies { implementation(project(":feature:$it")) } }\n')
-        scopes = android._module_scopes(self._ctx())
+        scopes = android_modules._module_scopes(self._ctx())
         self.assertEqual(scopes.get("feature/home-demo"), "unshipped")
         self.assertEqual(scopes.get("autofill/e2e-app"), "unshipped")
         self.assertEqual(scopes.get("debug-menu"), "debug")         # what 0.6.5 already decided
@@ -204,7 +204,7 @@ class ShipGraph(unittest.TestCase):
     def test_no_product_app_decides_nothing(self):
         for rel in ("app/build.gradle.kts",):
             os.remove(os.path.join(self.tmp, rel))
-        self.assertEqual(android._module_scopes(self._ctx(platforms=("android",))), {})
+        self.assertEqual(android_modules._module_scopes(self._ctx(platforms=("android",))), {})
 
     def test_calibration_reason(self):
         r = engine.load_rules()
@@ -223,7 +223,7 @@ class ShipGraph(unittest.TestCase):
         self._write_text("build-logic/src/main/kotlin/BuildTypes.kt",
                          'object BuildTypes { const val LEAK_CANARY = "leakCanary" }\n')
         ctx = self._ctx(platforms=("android",))
-        self.assertEqual(android._variant_kind(ctx, "app", "leakCanary"), "debug")
+        self.assertEqual(android_modules._variant_kind(ctx, "app", "leakCanary"), "debug")
 
     def test_what_else_ships(self):
         # An app applied through a convention plugin, wired to a module from an included build's convention code.
@@ -239,7 +239,7 @@ class ShipGraph(unittest.TestCase):
         # An Xcode project kept in a Kotlin Multiplatform module folder.
         self._write_text("unused/Demo.xcodeproj/project.pbxproj", "// !$*UTF8*$!\n")
         ctx = self._ctx()
-        scopes = android._module_scopes(ctx)
+        scopes = android_modules._module_scopes(ctx)
         self.assertNotIn("app", scopes)
         self.assertNotIn("wakeword", scopes)
         self.assertNotIn("packages/rn-alarm/android", scopes)
@@ -250,13 +250,13 @@ class ShipGraph(unittest.TestCase):
     def test_application_id_makes_an_app(self):
         self._write_text("app/build.gradle.kts", 'plugins { id("acme.app") }\nandroid { defaultConfig { applicationId = "com.acme" } }\n'
                          "dependencies { implementation(projects.core) }\n")
-        scopes = android._module_scopes(self._ctx())
+        scopes = android_modules._module_scopes(self._ctx())
         self.assertNotIn("core", scopes)
         self.assertEqual(scopes.get("feature/home"), "unshipped")
 
     def test_test_client_app_in_an_integration_folder(self):
         self._write_text("integration/wearCredentialProviderApp/build.gradle.kts", 'plugins { id("com.android.application") }\n')
-        self.assertEqual(android._module_scopes(self._ctx()).get("integration/wearCredentialProviderApp"), "unshipped")
+        self.assertEqual(android_modules._module_scopes(self._ctx()).get("integration/wearCredentialProviderApp"), "unshipped")
 
     def test_backup_turned_off_by_a_shipped_library(self):
         def scan():

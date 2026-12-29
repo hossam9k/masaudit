@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 from helpers import FIXTURES
-from masaudit import cli, profile
+from masaudit import cli, context, engine, profile
 from masaudit.model import SEVERITY_RANK
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -620,6 +620,52 @@ class ImportSarif(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Couldn't write the baseline", err)
         self.assertNotIn("internal error", err)
+
+
+class BrokenRule(unittest.TestCase):
+    """A crash in one rule: every other finding is still reported, and the run never passes."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        engine._import_detectors()
+
+        def crash(ctx, rule):
+            yield context.Hit("before-the-crash.kt", 1, "x", "found before the crash")
+            raise IndexError("text from the scanned project")
+        patched = mock.patch.dict(context.DETECTORS, {"android_debuggable": crash})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.whole = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "acme-wallet")
+
+    def test_the_other_findings_are_reported_and_the_exit_code_is_2(self):
+        code, out, err = run_cli(self.whole, "--app-type", "banking", "--format", "json", "--fail-on", "none")
+        self.assertEqual(code, 2)
+        self.assertIn("AND-002 (IndexError in test_cli.py line ", err)
+        self.assertNotIn("text from the scanned project", out + err)
+        data = json.loads(out)
+        self.assertFalse(data["scope"]["complete"])
+        self.assertEqual([r["rule_id"] for r in data["scope"]["rules_failed"]], ["AND-002"])
+        self.assertGreater(len({f["rule_id"] for f in data["findings"]}), 5)
+        self.assertIn("found before the crash", out)
+
+    def test_every_format_says_so(self):
+        for fmt, said in (("md", "AND-002 (Release build is debuggable) stopped because of a bug"),
+                          ("text", "INCOMPLETE: a bug in masaudit stopped AND-002"), ("sarif", "masaudit/rule-failed")):
+            with self.subTest(format=fmt):
+                code, out, _err = run_cli(self.whole, "--app-type", "banking", "--format", fmt)
+                self.assertEqual(code, 2)
+                self.assertIn(said, out)
+                if fmt == "sarif":
+                    self.assertFalse(json.loads(out)["runs"][0]["invocations"][0]["executionSuccessful"])
+
+    def test_the_baseline_is_left_alone(self):
+        path = os.path.join(self.dir, "b.json")
+        code, _out, err = run_cli(self.whole, "--app-type", "banking", "--format", "json", "--update-baseline",
+                                  "--baseline", path)
+        self.assertEqual(code, 2)
+        self.assertIn("The baseline wasn't changed", err)
+        self.assertFalse(os.path.exists(path))
 
 
 class Subprocess(unittest.TestCase):

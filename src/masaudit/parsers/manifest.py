@@ -20,7 +20,7 @@ def parse(text: str) -> Optional[Element]:
 
 def is_placeholder(value: Optional[str]) -> bool:
     """`${applicationId}`-style manifest placeholders: the real value is decided at build time."""
-    return bool(value) and "${" in value
+    return "${" in (value or "")
 
 
 def is_removed(el: Element) -> bool:

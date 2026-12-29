@@ -14,14 +14,14 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Dict, FrozenSet, Iterable, Iterator, Optional, Set, Tuple
+from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Pattern, Set, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import call_args, imports, js_files, memo
+from masaudit.detectors.reactnative import call_args, imports, js_files
 from masaudit.detectors.rn_storage import dotfiles, looks_secret, package_dirs
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, text_memo
 
@@ -51,7 +51,7 @@ def _console_stripping(ctx: Context) -> Tuple[bool, FrozenSet[str]]:
                 if ex:
                     kept |= set(re.findall(r"['\"](\w+)['\"]", ex.group(1)))
         return stripped, frozenset(kept)
-    return memo(ctx, "rn003:console", build)
+    return ctx.memo("rn003:console", build)
 
 
 _CONSOLE = re.compile(r"(?<![\w$.])console\s*\.\s*(log|info|debug|warn|error|trace|dir)\s*\(")
@@ -214,7 +214,7 @@ def trust_any_cert(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if scope_of(path) == "test":
             continue
         raw = ctx.text(path) or ""
-        checks = []
+        checks: List[Tuple[Pattern[str], Tuple[str, ...], str]] = []
         if "disableAllSecurity" in raw and any(m in raw for m in _SSL_PINNING):
             checks.append((_DISABLE_ALL, _SSL_PINNING,
                            "`disableAllSecurity: true` makes react-native-ssl-pinning accept any certificate, so "

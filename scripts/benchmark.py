@@ -22,7 +22,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from masaudit import detect, engine, profile, safety  # noqa: E402
+from masaudit import context, detect, engine, profile, safety  # noqa: E402
 from masaudit.model import Project  # noqa: E402
 
 
@@ -46,14 +46,14 @@ def main() -> int:
 
     # Time every detector and pattern rule by wrapping what engine.run calls.
     engine._import_detectors()
-    for name, fn in list(engine._DETECTORS.items()):
+    for name, fn in list(context.DETECTORS.items()):
         def timed(ctx, rule, _fn=fn):
             start = time.perf_counter()
             try:
                 return list(_fn(ctx, rule))
             finally:
                 per_rule[rule.id] += time.perf_counter() - start
-        engine._DETECTORS[name] = timed
+        context.DETECTORS[name] = timed
     run_pattern = engine.run_pattern
 
     def timed_pattern(ctx, rule):

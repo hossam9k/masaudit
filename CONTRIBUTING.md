@@ -12,15 +12,17 @@ Thanks for helping. The most useful contributions, in order:
 Read [docs/writing-rules.md](docs/writing-rules.md), then:
 
 1. Add an entry to `src/masaudit/rules/<platform>.json` with the next free ID for that platform.
-2. Add a `pattern`, or a detector in `src/masaudit/detectors/<platform>.py` (React Native: `reactnative.py`
-   and `rn_*.py`).
+2. Add a `pattern`, or a detector in the `src/masaudit/detectors/` file for its topic, such as `android_storage.py`
+   or `cross_logging.py` ([which file](docs/writing-rules.md#which-file)).
 3. Add `tests/fixtures/<RULE-ID>/vulnerable/`, `clean/` (near-misses that must not fire), and `expected.json`.
 4. Run the tests and regenerate the derived files:
 
 ```bash
 cd tests && python3 -m unittest -q && cd ..
 python3 scripts/generate.py
-uvx ruff@0.17.1 check src tests fuzz scripts   # the linter CI runs
+uvx ruff@0.17.8 check src tests fuzz scripts   # the linter CI runs
+uvx mypy@2.5.0                                 # the type checker CI runs
+python3 fuzz/slow_inputs.py [RULE-ID ...]       # no crafted file may make a rule slow
 python3 scripts/benchmark.py [DIR] -n 3         # per-rule timings, before and after a detector change
 ```
 

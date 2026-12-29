@@ -150,6 +150,8 @@ class Project:
     files: List[str]                   # repo-relative paths that passed safety checks
     unknowns: List[str] = field(default_factory=list)      # things the scanner could not decide
     undecided: Dict[str, str] = field(default_factory=dict)  # rule id -> why it couldn't decide
+    # Rules that crashed, as rule id -> the error: a bug in masaudit. The report still comes out, marked incomplete.
+    failed: Dict[str, str] = field(default_factory=dict)
     exclude: List[str] = field(default_factory=list)        # the config's `exclude` globs
     # Files of a scanned type that weren't read, as (path, reason): left out by the walk for safety, or found
     # unreadable (binary content, say) when a rule opened them. An incomplete scan never looks clean.

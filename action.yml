@@ -67,12 +67,14 @@ runs:
           *) echo "::error title=masaudit::fail-on-incomplete must be true, false, or empty, not '$MASAUDIT_FAIL_ON_INCOMPLETE'."
              exit 2 ;;
         esac
+        rm -f masaudit.sarif             # so the check below can't mistake an old file for this scan's
         masaudit "${type_args[@]}" "${baseline_args[@]}" "${fail_args[@]}" \
           --format sarif --output masaudit.sarif -- "$MASAUDIT_PATH"
         rc=$?
         if [ "$rc" -ge 2 ]; then
           echo "::error title=masaudit::The scan failed (exit code $rc). See the message above."
-          exit "$rc"
+          # A crash in one rule still leaves a report, marked incomplete: upload it, and fail the job at the end.
+          if [ ! -s masaudit.sarif ]; then exit "$rc"; fi
         fi
         # SARIF paths are relative to the scanned folder; code scanning resolves them from the checkout.
         python3 -I - "$MASAUDIT_PATH" masaudit.sarif <<'PY'

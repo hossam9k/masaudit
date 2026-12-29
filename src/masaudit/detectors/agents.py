@@ -27,7 +27,8 @@ from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 
 from masaudit import safety
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
+from masaudit.textscan import markup_comments
 from masaudit.model import Rule
 from masaudit.parsers import gradle, workflows
 
@@ -69,7 +70,7 @@ def settings_files(ctx: Context) -> List[str]:
 
 # ---------------------------------------------------------------------------- reading
 
-_JSONC_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.DOTALL)
+_JSONC_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?(?:\*/|\Z)|,(?=\s*[}\]])', re.DOTALL)
 
 
 def load_jsonc(text: Optional[str]) -> object:
@@ -261,7 +262,8 @@ def _codex_servers(path: str, text: str) -> Iterator[Server]:
 
 
 def _command_line(server: dict) -> Tuple[str, List[str]]:
-    command = server.get("command") if isinstance(server.get("command"), str) else ""
+    value = server.get("command")
+    command = value if isinstance(value, str) else ""
     args = _strings(server.get("args"))
     if command and not args and " " in command.strip():
         parts = command.split()                             # "npx -y some-server" written as one string
@@ -318,6 +320,7 @@ def _first_operand(args: List[str], value_flags: set) -> Tuple[Optional[str], Li
 def unpinned_package(command: str, args: List[str]) -> Optional[Tuple[str, str]]:
     """(package, how to pin it) when a launcher would fetch a package or image that isn't pinned; else None."""
     base = re.split(r"[\\/]", command.strip())[-1].lower() if command else ""
+    spec: Optional[str]
     if base in _DLX and args[:1] == ["dlx"]:
         base, args = "npx", args[1:]
     if base in _NPX:
@@ -503,7 +506,6 @@ def agent_hidden_text(ctx: Context, rule: Rule) -> Iterable[Hit]:
 # ---------------------------------------------------------------------------- CI-012 hidden instructions
 
 # Markdown that doesn't render: HTML comments and link-reference "comments" (`[//]: # (text)`).
-_HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
 _REF_COMMENT = re.compile(r"(?m)^\[(?://|comment|_)\]:\s*#\s*(?:\((.{0,2000}?)\)|\"(.{0,2000}?)\")\s*$")
 _DIRECTIVE = re.compile(
     r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier|"
@@ -520,7 +522,7 @@ _DIRECTIVE = re.compile(
     r"|\b(?:add|insert)\b[^.\n]{0,60}\b(?:backdoor|hidden\s+(?:account|user|endpoint)|test\s+account\s+with)")
 
 
-def hidden_directive(comment: str) -> Optional["re.Match[str]"]:
+def hidden_directive(comment: str) -> Optional[re.Match[str]]:
     """Where an unrendered comment gives the agent a suspicious order, or None."""
     return _DIRECTIVE.search(comment)
 
@@ -531,20 +533,18 @@ def agent_hidden_instructions(ctx: Context, rule: Rule) -> Iterable[Hit]:
         text = ctx.text(path)
         if not text or ("<!--" not in text and "]:" not in text):
             continue
-        for regex in (_HTML_COMMENT, _REF_COMMENT):
-            for m in regex.finditer(text):
-                group = next((i for i in range(1, (m.lastindex or 0) + 1) if m.group(i)), 0)
-                if not group:
-                    continue
-                d = hidden_directive(m.group(group))
-                if d is None:
-                    continue
-                at = m.start(group) + d.start()             # the line of the order, inside a long comment
-                line = text.count("\n", 0, at) + 1
-                said = re.sub(r"\s+", " ", m.group(group)[d.start():d.start() + 120].split("\n")[0]).strip()
-                yield Hit(path, line, ctx.snippet(path, line),
-                          f"A comment that GitHub and Markdown viewers don't show, but the agent reads, says "
-                          f"\"{safety.mask(said)}\". Check who added it and why.", scope=SCOPE)
+        comments = [(start + 4, end - 3) for start, end in markup_comments(text)]
+        comments += [m.span(m.lastindex) for m in _REF_COMMENT.finditer(text) if m.lastindex]
+        for start, end in comments:
+            d = hidden_directive(text[start:end])
+            if d is None:
+                continue
+            at = start + d.start()                          # the line of the order, inside a long comment
+            line = ctx.line_of(text, at)
+            said = re.sub(r"\s+", " ", text[at:min(end, at + 120)].split("\n")[0]).strip()
+            yield Hit(path, line, ctx.snippet(path, line),
+                      f"A comment that GitHub and Markdown viewers don't show, but the agent reads, says "
+                      f"\"{safety.mask(said)}\". Check who added it and why.", scope=SCOPE)
 
 
 # ---------------------------------------------------------------------------- CI-013 agent runs unchecked
@@ -559,7 +559,7 @@ def agent_permissions(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if data is None:
             continue
         text = ctx.text(path) or ""
-        perms = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
+        perms = safety.as_dict(data.get("permissions"))
         if perms.get("defaultMode") == "bypassPermissions":
             line = _line_after(text, '"permissions"', '"bypassPermissions"')
             yield Hit(path, line, ctx.snippet(path, line),
@@ -713,7 +713,7 @@ def _runs_download(command: str) -> bool:
 _SHELL_SCRIPTS = (".sh", ".bash", ".zsh", ".ps1")
 
 
-def _script_hits(ctx: Context, folder: "re.Pattern[str]", message: str) -> Iterator[Hit]:
+def _script_hits(ctx: Context, folder: re.Pattern[str], message: str) -> Iterator[Hit]:
     for path in ctx.files(*safety.AGENT_SCRIPT_SUFFIXES):
         if not folder.search(path):
             continue
@@ -779,11 +779,11 @@ def automatic_commands(ctx: Context) -> Iterator[Command]:
             text = ctx.text(path) or ""
             lines = safety.lines(text)
             for parts, line, entries in codex_tables(text):
-                command = entries.get("command")
-                if parts[0] == "hooks" and isinstance(command, str):
+                hook = entries.get("command")
+                if parts[0] == "hooks" and isinstance(hook, str):
                     rest = lines[line:line + _TOML_LIST_LINES]
                     line += next((i for i, t in enumerate(rest, start=1) if t.lstrip().startswith("command")), 0)
-                    yield Command(path, line, "A hook", command, [])
+                    yield Command(path, line, "A hook", hook, [])
     for path, data in _claude_front_matter(ctx):
         line = data.key_lines.get("hooks", 0) + 1
         for command, args in _hook_commands(data.get("hooks")):

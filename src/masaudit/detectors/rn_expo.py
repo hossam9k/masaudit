@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""React Native and Expo evidence for the native Android and iOS rules (android.py and ios.py use it).
+"""React Native and Expo evidence for the native Android and iOS rules (the Android and iOS modules use it).
 
 No detector is registered here. Two kinds of help:
 
@@ -17,7 +17,6 @@ explicit `key: true` settings only, and a rule that needs a default notes it as 
 from __future__ import annotations
 
 import itertools
-import json
 import posixpath
 import re
 from dataclasses import dataclass
@@ -26,7 +25,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from masaudit import safety
 from masaudit.detect import depends_on, scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.engine import Context
+from masaudit.context import Context
 from masaudit.textscan import bracket_match, holds_any
 
 UNKNOWN = rn.UNKNOWN
@@ -36,7 +35,7 @@ has_dep = rn.has_dep
 
 def is_rn_app(ctx: Context) -> bool:
     """A React Native app: the RN platform was detected and a package.json depends on react-native or expo."""
-    return bool(rn.memo(ctx, "rnx:app", lambda: rn.is_react_native(ctx) and rn.has_dep(ctx, "react-native", "expo")))
+    return bool(ctx.memo("rnx:app", lambda: rn.is_react_native(ctx) and rn.has_dep(ctx, "react-native", "expo")))
 
 
 def js_sources(ctx: Context, needles: Tuple[str, ...]) -> Iterator[Tuple[str, str, str]]:
@@ -64,12 +63,12 @@ def args_of(blank: str, paren: int) -> List[Tuple[int, int]]:
     return rn.call_args(blank, paren)
 
 
-def dep_matching(ctx: Context, pattern: "re.Pattern[str]") -> Optional[str]:
+def dep_matching(ctx: Context, pattern: re.Pattern[str]) -> Optional[str]:
     """The first package.json dependency whose name matches (search, not fullmatch)."""
     return next((name for name in sorted(rn.package_deps(ctx)) if pattern.search(name)), None)
 
 
-def js_evidence(ctx: Context, key: str, pattern: "re.Pattern[str]", needles: Tuple[str, ...],
+def js_evidence(ctx: Context, key: str, pattern: re.Pattern[str], needles: Tuple[str, ...],
                 keep_strings: bool = False) -> Optional[Tuple[str, int]]:
     """The first match of `pattern` in shipping JS/TS (comments blanked; strings too unless keep_strings).
     Every match must contain one of `needles`."""
@@ -80,7 +79,7 @@ def js_evidence(ctx: Context, key: str, pattern: "re.Pattern[str]", needles: Tup
             if m is not None:
                 return path, ctx.line_of(text, m.start())
         return None
-    return rn.memo(ctx, "rnx:ev:" + key, find)
+    return ctx.memo("rnx:ev:" + key, find)
 
 
 # ---------------------------------------------------------------------------- pinning
@@ -102,7 +101,7 @@ def pinning_call(ctx: Context) -> Optional[Tuple[str, int]]:
             if m is not None:
                 return path, ctx.line_of(blank, m.start())
         return None
-    return rn.memo(ctx, "rnx:pinning", find)
+    return ctx.memo("rnx:pinning", find)
 
 
 @dataclass
@@ -149,7 +148,7 @@ def js_pin_sets(ctx: Context) -> List[JsPinSet]:
                         out.append(JsPinSet(path, ctx.line_of(code, hm.start()), hm.group(1) or hm.group(2), pins, exp))
                     i = body_end + 1
         return out
-    return rn.memo(ctx, "rnx:pinsets", find)
+    return ctx.memo("rnx:pinsets", find)
 
 
 # ---------------------------------------------------------------------------- Keychain options
@@ -190,7 +189,7 @@ _WRITE_CALL = re.compile(r"(?<![\w$])(?:([A-Za-z_$][\w$]{0,60})\s*\.\s*)?(setGen
                          r"|setItemAsync|setItem)\s*\(")
 
 
-def _default_write(blank: str, code: str, m: "re.Match[str]", index: int, key: str) -> bool:
+def _default_write(blank: str, code: str, m: re.Match[str], index: int, key: str) -> bool:
     """Whether this write call leaves the accessibility class to the library default: no options argument,
     or a literal options object without `key` and without a spread."""
     args = args_of(blank, m.end() - 1)
@@ -235,17 +234,17 @@ def keychain_uses(ctx: Context) -> List[KeychainUse]:
                                                "react-native-keychain", rn.in_dev(code, blank, m.start())))
             if secure:
                 for m in _EXPO_ACCESSIBLE.finditer(blank):
-                    owner, name = m.group(1), m.group(2)
-                    if (owner and owner not in secure) or (not owner and name not in secure) \
+                    module_alias, name = m.group(1), m.group(2)
+                    if (module_alias and module_alias not in secure) or (not module_alias and name not in secure) \
                             or name not in _RNK_NAMES:
                         continue
                     out.append(KeychainUse(path, ctx.line_of(blank, m.start()), _RNK_NAMES[name],
                                            "expo-secure-store", rn.in_dev(code, blank, m.start())))
             # A write counts only through a name imported from one of the two modules.
             for m in itertools.islice(_WRITE_CALL.finditer(blank) if keychain or secure else (), MAX_CALLS):
-                owner, fn = m.group(1), m.group(2)
-                if owner:
-                    module = mods.get(owner, ("", ""))
+                module_alias, fn = m.group(1), m.group(2)
+                if module_alias:
+                    module = mods.get(module_alias, ("", ""))
                     if module[1] not in ("*", "default"):
                         continue
                     module_name = module[0]
@@ -262,7 +261,7 @@ def keychain_uses(ctx: Context) -> List[KeychainUse]:
                                                rn.in_dev(code, blank, m.start()), "WHEN_UNLOCKED"))
                         break
         return out
-    return rn.memo(ctx, "rnx:keychain", find)
+    return ctx.memo("rnx:keychain", find)
 
 
 # ---------------------------------------------------------------------------- Expo config
@@ -313,7 +312,7 @@ class ExpoApp:
 
     def mentions(self, key: str) -> bool:
         """Whether a computed app.config.js/ts names this key (it may override the JSON value)."""
-        return bool(self.dynamic) and key in self.dynamic
+        return key in (self.dynamic or "")
 
     def js_flag(self, key: str) -> Optional[Tuple[bool, int]]:
         """An explicit `key: true|false` in a computed app.config.js/ts: (value, line)."""
@@ -328,7 +327,7 @@ class ExpoApp:
 _LOCAL_PLUGIN = re.compile(r"['\"](\.{1,2}/[\w./-]{1,200})['\"]")
 
 
-def config_mentions(ctx: Context, app: ExpoApp, pattern: "re.Pattern[str]") -> bool:
+def config_mentions(ctx: Context, app: ExpoApp, pattern: re.Pattern[str]) -> bool:
     """Whether the computed app config, or a local config plugin it names ('./plugins/withX.js'), matches."""
     texts: List[str] = []
     dyn_path = next((p for p in ctx.files(*(n for n in _CONFIG_NAMES if not n.endswith(".json")))
@@ -344,15 +343,6 @@ def config_mentions(ctx: Context, app: ExpoApp, pattern: "re.Pattern[str]") -> b
                 texts.append(ctx.code(cand, True) or "")
                 break
     return any(pattern.search(t) for t in texts)
-
-
-def _json(text: Optional[str]) -> Any:
-    if not text or len(text) > safety.MAX_FILE_BYTES:
-        return None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
 
 
 def expo_app(ctx: Context) -> Optional[ExpoApp]:
@@ -375,7 +365,7 @@ def expo_app(ctx: Context) -> Optional[ExpoApp]:
                                  and c.endswith((".js", ".ts", ".mjs", ".cjs"))), None)
             dynamic = ctx.code(dynamic_path, False) if dynamic_path else None
             if path.endswith(".json"):
-                data = _json(ctx.text(path))
+                data = safety.parse_json(ctx.text(path))
                 if not isinstance(data, dict):
                     continue
                 if isinstance(data.get("expo"), dict):
@@ -386,7 +376,7 @@ def expo_app(ctx: Context) -> Optional[ExpoApp]:
             if expo_dep:
                 return ExpoApp(path, {}, False, dynamic, folder, ctx.code(path, True) or "")
         return None
-    return rn.memo(ctx, "rnx:expo", find)
+    return ctx.memo("rnx:expo", find)
 
 
 def _has_folder(ctx: Context, folder: str) -> bool:
@@ -444,7 +434,7 @@ _HTML_KEY = re.compile(r"[{,]\s*html\s*(?=[,:}])")
 _BASE_URL = re.compile(r"[{,]\s*baseUrl\s*(?=[,:}])")
 
 
-def _inline_html(code: str, el: "rn.Element") -> bool:
+def _inline_html(code: str, el: rn.Element) -> bool:
     """`source={{ html }}` with no `baseUrl`, or a wrapper given `html=` and neither `source` nor `baseUrl`.
     react-native-webview then loads the HTML with an empty base URL, so the page isn't an https page.
     A spread (`{...props}`) may add a base URL, so it never counts."""
@@ -476,7 +466,7 @@ def webview_prop(ctx: Context, prop: str) -> List[WebViewProp]:
                 out.append(WebViewProp(path, ctx.line_of(code, p.start), value, text.strip(), debug, forwarded,
                                        _inline_html(code, el)))
         return out
-    return rn.memo(ctx, "rnx:webview:" + prop, find)
+    return ctx.memo("rnx:webview:" + prop, find)
 
 
 # ---------------------------------------------------------------------------- files in Documents
@@ -489,7 +479,7 @@ _FILE_WRITE = re.compile(r"\b(?:writeAsStringAsync|writeFile|appendFile|copyAsyn
                          r"|moveFile|downloadFile|writeStream|createFile)\s*\(|\.\s*(?:write|create)\s*\(")
 
 
-def documents_writes(ctx: Context, sensitive: "re.Pattern[str]") -> List[Tuple[str, int, str]]:
+def documents_writes(ctx: Context, sensitive: re.Pattern[str]) -> List[Tuple[str, int, str]]:
     """(path, line, file name) for sensitive file names that shipping JS puts in the Documents folder, in files
     that write files."""
     def find() -> List[Tuple[str, int, str]]:
@@ -505,4 +495,15 @@ def documents_writes(ctx: Context, sensitive: "re.Pattern[str]") -> List[Tuple[s
                 if name and sensitive.search(name):
                     out.append((path, ctx.line_of(code, m.start()), name))
         return out
-    return rn.memo(ctx, "rnx:docs", find)
+    return ctx.memo("rnx:docs", find)
+
+
+def dynamic_path(ctx: Context, expo: ExpoApp) -> str:
+    """The app.config.js/ts next to the Expo config (its own path when the config is computed)."""
+    if not expo.path.endswith(".json"):
+        return expo.path
+    for name in ("app.config.js", "app.config.ts", "app.config.mjs", "app.config.cjs"):
+        path = posixpath.join(expo.folder, name)
+        if path in ctx.files(name=name):
+            return path
+    return expo.path

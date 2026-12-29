@@ -19,8 +19,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from masaudit import engine, importers, lexer, safety, suppress  # noqa: E402
-from masaudit.detectors import agents, cross, flutter, ios, kmp, reactnative, rn_platform, rn_storage  # noqa: E402
+from masaudit import context, engine, importers, lexer, safety, suppress, textscan  # noqa: E402
+from masaudit.detectors import agents, cross_secrets, flutter, ios_code, kmp, reactnative, rn_platform  # noqa: E402
 from masaudit.model import Project  # noqa: E402
 from masaudit.parsers import (  # noqa: E402
     gradle, manifest, pbxproj, plist, proguard, workflows, xcconfig, xcscheme, xmlsafe,
@@ -57,7 +57,7 @@ def check_project(text: str) -> None:
     _write(_DART, text)
     _write(_KOTLIN, text)
     files = sorted(_PROJECT_FILES) + [_DART, _KOTLIN]
-    ctx = engine.Context(Project(root=_TMP, platforms=["flutter", "kmp", "android", "ios"], files=files))
+    ctx = context.Context(Project(root=_TMP, platforms=["flutter", "kmp", "android", "ios"], files=files))
     for detect in _DETECTORS:
         list(detect(ctx, None))
     # Every include of every file resolves to this same text: cycles and fan-out on any input.
@@ -92,10 +92,10 @@ def check(data: bytes) -> None:
     pbxproj.parse(text)
     xcconfig.parse(text)
     xcscheme.parse(text)
-    if len(ios._blank_debug(text)) != len(text):
+    if len(ios_code._blank_debug(text)) != len(text):
         raise AssertionError("#if blanking changed the length of the text")
     for line in text.splitlines()[:20]:
-        ios._eval_cond(line[:300], ios.CondEnv(known={"A", "DEBUG"}, defined={"B": "1"}))
+        ios_code._eval_cond(line[:300], ios_code.CondEnv(known={"A", "DEBUG"}, defined={"B": "1"}))
     workflows.parse_workflow(text)
     workflows.parse_action(text)
     workflows.unpinned_uses_policies(text)
@@ -126,7 +126,7 @@ def check(data: bytes) -> None:
         reactnative.call_args(js_blank, i)
         rn_platform._parse_fn(js_blank, i, i + 2000)
     reactnative.DevGuard(js_code, js_blank)
-    rn_storage._load_json(text)
+    safety.parse_json(text)
     # AI-agent configs (MCP servers, settings, instruction files) and hidden Unicode.
     list(agents.codex_tables(text))
     agents.front_matter("---\n" + text)
@@ -146,14 +146,14 @@ def check(data: bytes) -> None:
     words = text.split()[:40]
     if words:
         agents.unpinned_package(words[0], words[1:])
-    for m in agents._HTML_COMMENT.finditer(text[:20_000]):
-        agents.hidden_directive(m.group(1))
+    for start, end in textscan.markup_comments(text):
+        agents.hidden_directive(text[start:end])
     safety.show_invisible(text)
     kt_lines, kt_blanks = safety.lines(text), safety.lines(lexer.strip(text, "kotlin", keep_strings=False))
     for line, blank in list(zip(kt_lines, kt_blanks))[:200]:
         agents.hidden_text(line)
-        cross._bidi_problem(line, blank if len(blank) == len(line) else None, True)
-        cross._bidi_problem(line, None, False)
+        cross_secrets._bidi_problem(line, blank if len(blank) == len(line) else None, True)
+        cross_secrets._bidi_problem(line, None, False)
     safety.mask(text)
     safety.reject_xml_entities(text)
     for line in text.splitlines()[:50]:

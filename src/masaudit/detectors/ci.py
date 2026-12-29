@@ -17,7 +17,7 @@ import stat
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from masaudit import safety
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import SEVERITY_RANK, Rule
 from masaudit.parsers import workflows
 from masaudit.parsers.workflows import Scalar, Step, Workflow
@@ -102,9 +102,10 @@ def _self_repo(ctx: Context) -> Optional[Tuple[str, str]]:
     Read from the `origin` remote in <root>/.git/config (plain text, never followed). On a GitHub
     runner, GITHUB_REPOSITORY is used only when the scan root is the workspace itself.
     """
-    cached = getattr(ctx, "_ci_self_repo", False)
-    if cached is not False:
-        return cached
+    return ctx.memo("ci:self_repo", lambda: _find_self_repo(ctx))
+
+
+def _find_self_repo(ctx: Context) -> Optional[Tuple[str, str]]:
     found = None
     root = os.path.abspath(ctx.root)
     git_dir = os.path.join(root, ".git")
@@ -118,7 +119,6 @@ def _self_repo(ctx: Context) -> Optional[Tuple[str, str]]:
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}", env):
             owner, repo = env.lower().split("/", 1)
             found = (owner, repo)
-    ctx._ci_self_repo = found  # type: ignore[attr-defined]
     return found
 
 
@@ -130,16 +130,16 @@ VERSIONISH = re.compile(r"^v?\d{1,9}(?:\.\d{1,9}){0,3}(?:[-+][0-9A-Za-z.-]{1,64}
 
 
 def _zizmor_policies(ctx: Context) -> Dict[str, str]:
-    cached = getattr(ctx, "_ci_zizmor", None)
-    if cached is not None:
-        return cached
+    return ctx.memo("ci:zizmor", lambda: _find_zizmor_policies(ctx))
+
+
+def _find_zizmor_policies(ctx: Context) -> Dict[str, str]:
     policies: Dict[str, str] = {}
     for path in ZIZMOR_FILES:
         text = ctx.text(path)
         if text is not None:
             policies = workflows.unpinned_uses_policies(text)
             break
-    ctx._ci_zizmor = policies  # type: ignore[attr-defined]
     return policies
 
 
@@ -190,7 +190,7 @@ def _uses_hits(ctx: Context, path: str, refs: Sequence[Scalar]) -> Iterable[Hit]
             message = (f"`{name}` comes from your own organization but is pinned to the {kind} `{ref}`: whoever "
                        "can push there can change what this workflow runs.")
         elif owner in GITHUB_OWNED:
-            severity = "medium"
+            severity = "low"
             message = (f"`{name}` is GitHub-owned but pinned to the {kind} `{ref}`, which GitHub can move. Lower "
                        "risk than a third-party action, but pin it too.")
         else:
@@ -419,7 +419,7 @@ FASTLANE_PUSH_WORDS = {"push", "tag", "hotfix", "finish"}
 def _fastlane_pushes(line: str) -> bool:
     """`fastlane tag_and_push_release`, `fastlane android hotfix-finish`: a lane named for pushing."""
     m = FASTLANE_LANE.search(line)
-    return bool(m) and bool(set(re.split(r"[_-]", m.group("lane").lower())) & FASTLANE_PUSH_WORDS)
+    return m is not None and bool(set(re.split(r"[_-]", m.group("lane").lower())) & FASTLANE_PUSH_WORDS)
 
 
 # `git remote set-url origin https://${{ secrets.X }}@github.com/...`: the token goes into .git/config.
@@ -483,7 +483,7 @@ def persist_credentials(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, wf in _workflows(ctx):
         for job in wf.jobs:
             for i, step in enumerate(job.steps):
-                if _action_name(step.uses) != "actions/checkout":
+                if step.uses is None or _action_name(step.uses) != "actions/checkout":
                     continue
                 val = step.with_.get("persist-credentials")
                 setting = str(val).strip().lower() if isinstance(val, Scalar) else None
@@ -550,6 +550,8 @@ TEST_DIR = re.compile(r"^(?:tests?|testing|testdata|test-data|test-resources|fix
 DEBUG_WORD = re.compile(r"(?:^|[^a-z])debug(?:[^a-z]|$)", re.IGNORECASE)
 NON_RELEASE_WORD = re.compile(r"(?:^|[^a-z])(?:nightly|qa|alpha|beta|staging|dev|internal|ci)(?:[^a-z]|$)",
                               re.IGNORECASE)
+TEST_WORD = re.compile(r"(?:^|[^a-z])(?:test|example|sample|dummy)(?:[^a-z]|$)", re.IGNORECASE)
+RELEASE_WORD = re.compile(r"release|upload|prod|store|distribution", re.IGNORECASE)
 # The nearest enclosing signing block: getByName("debug") / create("release") / debug { ... }.
 SIGNING_BLOCK = re.compile(r"""(?:getByName|create|register|maybeCreate)\(\s*["'](\w+)["']\s*\)|^[ \t]*(\w+)[ \t]*\{""")
 # Android's public debug password, in a .properties file that names the keystore.
@@ -651,6 +653,11 @@ def signing_material(ctx: Context, rule: Rule) -> Iterable[Hit]:
             yield Hit(path, 0, base, f"`{base}` is a debug keystore (a debug signing config or Android's public "
                                      "`android` password). It signs nothing that ships.", severity="info")
             continue
+        stem = base.rsplit(".", 1)[0]
+        if TEST_WORD.search(stem) and not RELEASE_WORD.search(stem):
+            yield Hit(path, 0, base, f"`{base}` is a test certificate or key by its name. Confirm that no real server "
+                                     "or build accepts it.", severity="info")
+            continue
         password = _keystore_password(ctx, base)
         kept_out = (" Its password is kept out of the repository (environment or CI secrets), but the keystore can "
                     "still be brute-forced offline.")
@@ -689,9 +696,9 @@ def wrapper_checksum(ctx: Context, rule: Rule) -> Iterable[Hit]:
         text = ctx.text(path)
         if text is None:
             continue
-        if re.search(r"^\s*distributionSha256Sum\s*=\s*[0-9a-fA-F]{64}\s*$", text, re.MULTILINE):
+        if re.search(r"^[ \t]*distributionSha256Sum[ \t]*=[ \t]*[0-9a-fA-F]{64}[ \t]*$", text, re.MULTILINE):
             continue
-        m = re.search(r"^\s*distributionUrl\s*=", text, re.MULTILINE)
+        m = re.search(r"^[ \t]*distributionUrl[ \t]*=", text, re.MULTILINE)
         line = ctx.line_of(text, m.start()) if m else 1
         yield _hit(ctx, path, line, "The Gradle download isn't checked against a known SHA-256.")
 

@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from helpers import FIXTURES, scan_dir
-from masaudit import cli, engine, profile, safety
+from masaudit import cli, context, engine, profile, safety
 from masaudit.detectors import ci
 from masaudit.model import Project
 from masaudit.parsers import workflows as wf
@@ -35,7 +35,7 @@ def fixture(rule_id, variant):
 
 
 class UnpinnedAction(unittest.TestCase):
-    """CI-001: same repository -> notes, same org and GitHub-owned -> medium, zizmor policy -> one lower."""
+    """CI-001: same repository -> notes, same org -> medium, GitHub-owned -> low, zizmor policy -> one lower."""
 
     def env(self, variant):
         return {"GITHUB_WORKSPACE": fixture("CI-001", variant), "GITHUB_REPOSITORY": "acme/app"}
@@ -58,10 +58,10 @@ class UnpinnedAction(unittest.TestCase):
             (".github/workflows/ci.yml", 9): "high",     # acme-evil/gh-actions: lookalike owner
             (".github/workflows/ci.yml", 10): "medium",  # same org, not covered by the policy
             (".github/workflows/ci.yml", 11): "medium",  # same org, another repository
-            (".github/workflows/ci.yml", 12): "medium",  # actions/checkout@v4
+            (".github/workflows/ci.yml", 12): "low",     # actions/checkout@v4
             (".github/workflows/ci.yml", 13): "high",    # third party
             (".github/workflows/ci.yml", 14): "high",    # no ref at all
-            (".github/actions/setup/action.yml", 6): "medium",
+            (".github/actions/setup/action.yml", 6): "low",   # actions/*
             (".github/actions/setup/action.yml", 10): "high",
             ("tools/lint-image/action.yaml", 4): "high",
         })
@@ -274,6 +274,10 @@ class SigningMaterial(unittest.TestCase):
             ("app/nightly.keystore", 0): "high",
         })
 
+    def test_a_test_certificate_is_a_note_unless_its_name_says_release(self):
+        got = severities(calibrated(fixture("CI-006", "nearmiss_test_certificate"), "CI-006"))
+        self.assertEqual(got, {("util/mqtt/test-client.p12", 0): "info", ("util/test-release.p12", 0): "critical"})
+
     def test_gradle_push_task_counts_as_a_push(self):
         got = calibrated(fixture("CI-005", "info_gradle_push"), "CI-005")
         self.assertEqual([f.effective_severity for f in got.values()], ["info"])
@@ -342,7 +346,7 @@ class SigningMaterial(unittest.TestCase):
         with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
             fh.write(text)
         project = Project(root=tmp, platforms=["ci"], files=safety.walk(tmp))
-        return ci._keystore_password(engine.Context(project), "qa.keystore")
+        return ci._keystore_password(context.Context(project), "qa.keystore")
 
 
 class MissingLockfile(unittest.TestCase):

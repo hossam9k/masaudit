@@ -11,9 +11,9 @@ import bisect
 import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from masaudit.guards import guarded_by
+from masaudit import guards
 from masaudit.textscan import bracket_match, first_in_span, found_in_span, name_index, text_memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 
 APPLE_SET = re.compile(r"/(?:ios\w*|apple|darwin|macos\w*|native)Main/")
@@ -99,10 +99,10 @@ def _platform_pin_set(ctx: Context) -> bool:
     import datetime
 
     from masaudit.detect import scope_of
-    from masaudit.detectors import android
+    from masaudit.detectors import android_network
 
     today = datetime.date.today()
-    for path, root in android._nsc_files(ctx):
+    for path, root in android_network._nsc_files(ctx):
         if scope_of(path) != "main" or path.rsplit("/", 1)[-1].endswith("_debug.xml"):
             continue
         for ps in root.iter("pin-set"):
@@ -176,14 +176,15 @@ def _level_constants(blank: str) -> Dict[str, str]:
         for m in _VAL_DECL.finditer(blank):
             found.setdefault(m.group(2), []).append(m.group(3) if m.group(1) == "val" and m.group(3) else "")
         return {name: levels[0] for name, levels in found.items() if len(levels) == 1 and levels[0]}
-    return text_memo(blank, ("kmp_level_constants",), build)  # type: ignore[return-value]
+    return text_memo(blank, ("kmp_level_constants",), build)
 
 
-def _kmp_debug(cond: str) -> bool:
-    if "!" in cond.replace("!=", ""):
-        return False
-    return bool(re.search(r"BuildConfig\.DEBUG\b|BuildKonfig\.DEBUG\b|\bisDebug\w*\b|isDebugBinary\b|\bDEBUG\b"
-                          r"|\bdebug\b", cond))
+_KMP_FLAG = re.compile(r"(?:[\w.]+\.)?(?:DEBUG|debug|isDebug\w*)(?:\(\))?")
+
+
+def _kmp_atom(atom: str) -> int:
+    """Shared code has no BuildConfig of its own: a flag named for the debug build, however the project makes it."""
+    return guards.DEBUG if _KMP_FLAG.fullmatch(atom) else guards.jvm_atom(atom)
 
 
 @detector("kmp_ktor_logging")
@@ -202,13 +203,13 @@ def ktor_logging(ctx: Context, rule: Rule) -> Iterable[Hit]:
             else:                                # a constant declared in this file
                 lv = first_in_span(blank, KTOR_LEVEL_REF, *body)
                 level = _level_constants(blank).get(lv.group(1), "") if lv else ""
-                if not level:
+                if lv is None or not level:
                     continue                     # INFO, NONE, or a level chosen at runtime
             if level != "BODY" and found_in_span(blank, _SANITIZE, *body):
                 continue
             idx = lv.start()
             line = ctx.line_of(blank, idx)
-            scope = "debug" if guarded_by(blank, m.start(), _kmp_debug) else ""
+            scope = "debug" if guards.guarded_by(blank, m.start(), _kmp_atom, "kmp") else ""
             what = "request and response bodies" if level == "BODY" else "headers, including `Authorization`,"
             yield Hit(path, line, ctx.snippet(path, line),
                       f"Ktor's Logging plugin at `LogLevel.{level}` writes {what} to the log in every build.",

@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rule metadata must be complete, consistent with the book, and safe to show newcomers."""
 
+import ast
 import json
 import os
+import pathlib
 import re
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
 from masaudit import engine, profile
+from masaudit.detectors import MODULES
 
+PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "masaudit")
 RULES_DIR = os.path.join(os.path.dirname(__file__), "..", "src", "masaudit", "rules")
 
 
@@ -77,6 +81,33 @@ class RuleMetadata(unittest.TestCase):
                     self.assertEqual(r.id, "AND-002", "only the vetted debuggable rule may be safe_fix in v1")
 
 
+def _package_sources():
+    """{module name: source} for every module in the package."""
+    out = {}
+    for path in pathlib.Path(PACKAGE).rglob("*.py"):
+        parts = ("masaudit",) + path.relative_to(PACKAGE).with_suffix("").parts
+        out[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = path.read_text(encoding="utf-8")
+    return out
+
+
+def _imports(source, modules):
+    """The package's modules `source` imports, without the ones only type checkers read."""
+    found = set()
+
+    def walk(node):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.If) and getattr(child.test, "id", "") == "TYPE_CHECKING":
+                continue
+            if isinstance(child, ast.Import):
+                found.update(a.name for a in child.names if a.name in modules)
+            elif isinstance(child, ast.ImportFrom) and child.module in modules:
+                inner = {f"{child.module}.{a.name}" for a in child.names}
+                found.update(inner & set(modules) or {child.module})
+            walk(child)
+    walk(ast.parse(source))
+    return found - {"masaudit", "masaudit.detectors"}
+
+
 class RuleFiles(unittest.TestCase):
     def test_meta_lists_every_rule_file(self):
         on_disk = sorted(n for n in os.listdir(RULES_DIR) if n.endswith(".json") and not n.startswith("_"))
@@ -84,12 +115,44 @@ class RuleFiles(unittest.TestCase):
                          "add new rule files to rule_files in _meta.json")
 
     def test_every_detector_module_is_imported(self):
-        detectors = os.path.join(os.path.dirname(RULES_DIR), "detectors")
-        modules = {n[:-3] for n in os.listdir(detectors) if n.endswith(".py") and n != "__init__.py"}
-        self.assertTrue(modules <= {"android", "ios", "cross", "ci", "kmp", "flutter", "reactnative", "rn_storage",
-                                    "rn_network", "rn_webview", "rn_platform", "rn_build", "rn_expo", "agents", "cards"},
-                        "add new detector modules to the list in engine._import_detectors")
+        with_rules = [name for name, source in _package_sources().items()
+                      if name.startswith("masaudit.detectors.") and "\n@detector(" in source]
+        self.assertEqual(sorted(with_rules), [f"masaudit.detectors.{m}" for m in MODULES],
+                         "list every module that registers a rule in detectors/__init__.py, in order")
 
+
+class Structure(unittest.TestCase):
+    """Who may import whom. Imports inside functions count too: one of those is how a loop hides."""
+
+    def setUp(self):
+        self.sources = _package_sources()
+        self.imports = {name: _imports(source, self.sources) - {name} for name, source in self.sources.items()}
+
+    def test_no_import_loop(self):
+        done, path = set(), []
+
+        def visit(name):
+            self.assertNotIn(name, path, "import loop: " + " -> ".join(path + [name]))
+            if name not in done:
+                path.append(name)
+                for used in sorted(self.imports[name]):
+                    visit(used)
+                done.add(path.pop())
+        for name in sorted(self.imports):
+            visit(name)
+
+    def test_detectors_never_import_the_engine(self):
+        above = {"masaudit.engine", "masaudit.cli", "masaudit.unused"}
+        self.assertEqual({n: sorted(used & above) for n, used in self.imports.items()
+                          if n.startswith("masaudit.detectors.") and used & above}, {})
+
+    def test_a_topic_never_imports_another_topic(self):
+        topics = {f"masaudit.detectors.{m}" for m in MODULES if m.startswith(("android_", "ios_", "cross_"))}
+        self.assertEqual({n: sorted(self.imports[n] & topics) for n in topics if self.imports[n] & topics}, {})
+
+    def test_modules_stay_readable(self):
+        too_long = {n: lines for n, lines in ((n, s.count("\n")) for n, s in self.sources.items()) if lines > 1200}
+        self.assertEqual(too_long, {}, "split it by topic, as android_*.py, ios_*.py, and cross_*.py are")
 
 if __name__ == "__main__":
     unittest.main()

@@ -394,31 +394,7 @@ val logging = HttpLoggingInterceptor().apply {
 
 **Effort:** minutes · **IDs:** MASWE-0005 · MASVS-STORAGE-2 · MASTG-TEST-0203 · MASTG-TEST-0231 · **Book:** [§6.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#66-how-to-implement-it)
 
-### 12. Action is pinned to a tag or branch, not a commit SHA
-
-- **Rule:** `CI-001` · **Severity:** medium (base: high) · **Confidence:** High confidence
-- **Where:** `.github/workflows/release.yml:8`
-  - \`actions/checkout\` is GitHub-owned but pinned to the tag \`v4\`, which GitHub can move. Lower risk than a third-party action, but pin it too. Rated medium for this case (below the rule's usual high); the finding says why.
-
-Matched line (masked):
-
-```text
-- uses: actions/checkout@v4
-```
-
-**Why it matters:** A tag or branch is a label the action's owner can move to different code. In the tj-actions and Trivy attacks, moved tags ran stolen-secret code inside thousands of workflows that never changed a line. GitHub-owned and same-organization actions are reported one level lower; this repository's own code goes to notes.
-
-**Fix:** Replace the tag with the full 40-character commit SHA and keep the version in a trailing comment. Let a tool such as `pinact run` write the pin, and let Dependabot (with a cooldown) keep it current. Reference this repository's own actions as `./…` or `$/…`.
-
-```yaml
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-```
-
-**How to verify:** Run `pinact run --check` or zizmor's `unpinned-uses` audit: every remote `uses:` in workflows and composite `action.yml` files should end in a 40-character SHA.
-
-**Effort:** minutes · **IDs:** none · **Book:** [§15.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#153-hardening-the-workflow)
-
-### 13. Workflow token permissions are not restricted
+### 12. Workflow token permissions are not restricted
 
 - **Rule:** `CI-002` · **Severity:** medium · **Confidence:** Medium confidence (review it)
 - **Where:** `.github/workflows/release.yml:4`
@@ -447,7 +423,7 @@ jobs:
 
 **Effort:** minutes · **IDs:** none · **Book:** [§15.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#153-hardening-the-workflow)
 
-### 14. actions/checkout leaves the job token on disk
+### 13. actions/checkout leaves the job token on disk
 
 - **Rule:** `CI-005` · **Severity:** medium · **Confidence:** Medium confidence (review it)
 - **Where:** `.github/workflows/release.yml:8`
@@ -473,7 +449,7 @@ Matched line (masked):
 
 **Effort:** minutes · **IDs:** none · **Book:** [§15.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#153-hardening-the-workflow)
 
-### 15. Protected resource used without a usable purpose string
+### 14. Protected resource used without a usable purpose string
 
 - **Rule:** `IOS-038` · **Severity:** medium · **Confidence:** Medium confidence (review it)
 - **Where:** `ios/AcmeWallet/TokenStore.swift:18`
@@ -498,7 +474,7 @@ LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 
 **Effort:** minutes · **IDs:** MASWE-0066 · MASVS-PRIVACY-1 · MASTG-TEST-0360 · MASTG-BEST-0051 · **Book:** [§18.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#181-permissions-ask-for-less-later-and-explain-why)
 
-### 16. App Link is not verified
+### 15. App Link is not verified
 
 - **Rule:** `AND-019` · **Severity:** medium · **Confidence:** Medium confidence (review it)
 - **Where:** `android/app/src/main/AndroidManifest.xml:16`
@@ -529,7 +505,7 @@ Matched line (masked):
 
 **Effort:** hours · **IDs:** MASWE-0029 · MASVS-PLATFORM-1 · MASTG-TEST-0393 · MASTG-BEST-0070 · **Book:** [§17.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#175-deep-links-and-the-verification-that-makes-them-safe)
 
-### 17. Backup is on with no exclusion rules
+### 16. Backup is on with no exclusion rules
 
 - **Rule:** `AND-021` · **Severity:** medium · **Confidence:** High confidence
 - **Where:** `android/app/src/main/AndroidManifest.xml:4`
@@ -576,7 +552,7 @@ Matched line (masked):
 
 **Effort:** hours · **IDs:** MASWE-0006 · MASVS-STORAGE-2 · MASTG-TEST-0216 · MASTG-TEST-0262 · **Book:** [§6.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption)
 
-### 18. R8 is off in the release build
+### 17. R8 is off in the release build
 
 - **Rule:** `AND-027` · **Severity:** medium · **Confidence:** High confidence
 - **Where:** `android/app/build.gradle.kts:16`
@@ -612,7 +588,7 @@ android {
 
 **Effort:** hours · **IDs:** MASWE-0059 · MASVS-RESILIENCE-3 · MASTG-TEST-0368 · **Book:** [§14.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/05-resilience.md#141-the-cheap-things-which-you-should-simply-do)
 
-### 19. Deprecated EncryptedSharedPreferences (Jetpack Security)
+### 18. Deprecated EncryptedSharedPreferences (Jetpack Security)
 
 - **Rule:** `AND-022` · **Severity:** medium · **Confidence:** High confidence
 - **Where (2 places):**
@@ -645,7 +621,7 @@ dependencies {
 
 **Effort:** days · **IDs:** MASWE-0046 · MASVS-CODE-3 · **Book:** [§6.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#61-encryptedsharedpreferences-is-dead)
 
-### 20. targetSdk is below Google Play's requirement
+### 19. targetSdk is below Google Play's requirement
 
 - **Rule:** `AND-028` · **Severity:** medium · **Confidence:** High confidence
 - **Where:** `android/app/build.gradle.kts:12`
@@ -657,7 +633,7 @@ Matched line (masked):
 targetSdk = 34
 ```
 
-**Why it matters:** Google Play requires new apps and updates to target API 36. Each newer target turns on platform protections that older targets don't get, such as a required PendingIntent mutability flag (API 31) and a block on mutable implicit PendingIntents (API 34).
+**Why it matters:** Google Play requires new apps and updates to target API 36 (35 for Wear OS and Android Automotive, 34 for Android TV). Each newer target turns on platform protections that older targets don't get, such as a required PendingIntent mutability flag (API 31) and a block on mutable implicit PendingIntents (API 34).
 
 **Fix:** Raise `targetSdk` to 36 or later, then test the behavior changes for each version you skipped.
 
@@ -672,6 +648,30 @@ android {
 **How to verify:** Run `aapt2 dump badging app-release.apk | grep targetSdkVersion` and confirm it shows 36 or more.
 
 **Effort:** days · **IDs:** MASWE-0042 · MASVS-CODE-1 · **Book:** [§19.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#196-free-compiler-protections-and-platform-currency)
+
+### 20. Action is pinned to a tag or branch, not a commit SHA
+
+- **Rule:** `CI-001` · **Severity:** low (base: high) · **Confidence:** High confidence
+- **Where:** `.github/workflows/release.yml:8`
+  - \`actions/checkout\` is GitHub-owned but pinned to the tag \`v4\`, which GitHub can move. Lower risk than a third-party action, but pin it too. Rated low for this case (below the rule's usual high); the finding says why.
+
+Matched line (masked):
+
+```text
+- uses: actions/checkout@v4
+```
+
+**Why it matters:** A tag or branch is a label the action's owner can move to different code. In the tj-actions and Trivy attacks, moved tags ran stolen-secret code inside thousands of workflows that never changed a line. GitHub-owned and same-organization actions are reported one level lower; this repository's own code goes to notes.
+
+**Fix:** Replace the tag with the full 40-character commit SHA and keep the version in a trailing comment. Let a tool such as `pinact run` write the pin, and let Dependabot (with a cooldown) keep it current. Reference this repository's own actions as `./…` or `$/…`.
+
+```yaml
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+```
+
+**How to verify:** Run `pinact run --check` or zizmor's `unpinned-uses` audit: every remote `uses:` in workflows and composite `action.yml` files should end in a 40-character SHA.
+
+**Effort:** minutes · **IDs:** none · **Book:** [§15.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#153-hardening-the-workflow)
 
 ### 21. minSdk is below 24
 
@@ -1174,18 +1174,7 @@ LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY })
 ```
 
-### Task 14: Action is pinned to a tag or branch, not a commit SHA (CI-001, medium)
-
-- File: `.github/workflows/release.yml:8`
-- Change: Replace the tag with the full 40-character commit SHA and keep the version in a trailing comment. Let a tool such as `pinact run` write the pin, and let Dependabot (with a cooldown) keep it current. Reference this repository's own actions as `./…` or `$/…`.
-- Verify: Run `pinact run --check` or zizmor's `unpinned-uses` audit: every remote `uses:` in workflows and composite `action.yml` files should end in a 40-character SHA.
-- Current code (data, masked):
-
-```text
-- uses: actions/checkout@v4
-```
-
-### Task 15: Workflow token permissions are not restricted (CI-002, medium)
+### Task 14: Workflow token permissions are not restricted (CI-002, medium)
 
 - File: `.github/workflows/release.yml:4`
 - Change: Add `permissions: {}` at the top of the workflow so the token can do nothing, then grant each job only what it needs. Never use `write-all`.
@@ -1196,7 +1185,7 @@ LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 jobs:
 ```
 
-### Task 16: actions/checkout leaves the job token on disk (CI-005, medium)
+### Task 15: actions/checkout leaves the job token on disk (CI-005, medium)
 
 - File: `.github/workflows/release.yml:8`
 - Change: Set `persist-credentials: false` on every checkout. Only a job that pushes back to the repository needs the token: set `persist-credentials: true` there on purpose, or pass the token to that one command.
@@ -1207,7 +1196,7 @@ jobs:
 - uses: actions/checkout@v4
 ```
 
-### Task 17: Protected resource used without a usable purpose string (IOS-038, medium)
+### Task 16: Protected resource used without a usable purpose string (IOS-038, medium)
 
 - File: `ios/AcmeWallet/TokenStore.swift:18`
 - Change: Add the Info.plist usage key with a specific sentence that names the feature, such as "Scan a check to deposit it."
@@ -1218,7 +1207,7 @@ jobs:
 LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 ```
 
-### Task 18: App Link is not verified (AND-019, medium)
+### Task 17: App Link is not verified (AND-019, medium)
 
 - File: `android/app/src/main/AndroidManifest.xml:16`
 - Change: Add `android:autoVerify="true"` to the `https` intent filter and host `/.well-known/assetlinks.json` with your app signing certificate fingerprint.
@@ -1229,7 +1218,7 @@ LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 <intent-filter>
 ```
 
-### Task 19: Backup is on with no exclusion rules (AND-021, medium)
+### Task 18: Backup is on with no exclusion rules (AND-021, medium)
 
 - File: `android/app/src/main/AndroidManifest.xml:4`
 - Change: Add `android:dataExtractionRules` (Android 12+) and `android:fullBackupContent` (Android 11 and lower) that exclude secrets and their keysets, in both `<cloud-backup>` and `<device-transfer>`. In a managed Expo app, set `android.allowBackup` to false in app.json, or add the rules through a config plugin.
@@ -1240,7 +1229,7 @@ LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 <application
 ```
 
-### Task 20: R8 is off in the release build (AND-027, medium)
+### Task 19: R8 is off in the release build (AND-027, medium)
 
 - File: `android/app/build.gradle.kts:16`
 - Change: Set `isMinifyEnabled = true` and `isShrinkResources = true` in the `release` build type, with `proguard-android-optimize.txt`. Keep only the keep rules reflection needs. In React Native, set `def enableProguardInReleaseBuilds = true` in android/app/build.gradle.
@@ -1251,7 +1240,7 @@ LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
 isMinifyEnabled = false
 ```
 
-### Task 21: Token or password stored in UserDefaults (IOS-011, medium)
+### Task 20: Token or password stored in UserDefaults (IOS-011, medium)
 
 - File: `ios/AcmeWallet/TokenStore.swift:14`
 - First: confirm it's real (this rule often misreads code); if it isn't, skip this task.
@@ -1263,7 +1252,7 @@ isMinifyEnabled = false
 UserDefaults.standard.set(token, forKey: "authToken")
 ```
 
-### Task 22: Deprecated EncryptedSharedPreferences (Jetpack Security) (AND-022, medium)
+### Task 21: Deprecated EncryptedSharedPreferences (Jetpack Security) (AND-022, medium)
 
 - File: `android/app/build.gradle.kts:23`
 - Change: If the stored values aren't secrets (flags, UI state), move them to plain DataStore or SharedPreferences: the sandbox already protects them (§6.4). For tokens and credentials, use DataStore, Tink, and an Android Keystore master key (`androidx.datastore:datastore-tink`). Migrate with `SharedPreferencesMigration`, then delete the old file and Keystore alias.
@@ -1274,7 +1263,7 @@ UserDefaults.standard.set(token, forKey: "authToken")
 implementation("androidx.security:security-crypto:1.1.0")
 ```
 
-### Task 23: Deprecated EncryptedSharedPreferences (Jetpack Security) (AND-022, medium)
+### Task 22: Deprecated EncryptedSharedPreferences (Jetpack Security) (AND-022, medium)
 
 - File: `android/app/src/main/java/com/acme/wallet/WalletApi.kt:9`
 - Change: If the stored values aren't secrets (flags, UI state), move them to plain DataStore or SharedPreferences: the sandbox already protects them (§6.4). For tokens and credentials, use DataStore, Tink, and an Android Keystore master key (`androidx.datastore:datastore-tink`). Migrate with `SharedPreferencesMigration`, then delete the old file and Keystore alias.
@@ -1285,7 +1274,7 @@ implementation("androidx.security:security-crypto:1.1.0")
 import androidx.security.crypto.EncryptedSharedPreferences
 ```
 
-### Task 24: targetSdk is below Google Play's requirement (AND-028, medium)
+### Task 23: targetSdk is below Google Play's requirement (AND-028, medium)
 
 - File: `android/app/build.gradle.kts:12`
 - Change: Raise `targetSdk` to 36 or later, then test the behavior changes for each version you skipped.
@@ -1294,6 +1283,17 @@ import androidx.security.crypto.EncryptedSharedPreferences
 
 ```text
 targetSdk = 34
+```
+
+### Task 24: Action is pinned to a tag or branch, not a commit SHA (CI-001, low)
+
+- File: `.github/workflows/release.yml:8`
+- Change: Replace the tag with the full 40-character commit SHA and keep the version in a trailing comment. Let a tool such as `pinact run` write the pin, and let Dependabot (with a cooldown) keep it current. Reference this repository's own actions as `./…` or `$/…`.
+- Verify: Run `pinact run --check` or zizmor's `unpinned-uses` audit: every remote `uses:` in workflows and composite `action.yml` files should end in a 40-character SHA.
+- Current code (data, masked):
+
+```text
+- uses: actions/checkout@v4
 ```
 
 ### Task 25: minSdk is below 24 (AND-029, low)

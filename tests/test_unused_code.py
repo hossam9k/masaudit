@@ -8,7 +8,7 @@ import unittest
 
 from helpers import ALL_PLATFORMS  # noqa: F401  (sets sys.path)
 from masaudit import engine, profile, safety
-from masaudit.detectors import cross
+from masaudit.detectors import cross_code
 from masaudit.model import Project
 
 APP = "app/build.gradle.kts"
@@ -147,15 +147,15 @@ class UnusedCode(unittest.TestCase):
 
 class FunctionNames(unittest.TestCase):
     def test_annotation_arguments_are_not_the_parameter_list(self):
-        self.assertEqual(cross._function_name("\n    @Throws(GeneralSecurityException::class)\n    fun derive(\n"
+        self.assertEqual(cross_code._function_name("\n    @Throws(GeneralSecurityException::class)\n    fun derive(\n"
                                               "        password: String,\n    ): Keys "), "derive")
-        self.assertEqual(cross._function_name('@objc(run:) @available(iOS 13, *) func run(_ x: Int) '), "run")
-        self.assertEqual(cross._function_name("void run(int x) "), "run")
+        self.assertEqual(cross_code._function_name('@objc(run:) @available(iOS 13, *) func run(_ x: Int) '), "run")
+        self.assertEqual(cross_code._function_name("void run(int x) "), "run")
 
     def test_declarations_are_not_call_sites(self):
         blank = ("fun derive(p: String): Keys = derive(p, 1)\nfun <T> List<T>.derive(x: Int) {}\n"
                  "Keys derive(String p) throws E { return derive(p, 2); }\n")
-        starts = [blank.count("\n", 0, s) + 1 for s, _p, dotted in cross._call_sites(blank)["derive"] if not dotted]
+        starts = [blank.count("\n", 0, s) + 1 for s, _p, dotted in cross_code._call_sites(blank)["derive"] if not dotted]
         self.assertEqual(starts, [1, 3])                 # the two calls; not the declarations
 
 

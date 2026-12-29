@@ -135,6 +135,10 @@ def render(result, report_path: Optional[str] = None, color: bool = False,
             first, *rest = wrap(f"  {i}. {tag} {a(f.rule.title)}", width, 5)
             lines += [first.replace(tag, paint(color, f.effective_severity, tag), 1), *rest,
                       f"     {paint(color, 'low', a(loc))} ({a(f.rule.id)})"]
+    failed = sorted(result.project.failed)
+    if failed:
+        lines += ["", paint(color, "high", a(f"INCOMPLETE: a bug in masaudit stopped {', '.join(failed)}. The other "
+                                             "checks ran."))]
     extra = [a(f"Note: {n}") for n in getattr(result, "notes", [])]
     if result.project.unknowns:
         n = len(result.project.unknowns)

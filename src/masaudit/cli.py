@@ -18,7 +18,7 @@ import textwrap
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from masaudit import __version__, config, detect, engine, fix, importers, lexer, safety, suppress
+from masaudit import REPO_URL, __version__, config, detect, engine, fix, importers, lexer, safety, suppress
 from masaudit import profile as profile_mod
 from masaudit.model import SEVERITY_RANK, AppTypeWarning, Finding, Profile, Project, Rule
 
@@ -376,6 +376,11 @@ def _skipped_messages(skipped: Sequence[Tuple[str, str]]) -> List[str]:
     return out
 
 
+def _failed_line(project: Project) -> str:
+    rules = ", ".join(f"{rid} ({why})" for rid, why in sorted(project.failed.items()))
+    return f"a bug in masaudit stopped {rules}. Please report it: {REPO_URL}/issues"
+
+
 def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, object]] = None,
          rules: Optional[List[Rule]] = None, import_sarif: Sequence[str] = (),
          baseline: Optional[str] = None, update_baseline: bool = False,
@@ -388,7 +393,7 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
     skipped: List[Tuple[str, str]] = []
     links: List[Tuple[str, str]] = []
     files = safety.walk(root, skipped, links)
-    excludes = list(cfg.get("exclude") or [])  # type: ignore[arg-type]
+    excludes = list(cfg.get("exclude") or [])  # type: ignore[call-overload]
     excluded: Dict[str, int] = {g: 0 for g in excludes}   # every glob, so one that matches nothing shows as 0
     if excludes:
         kept = []
@@ -414,9 +419,12 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
     sys.stderr.write(busy)
     sys.stderr.flush()
     try:
-        findings = engine.run(project, all_rules, prof)   # adds files a rule found it couldn't read
+        findings = engine.run(project, all_rules, prof, keep_going=True)   # adds files a rule found it couldn't read
     finally:
         sys.stderr.write("\r" + " " * len(busy) + "\r" if busy else "")
+    if update_baseline and project.failed:
+        # The failed rule's accepted findings aren't in this scan, so rewriting the file would forget them.
+        raise ToolError(f"The baseline wasn't changed: {_failed_line(project)}")
     project.unknowns += _skipped_messages(project.skipped)
     notes: List[str] = []
     for sarif_path in import_sarif:
@@ -455,7 +463,7 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
             raise ToolError(str(exc)) from exc
         outcome = suppress.apply(findings, fps, today=report_date())
         notes += outcome.notes(os.path.basename(path))
-    reviewed = list(cfg.get("app_type_reviewed") or [])  # type: ignore[arg-type]
+    reviewed = list(cfg.get("app_type_reviewed") or [])  # type: ignore[call-overload]
     prof.warnings = profile_mod.check(prof, clues, all_rules, findings, reviewed=reviewed,
                                       applies=lambda r: engine.applies_to_platforms(r, platforms))
     warned = {(w.evidence, w.path) for w in prof.warnings}
@@ -501,7 +509,7 @@ def incomplete(project: Project) -> bool:
     """Files of a scanned type weren't read (a safety limit, binary content, a link), or nothing was scanned at
     all because no supported platform was found. Files the user's exclude globs leave out are a choice, not a
     gap, and so are symbolic links to files this checkout doesn't have."""
-    return bool(project.skipped) or not project.platforms
+    return bool(project.skipped) or bool(project.failed) or not project.platforms
 
 
 def fails(findings: List[Finding], fail_on: Optional[str]) -> bool:
@@ -704,7 +712,7 @@ def _main(args) -> int:
                 sys.stderr.write(asciify("WARNING: " + "\n  ".join(lines)) + "\n")
     _annotate_github(result.profile.warnings, result.root)
     code = EXIT_OK
-    if fails(result.findings, fail_on):
+    if fail_on and fails(result.findings, fail_on):
         n = sum(1 for f in result.findings if f.status == "open" and f.bucket in ("fix-before-release", "fix-soon")
                 and SEVERITY_RANK.get(f.effective_severity, 9) <= SEVERITY_RANK[fail_on])
         sys.stderr.write(f"Exit 1: {n} open finding(s) at {fail_on} severity or above (--fail-on {fail_on}).\n")
@@ -715,11 +723,14 @@ def _main(args) -> int:
         # treat this as an incomplete scan; the exit code is the same either way.
         sys.stderr.write(NO_PLATFORM_EXIT)
         code = EXIT_FINDINGS
-    elif gate and incomplete(result.project):
+    elif gate and result.project.skipped:
         n = len(result.project.skipped)
         sys.stderr.write(f"Exit 1: {n} file(s) of a scanned type weren't read, so the scan is incomplete "
                          "(--fail-on-incomplete). See Residual risk in the report.\n")
         code = EXIT_FINDINGS
+    if result.project.failed:              # never a pass, whatever the options: part of the app went unchecked
+        sys.stderr.write(asciify(f"Exit 2: the report is incomplete: {_failed_line(result.project)}") + "\n")
+        code = EXIT_ERROR
     return code
 
 

@@ -21,10 +21,10 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from masaudit import config, safety
 from masaudit.detect import depends_on, scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import JS, DevGuard, has_dep, js_files, memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.detectors.reactnative import JS, DevGuard, has_dep, js_files
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
-from masaudit.textscan import bracket_match
+from masaudit.textscan import bracket_match, without_comments
 
 
 # ---------------------------------------------------------------------------- shared: project layout
@@ -43,12 +43,12 @@ def _app_roots(ctx: Context) -> List[str]:
         roots = [_dir(p) for p in ctx.files(name="package.json")
                  if scope_of(p) == "main" and depends_on(ctx.text(p), "react-native", "expo")]
         return sorted(set(roots), key=lambda d: (d.count("/") if d else -1, d))
-    return memo(ctx, "rn_build:roots", build)
+    return ctx.memo("rn_build:roots", build)
 
 
 def _owner(ctx: Context, path: str) -> Optional[str]:
     """The folder of the package.json closest above `path` (None when there is none)."""
-    dirs = memo(ctx, "rn_build:pkgdirs", lambda: {_dir(p) for p in ctx.files(name="package.json")})
+    dirs = ctx.memo("rn_build:pkgdirs", lambda: {_dir(p) for p in ctx.files(name="package.json")})
     d = _dir(path)
     for _ in range(64):
         if d in dirs:
@@ -59,16 +59,7 @@ def _owner(ctx: Context, path: str) -> Optional[str]:
     return None
 
 
-def _json(text: Optional[str]) -> object:
-    if not text or len(text) > safety.MAX_FILE_BYTES:
-        return None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
-
-
-def _line_of_text(ctx: Context, text: str, needle: "re.Pattern[str]") -> int:
+def _line_of_text(ctx: Context, text: str, needle: re.Pattern[str]) -> int:
     m = needle.search(text)
     return ctx.line_of(text, m.start()) if m else 1
 
@@ -83,7 +74,7 @@ def _strip_hash_comments(text: str) -> str:
 
 
 def _strip_xml_comments(text: str) -> str:
-    return re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.DOTALL)
+    return without_comments(text, blank=True)
 
 
 # ---------------------------------------------------------------------------- shared: __DEV__ guards
@@ -124,7 +115,7 @@ def _ota_facts(ctx: Context) -> _Ota:
         if scope_of(path) != "main":
             continue
         text = ctx.text(path) or ""
-        data = _json(text)
+        data = safety.parse_json(text)
         if not isinstance(data, dict):
             continue
         expo = data.get("expo", data)
@@ -301,7 +292,7 @@ def _strips_console(ctx: Context, root: str) -> Optional[str]:
             if not text:
                 continue
             if name == "package.json":
-                data = _json(text)
+                data = safety.parse_json(text)
                 if isinstance(data, dict) and _STRIPS.search(json.dumps(data.get("babel", ""))):
                     return path
                 continue
@@ -604,12 +595,23 @@ def _import_index(ctx: Context) -> Dict[str, List[Tuple[str, str, int]]]:
                     key = spec.rsplit("/", 1)[-1].split(".")[0]
                     index.setdefault(key, []).append((path, spec, m.start()))
         return index
-    return memo(ctx, "rn_build:imports", build)
+    return ctx.memo("rn_build:imports", build)
 
 
-def _loaded_only_in_dev(ctx: Context, target: str) -> Optional[bool]:
-    """Whether every import or require of `target` (a JS file) sits under a __DEV__ guard. None when no file
-    loads it by a relative path that resolves to it, or by an aliased path ending in its file name."""
+_DEV_CONSTANT = re.compile(r"\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*__DEV__\s*(?:&&[^;\n|]*)?(?=[;\n])")
+
+
+def _under_dev_constant(ctx: Context, path: str, offset: int) -> bool:
+    """`debug ? require(...)` or `debug && require(...)`, where the file has `const debug = __DEV__ && ...`."""
+    blank = ctx.code(path, False) or ""
+    before = re.search(r"([A-Za-z_$][\w$]*)\s*(?:\?|&&)\s*$", blank[max(0, offset - 100):offset])
+    return before is not None and before.group(1) in {m.group(1) for m in _DEV_CONSTANT.finditer(blank)}
+
+
+def _loaded_only_in_dev(ctx: Context, target: str, hops: int = 3) -> Optional[bool]:
+    """Whether every import or require of `target` (a JS file) sits under a __DEV__ guard, or in a file that is
+    itself loaded only there. None when no file loads it by a relative path that resolves to it, or by an aliased
+    path ending in its file name."""
     stem = _strip_ext(target)
     base = stem.rsplit("/", 1)[-1]
     key, candidates = base, {stem}
@@ -625,7 +627,8 @@ def _loaded_only_in_dev(ctx: Context, target: str) -> Optional[bool]:
             if resolved not in candidates:
                 continue
         found = True
-        if offset not in dev_guard(ctx, path):
+        if offset not in dev_guard(ctx, path) and not _under_dev_constant(ctx, path, offset) \
+                and not (hops and _loaded_only_in_dev(ctx, path, hops - 1)):
             return False
     return True if found else None
 
@@ -659,7 +662,7 @@ def debug_tool_release(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if scope_of(path) != "main":
             continue
         text = ctx.text(path) or ""
-        data = _json(text)
+        data = safety.parse_json(text)
         build = data.get("build") if isinstance(data, dict) else None
         if not isinstance(build, dict):
             continue
@@ -669,7 +672,8 @@ def debug_tool_release(ctx: Context, rule: Rule) -> Iterable[Hit]:
             store = prof.get("distribution") == "store" or _PROD_PROFILE.match(str(name))
             if not store:
                 continue
-            dev, cur, hops = None, prof, 0
+            dev, hops = None, 0
+            cur: Optional[dict] = prof
             while isinstance(cur, dict) and hops < 10:
                 if "developmentClient" in cur:
                     dev = cur.get("developmentClient")

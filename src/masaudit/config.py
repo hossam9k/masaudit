@@ -124,7 +124,7 @@ def save_app_type(root: str, app_type: str, reviewed: Sequence[str] = ()) -> str
     values = {"app_type": app_type}
     if reviewed:
         try:
-            before = list(load(root)["app_type_reviewed"])  # type: ignore[arg-type]
+            before = list(load(root)["app_type_reviewed"])  # type: ignore[call-overload]
         except ConfigError:
             before = []
         values["app_type_reviewed"] = ", ".join(dict.fromkeys(before + list(reviewed)))

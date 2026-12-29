@@ -17,11 +17,10 @@ from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tu
 
 from masaudit import carddata
 from masaudit.detect import scope_of
-from masaudit.detectors.android import _is_prefs_editor
-from masaudit.detectors.cross import (_FILE_PROTECTED, _NOT_A_FILE_WRITE, APPLE, DART, JVM, _current_core_data_models,
-                                      _enclosing_function, _file_writes, _files_with, _hit_at, _js_file_writes,
-                                      _js_sources, _line_span, _test_file)
-from masaudit.engine import Context, Hit, detector
+from masaudit.detectors.android_storage import _is_prefs_editor
+from masaudit.detectors.cross_code import APPLE, DART, JVM, _enclosing_function, _files_with, _hit_at, _js_sources, _line_span, _test_file
+from masaudit.detectors.cross_storage import _FILE_PROTECTED, _NOT_A_FILE_WRITE, _current_core_data_models, _file_writes, _js_file_writes
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match
 
@@ -82,9 +81,9 @@ def _message(what: str, name: str, where: str) -> str:
 # ---------------------------------------------------------------------------- classes the app saves
 
 class _Language(NamedTuple):
-    annotation: "re.Pattern[str]"         # above a saved class
-    parent: "re.Pattern[str]"             # or what it extends
-    field: "re.Pattern[str]"              # its last group is the name, or several names after one Java type
+    annotation: re.Pattern[str]         # above a saved class
+    parent: re.Pattern[str]             # or what it extends
+    field: re.Pattern[str]              # its last group is the name, or several names after one Java type
 
 
 _JVM_MODELS = _Language(
@@ -119,7 +118,7 @@ _EMBEDDED = re.compile(r"@(?:field:)?Embedded\b(?:\s*\([^()\n]{0,200}\))?\s*(?:(
                        r"lateinit)\s+){0,4}(?:(?:val|var)\s+\w+\s*:\s*(\w+)|(\w+)\s+\w+\s*;)")
 
 
-def _regions(blank: str, cls: "re.Match[str]", ends: List[int]) -> Tuple[List[Tuple[int, int]], str]:
+def _regions(blank: str, cls: re.Match[str], ends: List[int]) -> Tuple[List[Tuple[int, int]], str]:
     """Where a class declares its fields (a Kotlin constructor, the body), and the text that names its parents.
     `ends` is where each `@end` is."""
     limit = min(len(blank), cls.end() + _CLASS_MAX)
@@ -153,7 +152,8 @@ def _regions(blank: str, cls: "re.Match[str]", ends: List[int]) -> Tuple[List[Tu
 def _saved_fields(code: str, blank: str, language: _Language, embedded: Set[str]) -> Iterator[Tuple[int, List[str]]]:
     """(offset, [name, column name]) of each saved field, in each class the app stores in a database."""
     classes = list(_CLASS.finditer(blank))
-    starts, marks = [c.start() for c in classes], {}
+    starts = [c.start() for c in classes]
+    marks: Dict[int, "re.Match[str]"] = {}
     for mark in language.annotation.finditer(blank):
         i = bisect.bisect_right(starts, mark.start())
         if i < len(starts) and starts[i] - mark.start() < 3000:
@@ -167,8 +167,8 @@ def _saved_fields(code: str, blank: str, language: _Language, embedded: Set[str]
         parent = language.parent.search(parents)
         if i not in marks and not is_embedded and not (parent and (realm or not parent.group(0).endswith("Object"))):
             continue
-        mark = marks[i].group(0) if i in marks else ""
-        own_mark = next((needed for theirs, needed in _OWN_MARK if theirs == mark), None)
+        annotation = marks[i].group(0) if i in marks else ""
+        own_mark = next((needed for theirs, needed in _OWN_MARK if theirs == annotation), None)
         if language is _APPLE_MODELS and parent and parent.group(0) in ("Object", "EmbeddedObject"):
             own_mark = _REALM_MARK
         elif language is _JS_MODELS:
@@ -185,8 +185,8 @@ def _saved_fields(code: str, blank: str, language: _Language, embedded: Set[str]
                     yield at, names
 
 
-def _fields(code: str, blank: str, start: int, end: int, field: "re.Pattern[str]",
-            own_mark: "Optional[re.Pattern[str]]") -> Iterator[Tuple[int, List[str]]]:
+def _fields(code: str, blank: str, start: int, end: int, field: re.Pattern[str],
+            own_mark: Optional[re.Pattern[str]]) -> Iterator[Tuple[int, List[str]]]:
     depth, counted, previous = 0, start, start
     for m in field.finditer(blank, start, end):
         group = m.lastindex or 1
@@ -227,7 +227,7 @@ _COLUMN = re.compile(r"(?i)(?<!\w)[`\"\[]?(\w+)[`\"\]}]?\)?\s{0,4}(?:\+\s{0,4}[\
 _SQL_COMMENT = re.compile(r"(?s)'[^']*'|--[^\n]*|/\*.*?(?:\*/|\Z)")
 
 
-def _blanked(m: "re.Match[str]") -> str:
+def _blanked(m: re.Match[str]) -> str:
     return m.group(0) if m.group(0)[0] == "'" else re.sub(r"[^\n]", " ", m.group(0))
 
 
@@ -469,7 +469,7 @@ def card_auth_data_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
     embedded = _embedded_types(ctx)
 
     def file_hits(path: str, code: str, blank: str) -> Iterator[Hit]:
-        context, seen = _has_context(code, ctx.lower(path) or ""), set()     # type: ignore[var-annotated]
+        context, seen = _has_context(code, ctx.lower(path) or ""), set()
         js = not path.endswith(JVM + APPLE + DART)
 
         def report(at: int, name: str, what: Optional[str], where: str) -> Iterator[Hit]:
@@ -569,7 +569,7 @@ def card_number_saved(ctx: Context, rule: Rule) -> Iterable[Hit]:
     def file_hits(path: str, code: str, blank: str) -> Iterator[Hit]:
         if not _NUMBER_NEEDLE.search(code):
             return
-        context, seen = _number_context(code, ctx.lower(path) or ""), set()     # type: ignore[var-annotated]
+        context, seen = _number_context(code, ctx.lower(path) or ""), set()
         js = not path.endswith(JVM + APPLE + DART)
 
         def report(at: int, name: str, where: str) -> Iterator[Hit]:

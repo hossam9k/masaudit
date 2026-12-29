@@ -3,8 +3,7 @@
 # Writing a rule
 
 A rule is one entry in `src/masaudit/rules/<platform>.json`, plus either a declarative
-`pattern` or a Python detector in `src/masaudit/detectors/<platform>.py` (React Native detectors are in
-`reactnative.py` and `rn_*.py`), plus a fixture in `tests/fixtures/<RULE-ID>/`. The tests check the rest automatically.
+`pattern` or a Python detector in [`src/masaudit/detectors/`](#which-file), plus a fixture in `tests/fixtures/<RULE-ID>/`. The tests check the rest automatically.
 
 ## 1. The JSON entry
 
@@ -69,7 +68,7 @@ A rule is one entry in `src/masaudit/rules/<platform>.json`, plus either a decla
 string contents (use it when a match inside a string would be a false positive). `unless_file`
 skips files where that regex matches.
 
-**Detector** (structured files or logic), in `src/masaudit/detectors/<platform>.py`:
+**Detector** (structured files or logic), in `src/masaudit/detectors/`:
 
 ```python
 @detector("android_cleartext")
@@ -85,6 +84,25 @@ def cleartext(ctx, rule):
 `ctx.profile` (may be `None`). If the scanner can't decide (a `${placeholder}`, a missing file),
 call `ctx.note_unknown(...)` and yield nothing: **never turn "not found" into a finding** unless the
 rule is explicitly about absence and the evidence is conclusive.
+
+Two things every detector should use rather than write again:
+
+- **Is this code only in debug builds?** Ask `masaudit.guards`. It works out the condition, so
+  `if (BuildConfig.DEBUG || force)` counts as code that ships.
+- **Something slow you need more than once?** `ctx.memo(key, build)` keeps it for the scan.
+
+### Which file
+
+| Files | Rules |
+|---|---|
+| `android_*.py` | Android, by topic: build, IPC, keys, network, privacy, SQL, storage, WebView |
+| `ios_*.py` | iOS, by topic: build, network, privacy, storage, web view |
+| `cross_*.py` | Rules for every platform: crypto, input, logging, network, random numbers, resilience, secrets, storage |
+| `reactnative.py`, `rn_*.py` | React Native and Expo |
+| `flutter.py`, `kmp.py`, `ci.py`, `agents.py` | Flutter, Kotlin Multiplatform, CI, and AI agent files |
+
+`android_project.py`, `android_code.py`, `android_modules.py`, `ios_project.py`, `ios_code.py`, and `cross_code.py` hold what
+those files share. They register no rule. A topic file imports from them, never from another topic file; a test checks that.
 
 ## 3. The fixture
 

@@ -3,6 +3,28 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+**Harder to stall, harder to fool, and fewer false alarms.** Measured on 18 apps masaudit had never seen: 26% of the
+app-code findings in the fix lists were false alarms, about the same as before. 21 of the 28 false alarms found are fixed
+here. See [the benchmark](docs/benchmark.md#round-6-0121-and-its-next-changes-on-18-more-apps).
+
+- **No crafted file can hang the scan:** six rules could take minutes or hours on a file made for it (CI-012, IOS-009,
+  AND-076, AND-020, IOS-022, XPL-031). CI now tries 48 such files on every rule.
+- **Debug checks are read as logic:** `if (BuildConfig.DEBUG || force)` ships, so findings in it are no longer lowered.
+  Code after `if (!BuildConfig.DEBUG) return` doesn't ship, so it is. This can add and remove findings.
+- **A rule that crashes no longer takes the report with it.** You get every other finding, the report says it's
+  incomplete, and the exit code is 2.
+- **New misses caught:** a strong password in a constant (XPL-003), codes and tokens from Kotlin's `.random()` (XPL-008),
+  and a secret put into a string that is then logged (XPL-010).
+- **Fewer false alarms:** event and type names read as personal data (XPL-034), a constant of another function (XPL-043),
+  PendingIntent flags kept in a constant (AND-018), debug source sets (AND-013), Android's own NFC broadcast (AND-056),
+  folders next to Documents (IOS-034), Reactotron loaded only in development (RN-018), Mac projects read as iPhone apps,
+  `http://schema.org/` names (XPL-009), and test certificates (CI-006).
+- **Google Play's target for other devices (AND-028):** 35 for Wear OS and Android Automotive, 34 for Android TV.
+- **Multiplatform desktop and web code** goes to the notes: it isn't in the mobile app.
+- **GitHub's own actions pinned to a tag (CI-001)** are rated low, not medium.
+
 ## 0.12.1 — 2026-12-29
 
 **A new README, now on PyPI too.** The scanner and its rules (2.8.0) haven't changed, so you get the same findings as

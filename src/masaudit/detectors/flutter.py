@@ -14,24 +14,12 @@ import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from masaudit import safety
-from masaudit.detect import scope_of as _scope_of
-from masaudit.guards import dart_debug, guarded_by
+from masaudit.detect import scope_of
+from masaudit.guards import dart_debug_guarded
 from masaudit.textscan import bracket_match, first_in_span, found_in_span, matches_in, name_index, text_memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 
-
-_SCOPES: Dict[str, str] = {}
-
-
-def scope_of(path: str) -> str:
-    """detect.scope_of, memoised: detectors ask it about the same paths many times per scan."""
-    s = _SCOPES.get(path)
-    if s is None:
-        if len(_SCOPES) >= 200_000:
-            _SCOPES.clear()
-        s = _SCOPES[path] = _scope_of(path)
-    return s
 
 
 DART = (".dart",)
@@ -190,9 +178,7 @@ _ASSERT = re.compile(r"\bassert\s*\(")
 def _release_off(blank: str, idx: int) -> bool:
     """Debug-only Dart code: `if (kDebugMode)`, `if (kProfileMode)`, `if (!kReleaseMode)`, or inside
     `assert(...)`, whose body is compiled out of release builds."""
-    if guarded_by(blank, idx, dart_debug):            # guards.dart_debug_guarded
-        return True
-    if guarded_by(blank, idx, lambda c: "!kReleaseMode" in c and "&&" not in c):
+    if dart_debug_guarded(blank, idx):
         return True
     for m in matches_in(blank, _ASSERT, max(0, idx - 4000), idx):
         if bracket_match(blank, m.end() - 1, "(", ")") > idx:
@@ -421,7 +407,7 @@ def _closure_body(blank: str, start: int) -> Tuple[int, int]:
     return at, min(len(blank), at + 3000)
 
 
-def _body_has(blank: str, rx: "re.Pattern[str]", span: Tuple[int, int]) -> bool:
+def _body_has(blank: str, rx: re.Pattern[str], span: Tuple[int, int]) -> bool:
     if span[1] - span[0] <= 3000:                # arrow bodies and short blocks: search the slice
         return rx.search(blank[span[0]:span[1]]) is not None
     return found_in_span(blank, rx, *span)       # a long `{...}` block, which may hold many other handlers

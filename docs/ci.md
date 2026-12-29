@@ -17,6 +17,7 @@ permissions: {}
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write          # to show results in GitHub code scanning
@@ -72,7 +73,8 @@ the version comments.
 - It writes `SECURITY-AUDIT.md` in the job's working folder, and puts the verdict and top fixes in
   the job summary, on the run's page. The summary also lists every finding accepted inline or by the
   baseline, with its reason, so a reviewer sees what a pull request marked as accepted.
-- If the scan itself fails (exit code 2), the step fails with an error annotation.
+- If the scan itself fails (exit code 2), the job fails with an error annotation. When only some rules crashed, the
+  results of the others are still uploaded first.
 - It runs with the runner's `python3` (3.9 or later); GitHub-hosted runners include it.
 - If the code suggests a riskier app type than the one set, the run shows a
   "Check your app type" annotation.

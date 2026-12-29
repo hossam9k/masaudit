@@ -48,7 +48,7 @@ Top-level fields:
 | `profile` | `app_type`, `mas_profiles`, `source` (`flag`, `config`, `prompt`, or `default`), `description`, `suggestions` (code clues), and `warnings` ("Check your app type"). |
 | `summary` | Counts per bucket: `fix-before-release`, `fix-soon`, `check-by-hand`, `hardening`, `notes`, `not-needed`, `suppressed`, `baselined`. |
 | `findings` | One object per finding (below). |
-| `scope` | What the scan covered: `files_scanned`, `files_not_read` and `not_read` (each `path` and `reason`, the first 1,000), `files_excluded` and `excluded_by_pattern` (each `exclude` glob and how many files it left out), `links_not_followed` (symbolic links whose target is missing, each `path` and `reason`), and `complete` (`false` when a file of a scanned type wasn't read, or when nothing was scanned). |
+| `scope` | What the scan covered: `files_scanned`, `files_not_read` and `not_read` (each `path` and `reason`, the first 1,000), `files_excluded` and `excluded_by_pattern` (each `exclude` glob and how many files it left out), `links_not_followed` (symbolic links whose target is missing, each `path` and `reason`), `rules_failed` (each `rule_id` a bug in masaudit stopped, and the `error`), and `complete` (`false` when a file of a scanned type wasn't read, a rule failed, or when nothing was scanned). |
 | `baseline` | With a baseline: `matched` (findings it accepted), `stale` (entries that match no finding), and `expired` (entries past their `expires` date, whose findings count again). Otherwise `null`. |
 | `unknowns` | What the scanner couldn't decide. |
 | `notes` | Messages about the run, such as imports or baselines. |
@@ -61,7 +61,7 @@ Each finding has:
   `bucket`, `bucket_reason`, `confidence` (`high`, `medium`, or `manual` for *Check by hand*), `kind`
   (`weakness`, or `hardening` for a protection the app has nowhere), and
   `scope` (`main`, `build-script`, `ci`, `debug`, `test`, `unshipped`, `unused`, or `unknown`; `unshipped` is a Gradle
-  module no shipped mobile app uses, such as a demo app or a desktop app, or an iOS file no app or
+  module no shipped mobile app uses, such as a demo app or a desktop app, a multiplatform module's desktop or web code, or an iOS file no app or
   extension target builds, such as an orphan source or a sample Xcode project; `unused` is a function
   nothing in the project calls).
 - **Status:** `status` (`open`, `suppressed`, or `baselined`), `suppression_reason` (the inline

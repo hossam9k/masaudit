@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from masaudit.model import AppTypeWarning, Profile
 from masaudit.textscan import _NeedleIndex
@@ -240,7 +240,7 @@ def check(profile: Profile, clues: List[Clue], rules, findings=(), applies: Call
     # A suggested type speaks for the ones it covers, unless the team declined it.
     speaking = {profile.app_type} | {c.app_type for c in clues if c.app_type and c.app_type not in reviewed}
     covered = {t for s in speaking for t in COVERS.get(s, ())}
-    candidates = []
+    candidates: List[Tuple[Clue, Set[str]]] = []
     for clue in clues:
         t = clue.app_type
         if t is None or t == profile.app_type or t in reviewed or t in covered or any(c[0].app_type == t for c in candidates):

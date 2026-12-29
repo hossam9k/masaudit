@@ -55,7 +55,7 @@ way, type `uvx masaudit`, `pipx run masaudit`, or `python3 masaudit.pyz` in plac
 |---|---|
 | `0` | The scan finished, and no open finding is at or above the `--fail-on` level (or no level is set). |
 | `1` | At least one open finding is at or above `--fail-on`, or, with `--fail-on-incomplete`, a file of a scanned type wasn't read. Also when nothing was scanned because the folder holds no supported platform or CI files (an APK, for example), whatever the options. masaudit prints which. |
-| `2` | Tool error: for example a missing folder, an invalid `.masaudit.ini` or option, an unknown rule ID in `--explain`, `--yes` on a folder that isn't a clean git tree, or an internal error. |
+| `2` | Tool error: for example a missing folder, an invalid `.masaudit.ini` or option, an unknown rule ID in `--explain`, `--yes` on a folder that isn't a clean git tree, or an internal error. When only some rules crashed, the report is still written, with every other rule's findings, and says which checks are incomplete. |
 
 ## Where settings come from
 

@@ -15,8 +15,8 @@ from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import call_args, has_dep, imports, js_files, jsx_elements, memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.detectors.reactnative import call_args, has_dep, imports, js_files, jsx_elements
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match
 
@@ -442,7 +442,7 @@ def _biometric_bound(ctx: Context) -> bool:
             if regex.search(ctx.text(path) or "") and regex.search(ctx.code(path) or ""):
                 return True
         return False
-    return bool(memo(ctx, "rn:biometric-bound", build))
+    return bool(ctx.memo("rn:biometric-bound", build))
 
 
 @detector("rn_biometric_boolean")
@@ -552,7 +552,7 @@ def _mentions(text: str, names: Set[str]) -> bool:
     return False
 
 
-def _sink_args(blank: str, m: "re.Match[str]", limit: int) -> str:
+def _sink_args(blank: str, m: re.Match[str], limit: int) -> str:
     """The argument text of the call or Objective-C message that a sink match starts."""
     j = m.end() - 1
     if blank[j] == "(":
@@ -949,7 +949,7 @@ class _DeepLinks:
             if fn is None:
                 imp = f.imports.get(name)
                 other = self.resolve(f.path, imp[0]) if imp else None
-                if other is None:
+                if imp is None or other is None:
                     continue
                 target_flow = self.flow(other)
                 fn = target_flow.index.get(imp[1] if imp[1] not in ("default", "*") else name)

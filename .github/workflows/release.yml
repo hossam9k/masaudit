@@ -11,6 +11,7 @@ permissions: {}
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -53,6 +54,7 @@ jobs:
   publish-pypi:
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: pypi
     permissions:
       id-token: write          # trusted publishing; no PyPI token is stored anywhere
@@ -69,6 +71,7 @@ jobs:
   github-release:
     needs: [build, publish-pypi]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write          # create the release
       id-token: write          # sign provenance

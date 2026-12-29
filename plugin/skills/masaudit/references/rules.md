@@ -604,7 +604,7 @@ Rules version 2.8.0, 219 rules. Severity applies when the app's profile includes
 
 **Severity:** medium · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** days
 
-**Why it matters:** Google Play requires new apps and updates to target API 36. Each newer target turns on platform protections that older targets don't get, such as a required PendingIntent mutability flag (API 31) and a block on mutable implicit PendingIntents (API 34).
+**Why it matters:** Google Play requires new apps and updates to target API 36 (35 for Wear OS and Android Automotive, 34 for Android TV). Each newer target turns on platform protections that older targets don't get, such as a required PendingIntent mutability flag (API 31) and a block on mutable implicit PendingIntents (API 34).
 
 **Fix:** Raise `targetSdk` to 36 or later, then test the behavior changes for each version you skipped.
 

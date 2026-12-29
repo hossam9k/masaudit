@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import bisect
 import re
-from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 if TYPE_CHECKING:
-    from masaudit.engine import Context
+    from masaudit.context import Context
 
 
 def match(text: str, i: int, opener: str, closer: str) -> int:
@@ -33,7 +33,13 @@ def match(text: str, i: int, opener: str, closer: str) -> int:
 _TEXT_MEMO: List[list] = []
 
 
-def text_memo(text: str, key: tuple, compute: Callable[[], object]):
+def match_end(rx: "re.Pattern[str]", text: str, start: int) -> int:
+    """Where `rx` stops matching when it begins at `start`; `start` itself when it doesn't match there."""
+    m = rx.match(text, start)
+    return m.end() if m else start
+
+
+def text_memo(text: str, key: tuple, compute: Callable[..., Any]) -> Any:
     """compute(), remembered for this text object and key (the most recently used texts are kept)."""
     for k, entry in enumerate(_TEXT_MEMO):
         if entry[0] is text:
@@ -58,7 +64,7 @@ def first_in_span(text: str, rx: "re.Pattern[str]", start: int, end: int) -> Opt
     def build() -> Tuple[List[int], List["re.Match[str]"]]:
         found = list(rx.finditer(text))
         return [m.start() for m in found], found
-    starts, found = text_memo(text, ("matches", rx.pattern, rx.flags), build)  # type: ignore[misc]
+    starts, found = text_memo(text, ("matches", rx.pattern, rx.flags), build)
     k = bisect.bisect_left(starts, start)
     return found[k] if k < len(starts) and starts[k] < end else None
 
@@ -70,7 +76,7 @@ def matches_in(text: str, rx: "re.Pattern[str]", start: int, end: int) -> List["
     def build() -> Tuple[List[int], List["re.Match[str]"]]:
         found = list(rx.finditer(text))
         return [m.start() for m in found], found
-    starts, found = text_memo(text, ("matches", rx.pattern, rx.flags), build)  # type: ignore[misc]
+    starts, found = text_memo(text, ("matches", rx.pattern, rx.flags), build)
     out = []
     for k in range(bisect.bisect_left(starts, start), len(starts)):
         m = found[k]
@@ -102,7 +108,7 @@ def name_index(text: str, tail: str) -> Dict[str, "re.Match[str]"]:
         for m in re.finditer(r"(?=\b([A-Za-z_]\w*)" + tail + r")", text):
             out.setdefault(m.group(1), m)
         return out
-    return text_memo(text, ("name_index", tail), build)  # type: ignore[return-value]
+    return text_memo(text, ("name_index", tail), build)
 
 
 def bracket_match(text: str, i: int, opener: str, closer: str) -> int:
@@ -205,9 +211,8 @@ class _NeedleIndex:
         found = self._ci.get(needle)
         if found is None:
             pieces = needle.translate(_NOT_WORD).split()
-            if not pieces or not needle.isascii():
-                found = set(range(len(self.texts)))
-            else:
+            found = set(range(len(self.texts)))
+            if pieces and needle.isascii():       # otherwise every text is a candidate
                 if self._by_lower is None:
                     if self._by_word is None:
                         self._build()
@@ -219,7 +224,7 @@ class _NeedleIndex:
                     self._lower_words = "\n".join(by_lower)
                 for piece in pieces:
                     held_set = _texts_with_piece(self._lower_words, self._by_lower, piece)
-                    found = held_set if found is None else found & held_set
+                    found = found & held_set
                     if not found:
                         break
             self._ci[needle] = found
@@ -262,7 +267,7 @@ class _NeedleIndex:
         # one to one, and a piece has no separator in it), so it is among the candidates.
         candidates: Optional[Set[int]] = None
         for piece in pieces:
-            held = _texts_with_piece(self._words, self._by_word, piece)
+            held = _texts_with_piece(self._words, self._by_word or {}, piece)
             candidates = held if candidates is None else candidates & held
             if not candidates:
                 return []
@@ -294,17 +299,15 @@ _INDEXED = (".kt", ".java", ".swift", ".m", ".mm", ".h", ".dart", ".kts")
 def _raw_index(ctx: Context) -> Tuple[_NeedleIndex, dict]:
     """(case-sensitive _NeedleIndex over the raw text of every readable _INDEXED file, path -> its index
     there); built once per scan."""
-    cached = getattr(ctx, "_xpl_raw_index", None)
-    if cached is None:
+    def build() -> Tuple[_NeedleIndex, dict]:
         paths, texts = [], []
         for path in ctx.files(*_INDEXED):
             raw = ctx.text(path)
             if raw is not None:
                 paths.append(path)
                 texts.append(raw)
-        cached = (_NeedleIndex(texts), {p: i for i, p in enumerate(paths)})
-        ctx._xpl_raw_index = cached  # type: ignore[attr-defined]
-    return cached
+        return _NeedleIndex(texts), {p: i for i, p in enumerate(paths)}
+    return ctx.memo("raw-index", build)
 
 
 def holds_any(ctx: Context, path: str, needles: Sequence[str]) -> bool:
@@ -332,6 +335,36 @@ def holds_all(ctx: Context, path: str, needles: Sequence[str]) -> bool:
 
 
 MAX_TAG = 4000
+
+
+def enclosed(text: str, opener: str, closer: str) -> Iterator[Tuple[int, int]]:
+    """(start, end) of each `opener … closer`. The regex `<!--.*?-->` reads to the end of the file for every
+    `<!--` that never closes, so a file of them took minutes; here the first one ends the search."""
+    end = 0
+    while True:
+        start = text.find(opener, end)
+        close = text.find(closer, start + len(opener)) if start >= 0 else -1
+        if close < 0:
+            return
+        end = close + len(closer)
+        yield start, end
+
+
+def markup_comments(text: str) -> Iterator[Tuple[int, int]]:
+    """(start, end) of each `<!-- … -->` in XML, HTML or Markdown."""
+    return enclosed(text, "<!--", "-->")
+
+
+def without_comments(text: str, blank: bool = False) -> str:
+    """`text` without its `<!-- … -->` comments, or with them blanked in place, which keeps every offset and line."""
+    out, at = [], 0
+    for start, end in markup_comments(text):
+        out.append(text[at:start])
+        if blank:
+            out.append(re.sub(r"[^\n]", " ", text[start:end]))
+        at = end
+    out.append(text[at:])
+    return "".join(out)
 
 
 def xml_tags(text: str, start: "re.Pattern[str]") -> Iterator[Tuple[int, str]]:

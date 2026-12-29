@@ -17,9 +17,8 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from masaudit.detect import scope_of
-from masaudit.detectors.reactnative import (UNKNOWN, Element, imports, in_dev, js_files, jsx_elements, literal,
-                                            memo)
-from masaudit.engine import Context, Hit, Rule, detector
+from masaudit.detectors.reactnative import (UNKNOWN, Element, imports, in_dev, js_files, jsx_elements, literal)
+from masaudit.context import Context, Hit, Rule, detector
 from masaudit.textscan import bracket_match
 
 # Packages whose WebView has react-native-webview's props (MetaMask ships a fork; the community name is the old one).
@@ -152,7 +151,7 @@ def _webview_files(ctx: Context) -> List[_File]:
                 f.sites.append(_Site(path, el, in_dev(code, blank, el.start)))
             out.append(f)
         return out
-    return memo(ctx, "rn:webview:files", build)
+    return ctx.memo("rn:webview:files", build)
 
 
 def _sites(ctx: Context) -> Iterator[Tuple[_File, _Site]]:
@@ -660,12 +659,13 @@ def webview_bridge(ctx: Context, rule: Rule) -> Iterator[Hit]:
         raw = ctx.text(path)
         if not raw or "injectJavaScript" not in raw:
             continue
-        f = files.get(path)
-        if f is None:
+        known = files.get(path)
+        if known is None:
             code, blank = ctx.code(path), ctx.code(path, False)
             if code is None or blank is None:
                 continue
-            f = _File(path, code, blank)
+            known = _File(path, code, blank)
+        f = known
         last = -1
         for m in _INJECT_CALL.finditer(f.blank):
             if m.start() < last:
