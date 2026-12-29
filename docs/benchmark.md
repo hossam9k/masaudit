@@ -4,25 +4,26 @@
 
 [Accuracy and speed](precision.md) measures masaudit on the apps its rules were tuned on, after the false
 alarms found there were fixed. That number is optimistic by design. This page measures what a new user
-gets: open-source apps that no rule was written or fixed for, in six rounds. In the first five, three other
+gets: open-source apps that no rule was written or fixed for, in seven rounds. In the first five, three other
 free scanners ran on the same commits. Losses are included.
 
 **Short version** (December 2026):
 
-- **On code it hasn't seen, expect 1 in 4 to 1 in 3 findings in masaudit's fix lists to be a false alarm.**
-  Round 6 (18 new apps): 26% (17–37%) of the app-code findings in *Fix before release* and *Fix soon*, against
-  29% (19–40%) in round 5 and 33% (23–44%) in round 4. The intervals overlap, so treat the rate as about the same.
-  Counting every bucket, about 26% of app-code findings were false (26% for 0.6.2, 45% for 0.6.3, 40% for 0.6.4,
-  about 44% for 0.6.5, about 38% for 0.7.0).
-- **Many true findings matter less than they sound:** 37% of the fix lists in round 6 and 56% in round 5 were
-  *overrated*, such as a missing hardening control or a setting the app needs. A vulnerability as described was
-  37% in round 6 and 16% in round 5; the reviewers drew that line differently, so expect something in between.
-- **CI findings hold up:** 2 of 30 false in round 6, 1 of 30 in round 5, none of 30 in round 4, 1 of 62 in round 3,
-  none of 45 in round 2, 2 of 49 in round 1.
+- **On code it hasn't seen, expect about 1 in 3 findings in masaudit's fix lists to be a false alarm.**
+  Round 7 (18 new apps): 41% (31–53%) of the app-code findings in *Fix before release* and *Fix soon*, against
+  26% (17–37%) in round 6, 29% (19–40%) in round 5, and 33% (23–44%) in round 4. Round 7 was the worst of the four: one
+  rule, widened just before it, caused 11 of its 29 false alarms there. Without that rule the rate is 33%.
+  Counting every bucket, about 37% of app-code findings were false (26% for 0.6.2, 45% for 0.6.3, 40% for 0.6.4,
+  about 44% for 0.6.5, about 38% for 0.7.0, about 26% in round 6).
+- **Many true findings matter less than they sound:** 34% of the fix lists in round 7, 37% in round 6, and 56% in round 5
+  were *overrated*, such as a missing hardening control or a setting the app needs. A vulnerability as described was
+  24%, 37%, and 16%; the reviewers drew that line differently, so expect something in between.
+- **CI findings hold up:** none of 30 false in round 7, 2 of 30 in round 6, 1 of 30 in round 5, none of 30 in round 4,
+  1 of 62 in round 3, none of 45 in round 2, 2 of 49 in round 1.
 - **The other free scanners did worse in each of the five rounds they ran in.** Round 5: mobsfscan's sampled
   findings were false 90% of the time, rnsec's 80%, Semgrep's free rules 3 of 4.
-- **21 of round 6's 28 false alarms are fixed since.** That doesn't lower the numbers above: only new apps can. See
-  [Round 6](#round-6-0121-and-its-next-changes-on-18-more-apps).
+- **33 of round 7's 38 false alarms are fixed since, and all 28 of round 6's.** That doesn't lower the numbers above: only
+  new apps can. See [Round 7](#round-7-0130-before-its-release-on-18-more-apps).
 
 ## Method
 
@@ -343,10 +344,57 @@ the *Hardening checklist*.
   uses (XPL-009), permissions set in another repository's workflow (CI-002), and a pull request that is only read
   (CI-003).
 
-**Fixed after the round:** 21 of the 28, each with a test. The 7 left are the last group and one site address in an
-analytics event. 10 of the 16 overrated CI findings were GitHub's own actions pinned to a tag; those are now rated low
+**Fixed after the round:** all 28, each with a test. 10 of the 16 overrated CI findings were GitHub's own actions pinned to a tag; those are now rated low
 instead of medium. These are the findings that guided the fixes, so masaudit's rate on new code is still the one in the
-table until another round measures it.
+table until another round measures it. [Round 7](#round-7-0130-before-its-release-on-18-more-apps) did.
+
+## Round 7: 0.13.0 before its release, on 18 more apps
+
+Chosen by what they do, before masaudit had scanned any of them: GOV.UK One Login, Simple, ownCloud, ODK Collect,
+Unstoppable Wallet, Jerboa (Android); GOV.UK One Login, Hedvig, Trio, Swiftfin (iOS); IO, Alby Go, Berty (React Native);
+Invoice Ninja, GitJournal, Hacki (Flutter); Phoenix, Twine (Kotlin Multiplatform). Scope, draws, and judging are the same
+as in round 6, and again only masaudit ran. The code scanned had all 228 rules of 0.13.0, nine of them new, and none of
+the fixes listed below. Every verdict is in [benchmark-judgments-7.json](benchmark-judgments-7.json).
+
+masaudit reported 728 findings: 397 CI, 201 in the app-code fix lists, and 130 in *Check by hand* or the *Hardening
+checklist*.
+
+| masaudit, each app's own type | Sample | Real | Overrated | False | Real or overrated |
+|---|---|---|---|---|---|
+| Fix lists, app code | 70 | 17 (24%, 16–35%) | 24 | 29 (41%, 31–53%) | 59% (47–69%) |
+| *Check by hand* and *Hardening checklist*, app code | 30 | 6 (20%, 10–37%) | 15 | 9 (30%, 17–48%) | 70% (52–83%) |
+| CI | 30 | 18 (60%, 42–75%) | 12 | 0 (0%, 0–11%) | 100% (89–100%) |
+
+**What it shows:**
+
+- **The fix lists got worse, and one rule explains much of it.** AND-020 (SQL built by joining strings) had just been
+  widened to more database calls. It made 16 of the 70 sampled findings, and 11 of those were false. The other 54 were
+  false 33% of the time, which is where rounds 4 to 6 were.
+- **A rule that is new or just widened needs unseen apps before a release.** The change had passed its tests and added
+  no false alarm on the 18 apps of round 6. Two apps with many hand-written queries were enough to show the mistake.
+- **CI findings were right in every case**, though 12 of the 30 mattered less than stated.
+
+**The 38 false alarms, by cause:**
+
+- **Safe SQL read as unsafe** (11, AND-020): lists of UUIDs, dates, and enum names, table names in quotes, and row
+  numbers that a URI pattern had already limited to digits.
+- **Files only developers or testers use** (9): manifests and network settings of debug, QA, and integration builds
+  (AND-001, AND-008, AND-015 twice, IOS-006), a local test server (XPL-003, XPL-043), a code generator (XPL-036), and a
+  logger that only prints in development (RN-003).
+- **Encryption the rule didn't see** (4): signing keys encrypted with git-crypt (CI-006, three times) and a key saved in
+  encrypted preferences (XPL-026).
+- **A name read as something else** (4): XML namespaces and a link relation that look like addresses (XPL-009, three
+  times), and an analytics label called a credential (XPL-043).
+- **A retired copy of the app** (4, all in Berty): the folder scanned holds the old app, which its README says and the
+  code doesn't. Choosing that folder was a mistake in this benchmark. They still count.
+- **A protection written in another way** (3): a minimum app version (XPL-040, twice) and a screen lock check (XPL-028).
+- **Context a pattern can't see** (3): state the app saved itself (AND-065), a library that the app module shrinks
+  (AND-027), and old TLS versions tried only when TLS 1.2 is missing, which can't happen on the versions of Android the app
+  supports (AND-006).
+
+**Fixed after the round:** 33 of the 38, each with a test. The five left are Berty's four and AND-006. All 41 findings the
+reviewers called *real* are still reported, and so are 47 of the 51 *overrated* ones; the other four were quoted table
+names. As before, only another round on new apps can show whether the rate went down.
 
 ## After the round 1 fixes
 

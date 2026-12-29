@@ -6,9 +6,9 @@ Developers ignore a scanner that raises many false alarms, so the maintainers me
 real apps before each release.
 
 These numbers come from the apps the rules were tuned on, after their false alarms were fixed, so they
-are the best case. On 18 apps no rule was tuned on, 26% of the sampled app-code findings in the fix lists were false
-alarms in December 2026 (likely range 17–37%), and 29% for 0.7.0. Six rounds on 105 such apps are in
-[Benchmark on unseen apps](benchmark.md).
+are the best case. On apps no rule was tuned on, expect about 1 in 3 app-code findings in the fix lists to be a false
+alarm: 41% (31–53%) in the latest round and 26% (17–37%) in the one before, both in December 2026. Seven rounds on 123
+such apps are in [Benchmark on unseen apps](benchmark.md).
 
 ## Method
 
