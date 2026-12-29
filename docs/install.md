@@ -34,4 +34,5 @@ Every release is built by GitHub Actions from a tagged commit, with signed build
 - **GitHub Actions:** the masaudit Action runs from its own pinned source. See [Use masaudit in CI](ci.md).
 - **pre-commit:** see [pre-commit](ci.md#pre-commit). To upgrade the hook, run `pre-commit autoupdate`.
 - **AI assistants:** the masaudit skill bundles the scanner. See
-  [Use masaudit with an AI assistant](ai-assistants.md).
+  [Use masaudit with an AI assistant](ai-assistants.md), and
+  [Update the plugin](ai-assistants.md#update-the-plugin) for Claude Code.
