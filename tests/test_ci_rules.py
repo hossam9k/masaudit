@@ -35,7 +35,8 @@ def fixture(rule_id, variant):
 
 
 class UnpinnedAction(unittest.TestCase):
-    """CI-001: same repository -> notes, same org -> medium, GitHub-owned -> low, zizmor policy -> one lower."""
+    """CI-001: same repository -> notes, same org -> medium, GitHub-owned -> low, zizmor policy -> one lower.
+    These workflows have a read-only token and no secret, so a third party is medium and the same org is low."""
 
     def env(self, variant):
         return {"GITHUB_WORKSPACE": fixture("CI-001", variant), "GITHUB_REPOSITORY": "acme/app"}
@@ -45,8 +46,8 @@ class UnpinnedAction(unittest.TestCase):
         self.assertEqual(severities(got), {
             (".github/workflows/ci.yml", 5): "info",     # acme/app/.github/workflows/_version.yml@main
             (".github/workflows/ci.yml", 10): "info",    # acme/app/.github/actions/log-inputs@main
-            (".github/workflows/ci.yml", 11): "low",     # acme/gh-actions/* is ref-pin in zizmor.yml
-            (".github/workflows/ci.yml", 12): "low",
+            (".github/workflows/ci.yml", 11): "info",    # acme/gh-actions/* is ref-pin in zizmor.yml
+            (".github/workflows/ci.yml", 12): "info",
         })
         self.assertIn("acme/gh-actions/*: ref-pin", got[(".github/workflows/ci.yml", 11)].acknowledged)
         self.assertIn("`./.github/workflows/_version.yml`", got[(".github/workflows/ci.yml", 5)].message)
@@ -54,12 +55,12 @@ class UnpinnedAction(unittest.TestCase):
     def test_must_fire(self):
         got = severities(calibrated(fixture("CI-001", "mustfire"), "CI-001", self.env("mustfire")))
         self.assertEqual(got, {
-            (".github/workflows/ci.yml", 5): "high",     # acmecorp/app: lookalike owner
-            (".github/workflows/ci.yml", 9): "high",     # acme-evil/gh-actions: lookalike owner
-            (".github/workflows/ci.yml", 10): "medium",  # same org, not covered by the policy
-            (".github/workflows/ci.yml", 11): "medium",  # same org, another repository
+            (".github/workflows/ci.yml", 5): "medium",   # acmecorp/app: lookalike owner
+            (".github/workflows/ci.yml", 9): "medium",   # acme-evil/gh-actions: lookalike owner
+            (".github/workflows/ci.yml", 10): "low",     # same org, not covered by the policy
+            (".github/workflows/ci.yml", 11): "low",     # same org, another repository
             (".github/workflows/ci.yml", 12): "low",     # actions/checkout@v4
-            (".github/workflows/ci.yml", 13): "high",    # third party
+            (".github/workflows/ci.yml", 13): "medium",  # third party
             (".github/workflows/ci.yml", 14): "high",    # no ref at all
             (".github/actions/setup/action.yml", 6): "low",   # actions/*
             (".github/actions/setup/action.yml", 10): "high",
@@ -68,12 +69,12 @@ class UnpinnedAction(unittest.TestCase):
 
     def test_without_identity_same_repo_is_not_lowered(self):
         got = severities(calibrated(fixture("CI-001", "nearmiss"), "CI-001"))
-        self.assertEqual(got[(".github/workflows/ci.yml", 5)], "high")
+        self.assertEqual(got[(".github/workflows/ci.yml", 5)], "medium")
 
     def test_github_repository_is_ignored_when_the_root_is_not_the_workspace(self):
         env = {"GITHUB_WORKSPACE": FIXTURES, "GITHUB_REPOSITORY": "acme/app"}
         got = severities(calibrated(fixture("CI-001", "nearmiss"), "CI-001", env))
-        self.assertEqual(got[(".github/workflows/ci.yml", 5)], "high")
+        self.assertEqual(got[(".github/workflows/ci.yml", 5)], "medium")
 
     def test_identity_from_the_origin_remote(self):
         tmp = tempfile.mkdtemp(prefix="masaudit-ci-")
@@ -101,7 +102,7 @@ class UnpinnedAction(unittest.TestCase):
         except (OSError, NotImplementedError):
             self.skipTest("symlinks unavailable")
         got = severities(calibrated(root, "CI-001"))
-        self.assertEqual(got[(".github/workflows/ci.yml", 5)], "high")
+        self.assertEqual(got[(".github/workflows/ci.yml", 5)], "medium")
 
     def test_policy_precedence_follows_zizmor(self):
         policies = {"acme/*": "ref-pin", "acme/tools/*": "hash-pin", "acme/tools/lint": "any", "*": "hash-pin"}
@@ -230,8 +231,8 @@ class PersistCredentials(unittest.TestCase):
         got = calibrated(fixture("CI-005", "mustfire"), "CI-005")
         self.assertEqual(severities(got), {
             (".github/workflows/a.yml", 7): "high",      # PAT persisted, nothing pushes
-            (".github/workflows/a.yml", 14): "medium",   # v4, token in .git/config
-            (".github/workflows/a.yml", 19): "medium",   # v7 by comment, but the workspace is uploaded
+            (".github/workflows/a.yml", 14): "low",      # v4, token in .git/config, but it is read-only
+            (".github/workflows/a.yml", 19): "low",      # v7 by comment, but the workspace is uploaded
             (".github/workflows/a.yml", 26): "low",      # v6, token under $RUNNER_TEMP
             (".github/workflows/a.yml", 31): "low",      # pushes: make it explicit
             (".github/workflows/a.yml", 36): "low",      # explicit true, nothing pushes (acknowledged)

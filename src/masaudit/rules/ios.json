@@ -354,6 +354,7 @@
       "title": "Web view inspection is on in release builds",
       "platform": "ios",
       "severity": "high",
+      "severity_l1": "medium",
       "profiles": [
         "L1"
       ],

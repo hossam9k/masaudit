@@ -70,8 +70,8 @@ insecure on purpose. Here is what masaudit says about it:
 
 | | As a **banking** app | As a **news** app |
 |---|---|---|
-| Fix before release | 10 | 8 |
-| Fix soon | 12 | 12 |
+| Fix before release | 10 | 7 |
+| Fix soon | 12 | 13 |
 | Check by hand (rules that often misread code) | 3 | 1 |
 | Hardening checklist (extra protections, such as root detection) | 14 | 0 |
 | Not needed for your app | 0 | 18, each with the reason |
@@ -87,10 +87,10 @@ Platforms:  android, ios, ci
 Rules:      2.9.1, for OWASP MAS profiles L1+P
 Clue:       Found a payment SDK (Stripe) in android/app/build.gradle.kts - ecommerce may fit
 
-Not ready to release: fix 8 issues first.
+Not ready to release: fix 7 issues first.
 
-  Fix before release:    8
-  Fix soon:             12
+  Fix before release:    7
+  Fix soon:             13
   Check by hand:         1   confirm each one before you fix it
   Not needed:           18   for a content app
 

@@ -10,7 +10,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 |---|---|---|---|
 | [AND-001](#and-001-cleartext-plain-http-traffic-is-allowed) | Cleartext (plain HTTP) traffic is allowed | high | L1 |
 | [AND-002](#and-002-release-build-is-debuggable) | Release build is debuggable | critical | L1 |
-| [AND-003](#and-003-user-installed-cas-are-trusted-in-release) | User-installed CAs are trusted in release | high | L1 |
+| [AND-003](#and-003-user-installed-cas-are-trusted-in-release) | User-installed CAs are trusted in release | high (medium without MAS-L2) | L1 |
 | [AND-004](#and-004-webview-ignores-tls-certificate-errors) | WebView ignores TLS certificate errors | critical | L1 |
 | [AND-005](#and-005-trustmanager-or-hostnameverifier-accepts-everything) | TrustManager or HostnameVerifier accepts everything | critical | L1 |
 | [AND-006](#and-006-okhttp-or-sslcontext-allows-old-tls-or-plain-http) | OkHttp or SSLContext allows old TLS or plain HTTP | medium | L1 |
@@ -20,7 +20,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 | [AND-010](#and-010-webview-can-read-local-files) | WebView can read local files | high | L1 |
 | [AND-011](#and-011-webview-loads-http-content-inside-https-pages) | WebView loads HTTP content inside HTTPS pages | medium | L1 |
 | [AND-012](#and-012-javascript-bridge-is-reachable-from-every-frame) | JavaScript bridge is reachable from every frame | high | L1 |
-| [AND-013](#and-013-webview-debugging-is-on-in-release) | WebView debugging is on in release | high | L1 |
+| [AND-013](#and-013-webview-debugging-is-on-in-release) | WebView debugging is on in release | high (medium without MAS-L2) | L1 |
 | [AND-014](#and-014-webview-loads-a-url-from-an-intent-or-deep-link) | WebView loads a URL from an intent or deep link | high | L1 |
 | [AND-015](#and-015-exported-component-has-no-permission) | Exported component has no permission | high | L1 |
 | [AND-016](#and-016-fileprovider-shares-too-much-of-the-filesystem) | FileProvider shares too much of the filesystem | high | L1 |
@@ -94,7 +94,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 | [IOS-011](#ios-011-token-or-password-stored-in-userdefaults) | Token or password stored in UserDefaults | medium | L2 |
 | [IOS-012](#ios-012-biometric-check-only-flips-a-boolean) | Biometric check only flips a boolean | high | L2 |
 | [IOS-013](#ios-013-biometric-key-stays-valid-after-a-new-fingerprint-or-face-is-enrolled) | Biometric key stays valid after a new fingerprint or face is enrolled | high | L2 |
-| [IOS-014](#ios-014-web-view-inspection-is-on-in-release-builds) | Web view inspection is on in release builds | high | L1 |
+| [IOS-014](#ios-014-web-view-inspection-is-on-in-release-builds) | Web view inspection is on in release builds | high (medium without MAS-L2) | L1 |
 | [IOS-015](#ios-015-script-message-handler-doesnt-check-who-sent-the-message) | Script message handler doesn't check who sent the message | high | L1 |
 | [IOS-016](#ios-016-uiwebview-is-still-in-the-app) | UIWebView is still in the app | medium | L1 |
 | [IOS-017](#ios-017-sign-in-callback-uses-a-custom-url-scheme) | Sign-in callback uses a custom URL scheme | medium | L1 |
@@ -269,7 +269,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 
 ### AND-003: User-installed CAs are trusted in release
 
-**Severity:** high · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
+**Severity:** high (medium without MAS-L2) · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
 
 **Why it matters:** With `<certificates src="user"/>` outside `debug-overrides`, any certificate a user installs, such as a proxy's, can read and change the app's HTTPS traffic in release builds.
 
@@ -407,7 +407,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 
 ### AND-013: WebView debugging is on in release
 
-**Severity:** high · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
+**Severity:** high (medium without MAS-L2) · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
 
 **Why it matters:** With WebView debugging on, anyone with the phone and a USB cable can open Chrome DevTools, read the page, change its content, and call your JavaScript bridge.
 
@@ -1053,7 +1053,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 
 **Severity:** medium · **Profiles:** MAS-L1 · **Confidence:** medium · **Effort:** minutes
 
-**Why it matters:** `allowContentAccess` is on by default on every Android version. A page script in a WebView with JavaScript on can then read `content://` URIs the app can open, including its own providers. A WebView that loads only web pages is reported as low, since a web page can't open `content://` URLs.
+**Why it matters:** `allowContentAccess` is on by default on every Android version. A page script in a WebView with JavaScript on can then read `content://` URIs the app can open, including its own providers. A WebView that loads only web pages or HTML with a null base URL is reported as low, since neither can read `content://` data.
 
 **Fix:** Set `settings.allowContentAccess = false`, and load local content through `WebViewAssetLoader` over https.
 
@@ -1443,7 +1443,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 
 ### IOS-014: Web view inspection is on in release builds
 
-**Severity:** high · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
+**Severity:** high (medium without MAS-L2) · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
 
 **Why it matters:** isInspectable = true lets anyone with the device and a Mac attach Safari's Web Inspector, read the page, and call your JavaScript bridge from a console.
 

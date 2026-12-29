@@ -363,7 +363,7 @@ class Findings(unittest.TestCase):
         found = self._run("AND-003", "general")
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0].acknowledged.startswith("tools:ignore=AcceptsUserCertificates — Managed"))
-        self.assertEqual(found[0].effective_severity, "medium")
+        self.assertEqual(found[0].effective_severity, "low")     # medium for a general app, then one lower
 
     def test_debug_network_config_file_is_debug_scope(self):
         base = os.path.join(os.path.dirname(__file__), "fixtures", "AND-003", "vulnerable_debug_file")

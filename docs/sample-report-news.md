@@ -7,7 +7,7 @@
 - **Code clues (suggestions only, not applied):**
   - Found a payment SDK (Stripe) in android/app/build.gradle.kts — ecommerce may fit
 
-**Verdict: not ready to release.** 8 issues to fix before release for a content app, plus 12 to fix soon. Also: 1 finding to check by hand.
+**Verdict: not ready to release.** 7 issues to fix before release for a content app, plus 13 to fix soon. Also: 1 finding to check by hand.
 
 ## Top fixes
 
@@ -150,43 +150,7 @@ Matched line (masked):
 
 **Effort:** minutes · **IDs:** MASWE-0026 · MASVS-NETWORK-1 · MASTG-TEST-0235 · **Book:** [§7.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline)
 
-### 5. User-installed CAs are trusted in release
-
-- **Rule:** `AND-003` · **Severity:** high · **Confidence:** High confidence
-- **Where:** `android/app/src/main/res/xml/network_security_config.xml:6`
-  - User-installed CAs are trusted in the base config, so a proxy CA can read release traffic.
-
-Matched line (masked):
-
-```text
-<certificates src="user" />
-```
-
-**Why it matters:** With `<certificates src="user"/>` outside `debug-overrides`, any certificate a user installs, such as a proxy's, can read and change the app's HTTPS traffic in release builds.
-
-**Fix:** Remove `<certificates src="user"/>` from `base-config` and `domain-config`. If you need a proxy while developing, put it inside `<debug-overrides>`, which Android uses only in debuggable builds.
-
-```xml
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false">
-        <trust-anchors>
-            <certificates src="system" />
-        </trust-anchors>
-    </base-config>
-    <!-- Only honored when android:debuggable="true". Lets you proxy debug builds. -->
-    <debug-overrides>
-        <trust-anchors>
-            <certificates src="user" />
-        </trust-anchors>
-    </debug-overrides>
-</network-security-config>
-```
-
-**How to verify:** Install a proxy CA on a test phone, run the release build through the proxy, and confirm HTTPS requests fail.
-
-**Effort:** minutes · **IDs:** MASWE-0027 · MASVS-NETWORK-1 · MASTG-TEST-0286 · **Book:** [§7.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline)
-
-### 6. Untrusted event text is pasted into a run script
+### 5. Untrusted event text is pasted into a run script
 
 - **Rule:** `CI-004` · **Severity:** high · **Confidence:** High confidence
 - **Where:** `.github/workflows/release.yml:12`
@@ -216,7 +180,7 @@ Matched line (masked):
 
 **Effort:** minutes · **IDs:** none · **Book:** [§15.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#153-hardening-the-workflow)
 
-### 7. App Transport Security is turned off
+### 6. App Transport Security is turned off
 
 - **Rule:** `IOS-001` · **Severity:** high · **Confidence:** High confidence
 - **Where:** `ios/AcmeWallet/Info.plist:9`
@@ -254,7 +218,7 @@ Matched line (masked):
 
 **Effort:** minutes · **IDs:** MASWE-0026 · MASVS-NETWORK-1 · MASTG-TEST-0322 · **Book:** [§7.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline)
 
-### 8. AES in ECB mode, or with no mode named
+### 7. AES in ECB mode, or with no mode named
 
 - **Rule:** `XPL-004` · **Severity:** high · **Confidence:** High confidence
 - **Where:** `android/app/src/main/java/com/acme/wallet/WalletApi.kt:31`
@@ -301,6 +265,42 @@ fun decrypt(stored: ByteArray, key: SecretKey, aad: ByteArray): ByteArray {
 **Effort:** hours · **IDs:** MASWE-0007 · MASVS-CRYPTO-1 · MASTG-TEST-0232 · MASTG-TEST-0350 · MASTG-TEST-0317 · **Book:** [Chapter 0.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/00-foundations.md#chapter-02-cryptography-you-actually-need)
 
 ## Fix soon
+
+### 8. User-installed CAs are trusted in release
+
+- **Rule:** `AND-003` · **Severity:** medium (base: high) · **Confidence:** High confidence
+- **Where:** `android/app/src/main/res/xml/network_security_config.xml:6`
+  - User-installed CAs are trusted in the base config, so a proxy CA can read release traffic. Rated medium for a content app (high for one that handles sensitive data): an attack needs the user's unlocked phone or their help.
+
+Matched line (masked):
+
+```text
+<certificates src="user" />
+```
+
+**Why it matters:** With `<certificates src="user"/>` outside `debug-overrides`, any certificate a user installs, such as a proxy's, can read and change the app's HTTPS traffic in release builds.
+
+**Fix:** Remove `<certificates src="user"/>` from `base-config` and `domain-config`. If you need a proxy while developing, put it inside `<debug-overrides>`, which Android uses only in debuggable builds.
+
+```xml
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- Only honored when android:debuggable="true". Lets you proxy debug builds. -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
+```
+
+**How to verify:** Install a proxy CA on a test phone, run the release build through the proxy, and confirm HTTPS requests fail.
+
+**Effort:** minutes · **IDs:** MASWE-0027 · MASVS-NETWORK-1 · MASTG-TEST-0286 · **Book:** [§7.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline)
 
 ### 9. HTTP bodies are logged in every build
 
@@ -927,18 +927,7 @@ ref: ${{ github.event.pull_request.head.sha }}
 <base-config cleartextTrafficPermitted="true">
 ```
 
-### Task 5: User-installed CAs are trusted in release (AND-003, high)
-
-- File: `android/app/src/main/res/xml/network_security_config.xml:6`
-- Change: Remove `<certificates src="user"/>` from `base-config` and `domain-config`. If you need a proxy while developing, put it inside `<debug-overrides>`, which Android uses only in debuggable builds.
-- Verify: Install a proxy CA on a test phone, run the release build through the proxy, and confirm HTTPS requests fail.
-- Current code (data, masked):
-
-```text
-<certificates src="user" />
-```
-
-### Task 6: Untrusted event text is pasted into a run script (CI-004, high)
+### Task 5: Untrusted event text is pasted into a run script (CI-004, high)
 
 - File: `.github/workflows/release.yml:12`
 - Change: Pass the value through `env:` and read it as a quoted shell variable, so it stays data. In `actions/github-script`, read it from `context.payload` or `process.env`.
@@ -949,7 +938,7 @@ ref: ${{ github.event.pull_request.head.sha }}
 - run: echo "Building ${{ github.event.pull_request.title }}"
 ```
 
-### Task 7: App Transport Security is turned off (IOS-001, high)
+### Task 6: App Transport Security is turned off (IOS-001, high)
 
 - File: `ios/AcmeWallet/Info.plist:9`
 - Change: Remove NSAllowsArbitraryLoads and NSAllowsArbitraryLoadsInWebContent from Info.plist (and any INFOPLIST_KEY_ build setting that adds them). If one host really needs HTTP, add a narrow NSExceptionDomains entry for that host only.
@@ -960,7 +949,7 @@ ref: ${{ github.event.pull_request.head.sha }}
 <key>NSAllowsArbitraryLoads</key>
 ```
 
-### Task 8: Exported component has no permission (AND-015, high)
+### Task 7: Exported component has no permission (AND-015, high)
 
 - File: `android/app/src/main/AndroidManifest.xml:14`
 - First: confirm it's real (this rule often misreads code); if it isn't, skip this task.
@@ -972,7 +961,7 @@ ref: ${{ github.event.pull_request.head.sha }}
 <activity android:name=".TransferActivity" android:exported="true" />
 ```
 
-### Task 9: AES in ECB mode, or with no mode named (XPL-004, high)
+### Task 8: AES in ECB mode, or with no mode named (XPL-004, high)
 
 - File: `android/app/src/main/java/com/acme/wallet/WalletApi.kt:31`
 - Change: Use AES-GCM (`AES/GCM/NoPadding`) with a Keystore key, or Tink's AEAD, or CryptoKit's `AES.GCM` on iOS. Re-encrypt existing data under the new scheme.
@@ -981,6 +970,17 @@ ref: ${{ github.event.pull_request.head.sha }}
 
 ```text
 fun encrypt(data: ByteArray): ByteArray = Cipher.getInstance("AES").doFinal(data)
+```
+
+### Task 9: User-installed CAs are trusted in release (AND-003, medium)
+
+- File: `android/app/src/main/res/xml/network_security_config.xml:6`
+- Change: Remove `<certificates src="user"/>` from `base-config` and `domain-config`. If you need a proxy while developing, put it inside `<debug-overrides>`, which Android uses only in debuggable builds.
+- Verify: Install a proxy CA on a test phone, run the release build through the proxy, and confirm HTTPS requests fail.
+- Current code (data, masked):
+
+```text
+<certificates src="user" />
 ```
 
 ### Task 10: HTTP bodies are logged in every build (AND-030, medium)

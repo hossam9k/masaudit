@@ -160,8 +160,8 @@ _CONFIG_URL = re.compile(r"\s*BuildConfig\s*\.\s*\w*(?:URL|Url|HOST|Host|ORIGIN|
 def _webview_loads(ctx: Context, code: str, blank: str) -> Set[str]:
     """What the WebView loads in this file, one kind per loadUrl / loadDataWithBaseURL call:
     https (a fixed https:// page), asset (file:///android_asset/), config (a BuildConfig URL), local
-    (another file: or content: page, or HTML with a null or file: base URL), tainted (an intent or
-    deep-link URL), or var (anything masaudit can't resolve). Empty when the file loads nothing."""
+    (another file: or content: page, or HTML with a file: base URL), inline (HTML with a null base URL),
+    tainted (an intent or deep-link URL), or var (anything masaudit can't resolve). Empty when the file loads nothing."""
     consts = _string_constants(ctx)
     tainted = {m.group(1) for m in _STRING_ASSIGN.finditer(blank)
                if _URL_SOURCE.search(m.group(2)) and not _URL_CHECK.search(m.group(2))}
@@ -179,7 +179,9 @@ def _webview_loads(ctx: Context, code: str, blank: str) -> Set[str]:
             first = "\"" + consts[cm.group(1)] + "\""
         if re.match(r"\s*\"(?:about:blank|javascript:)", first):
             continue          # an empty page, or a script run in the page already loaded
-        if m.group("fn") == "loadDataWithBaseURL" and (first == "null" or _LOCAL_LIT.match(first)):
+        if m.group("fn") == "loadDataWithBaseURL" and first == "null":
+            kinds.add("inline")
+        elif m.group("fn") == "loadDataWithBaseURL" and _LOCAL_LIT.match(first):
             kinds.add("local")
         elif _ASSET_LIT.match(first):
             kinds.add("asset")
@@ -411,6 +413,11 @@ def webview_content_access(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 yield _hit(ctx, path, ctx.line_of(blank, m.start()),
                            "This WebView runs JavaScript and keeps content:// access on (the default), and it loads "
                            "local or outside URLs, so a page script can read content providers the app can open.")
+            elif "inline" in kinds:
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "This WebView runs JavaScript and keeps content:// access on (the default). It shows HTML "
+                           "loaded with a null base URL, whose scripts can't read content:// data, so turn it off as "
+                           "hardening.", severity="low")
             else:
                 yield _hit(ctx, path, ctx.line_of(blank, m.start()),
                            "This WebView runs JavaScript and keeps content:// access on (the default). It loads only "
@@ -427,11 +434,11 @@ def webview_file_access(ctx: Context, rule: Rule) -> Iterable[Hit]:
         for m in sites:
             line = ctx.line_of(blank, m.start())
             from_file = bool(_FILE_URL_ACCESS_ON.match(m.group(0)))
-            if from_file and kinds & {"local", "tainted"}:
+            if from_file and kinds & {"local", "inline", "tainted"}:
                 yield _hit(ctx, path, line, "This WebView lets file:// pages read other local files, and it loads "
                                             "file:// pages or outside URLs, so such a page can read the app's private "
                                             "files.")
-            elif kinds & {"local", "asset", "tainted"}:
+            elif kinds & {"local", "inline", "asset", "tainted"}:
                 yield _hit(ctx, path, line, "This WebView setting lets page content read local files, and the WebView "
                                             "loads local pages.", severity="medium")
             else:

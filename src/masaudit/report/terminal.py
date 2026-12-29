@@ -213,7 +213,7 @@ def _next_step(result, report_path: Optional[str]) -> str:
 def explain(rule: Rule) -> str:
     lines = [
         f"{rule.id}: {rule.title}",
-        f"Platform: {rule.platform}   Severity: {rule.severity}   Profiles: {', '.join('MAS-' + p for p in rule.profiles)}"
+        f"Platform: {rule.platform}   Severity: {rule.severity_text()}   Profiles: {', '.join('MAS-' + p for p in rule.profiles)}"
         f"   Confidence: {rule.confidence}   Effort: {rule.effort}",
     ]
     if rule.kind == "hardening":

@@ -15,7 +15,9 @@ MANIFEST = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android
 PLIST = '<?xml version="1.0"?><plist version="1.0"><dict>%s</dict></plist>'
 
 
-class Round8(unittest.TestCase):
+class Files(unittest.TestCase):
+    """Runs one rule on a few files written for the test."""
+
     def found(self, rule, files):
         root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -29,6 +31,8 @@ class Round8(unittest.TestCase):
     def lines(self, rule, files):
         return [f.location.line for f in self.found(rule, files)]
 
+
+class Round8(Files):
     def test_a_certificate_the_user_accepted(self):
         handler = """import Foundation
 class Session: NSObject, URLSessionDelegate {
