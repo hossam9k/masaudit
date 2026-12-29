@@ -487,6 +487,7 @@ def _privileged_checkouts(ctx: Context, path: str, wf: Workflow, trigger: str) -
             continue
         checked: Optional[bool] = None        # who may start it: worked out at the first checkout
         last_run: Dict[str, int] = {}         # folder of the checkout -> the last step that runs code from it
+        runners: Optional[List[int]] = None   # the steps that run code from any checkout, the last one first
         for i, step in enumerate(job.steps):
             found = _pr_checkout(ctx, path, step, trigger)
             if found is None or not _runs_for_pull_requests(str(step.if_ or ""), trigger):
@@ -496,8 +497,9 @@ def _privileged_checkouts(ctx: Context, path: str, wf: Workflow, trigger: str) -
             if folder not in last_run:
                 if len(last_run) >= MAX_LOOKUPS:
                     break
-                last_run[folder] = max((k for k, s in enumerate(job.steps) if k > i and _runs_checkout([s], folder)),
-                                       default=-1)
+                if runners is None:
+                    runners = [k for k in reversed(range(len(job.steps))) if _runs_checkout([job.steps[k]])]
+                last_run[folder] = next((k for k in runners if k > i and _runs_checkout([job.steps[k]], folder)), -1)
             if last_run[folder] <= i and not _runs_checkout([Step(line, run=Scalar(rest))]):
                 continue
             if checked is None:

@@ -19,6 +19,12 @@ class AssertFast(unittest.TestCase):
     def test_slow_machine_passes(self):
         self._check(3.19, helpers.REFERENCE_SECONDS * 3.8)
 
+    def test_a_quiet_moment_does_not_hide_a_slow_machine(self):
+        slow = helpers.REFERENCE_SECONDS * 3
+        references = iter(([slow] * 4 + [helpers.REFERENCE_SECONDS]) * 6)
+        with mock.patch.object(helpers, "_reference_job", side_effect=lambda: next(references)):
+            helpers.assert_fast(self, lambda: 2.62, 2.0)
+
     def test_slow_rule_fails(self):
         for reference in (helpers.REFERENCE_SECONDS, helpers.REFERENCE_SECONDS / 2):
             with self.subTest(reference=reference), self.assertRaises(AssertionError):

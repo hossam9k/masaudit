@@ -30,8 +30,8 @@ described.
 - IOS-020 and XPL-018 are low. IOS-021 and XPL-036 are in *Notes*.
 - Code of a Compose desktop app is listed as code that doesn't ship on a phone.
 
-**Also:** the HTTP and SQL rules stay fast on a file built to stall them, and a test that measures speed tries again before it
-fails, so a busy build machine no longer breaks the build.
+**Also:** the HTTP, SQL, and CI-003 rules stay fast on a file built to stall them. A test that measures speed tries again
+before it fails and allows for a slow machine, so a busy build machine no longer breaks the build.
 
 ## 0.13.0 — 2026-12-29
 

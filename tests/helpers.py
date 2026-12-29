@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared test helpers: scan a fixture directory with every platform enabled."""
 
-import math
 import os
 import re
 import sys
@@ -74,9 +73,14 @@ def _reference_job():
     return time.monotonic() - start
 
 
-def machine_slowness():
-    """How many times slower this machine is right now than the one the limits were set on, from 1 to 5."""
-    return min(5.0, max(1.0, min(_reference_job() for _ in range(3)) / REFERENCE_SECONDS))
+def _reference_runs():
+    return [_reference_job() for _ in range(5)]
+
+
+def _slowness(runs):
+    """How many times slower this machine is than the one the limits were set on, from 1 to 5. The average, not the
+    fastest run: a busy CI machine slows a long job all the way through, and one quiet moment would hide that."""
+    return min(5.0, max(1.0, sum(runs) / len(runs) / REFERENCE_SECONDS))
 
 
 def seconds(work):
@@ -88,10 +92,17 @@ def seconds(work):
 
 def assert_fast(case, measure, limit):
     """Fail when `measure()`, the seconds one run took, is over `limit` three times in a row. A slow rule is slow every
-    time, a pause on a busy CI runner isn't. The limit also grows on a machine that is slower throughout."""
-    fastest = math.inf
+    time, a pause on a busy CI runner isn't. The limit also grows with how slow the machine was just before and after."""
+    tries = []
+    around = []                               # what the fixed job took before and after the run
     for _ in range(3):
-        fastest = min(fastest, measure())
-        if fastest < limit or fastest < limit * machine_slowness():
+        took = measure()
+        if took < limit:
             return
-    case.fail(f"{fastest:.2f} s at best in 3 runs, the limit is {limit} s ({machine_slowness():.1f} times that on this machine)")
+        after = _reference_runs()
+        slowness = _slowness(around + after)
+        if took < limit * slowness:
+            return
+        around = after
+        tries.append(f"{took:.2f} s with the machine {slowness:.1f} times slower than usual")
+    case.fail(f"over the limit of {limit} s in 3 runs: {', '.join(tries)}")
