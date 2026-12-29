@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Question about masaudit
+    url: https://github.com/hossam9k/masaudit/discussions/categories/q-a
+    about: Ask in Discussions, where the answer helps the next reader too.
   - name: Security vulnerability in masaudit
     url: https://github.com/hossam9k/masaudit/security/advisories/new
     about: Report privately, not as an issue.
