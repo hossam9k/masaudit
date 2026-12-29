@@ -407,7 +407,7 @@ def _closure_body(blank: str, start: int) -> Tuple[int, int]:
     return at, min(len(blank), at + 3000)
 
 
-def _body_has(blank: str, rx: "re.Pattern[str]", span: Tuple[int, int]) -> bool:
+def _body_has(blank: str, rx: re.Pattern[str], span: Tuple[int, int]) -> bool:
     if span[1] - span[0] <= 3000:                # arrow bodies and short blocks: search the slice
         return rx.search(blank[span[0]:span[1]]) is not None
     return found_in_span(blank, rx, *span)       # a long `{...}` block, which may hold many other handlers

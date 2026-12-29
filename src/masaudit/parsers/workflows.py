@@ -356,7 +356,7 @@ def _flow(text: str, i: int, lineno: int) -> Tuple[Node, int]:
                 value: Node = Scalar("", lineno)
                 if i < n and text[i] == ":":
                     value, i = _flow(text, i + 1, lineno)
-                node[str(key_node)] = value          # type: ignore[index]
+                node[str(key_node)] = value          # type: ignore[call-overload]
                 node.key_lines[str(key_node)] = lineno  # type: ignore[union-attr]
             else:
                 item, i = _flow(text, i, lineno)

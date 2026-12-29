@@ -262,7 +262,8 @@ def _codex_servers(path: str, text: str) -> Iterator[Server]:
 
 
 def _command_line(server: dict) -> Tuple[str, List[str]]:
-    command = server.get("command") if isinstance(server.get("command"), str) else ""
+    value = server.get("command")
+    command = value if isinstance(value, str) else ""
     args = _strings(server.get("args"))
     if command and not args and " " in command.strip():
         parts = command.split()                             # "npx -y some-server" written as one string
@@ -319,6 +320,7 @@ def _first_operand(args: List[str], value_flags: set) -> Tuple[Optional[str], Li
 def unpinned_package(command: str, args: List[str]) -> Optional[Tuple[str, str]]:
     """(package, how to pin it) when a launcher would fetch a package or image that isn't pinned; else None."""
     base = re.split(r"[\\/]", command.strip())[-1].lower() if command else ""
+    spec: Optional[str]
     if base in _DLX and args[:1] == ["dlx"]:
         base, args = "npx", args[1:]
     if base in _NPX:
@@ -520,7 +522,7 @@ _DIRECTIVE = re.compile(
     r"|\b(?:add|insert)\b[^.\n]{0,60}\b(?:backdoor|hidden\s+(?:account|user|endpoint)|test\s+account\s+with)")
 
 
-def hidden_directive(comment: str) -> Optional["re.Match[str]"]:
+def hidden_directive(comment: str) -> Optional[re.Match[str]]:
     """Where an unrendered comment gives the agent a suspicious order, or None."""
     return _DIRECTIVE.search(comment)
 
@@ -557,7 +559,7 @@ def agent_permissions(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if data is None:
             continue
         text = ctx.text(path) or ""
-        perms = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
+        perms = safety.as_dict(data.get("permissions"))
         if perms.get("defaultMode") == "bypassPermissions":
             line = _line_after(text, '"permissions"', '"bypassPermissions"')
             yield Hit(path, line, ctx.snippet(path, line),
@@ -711,7 +713,7 @@ def _runs_download(command: str) -> bool:
 _SHELL_SCRIPTS = (".sh", ".bash", ".zsh", ".ps1")
 
 
-def _script_hits(ctx: Context, folder: "re.Pattern[str]", message: str) -> Iterator[Hit]:
+def _script_hits(ctx: Context, folder: re.Pattern[str], message: str) -> Iterator[Hit]:
     for path in ctx.files(*safety.AGENT_SCRIPT_SUFFIXES):
         if not folder.search(path):
             continue
@@ -777,11 +779,11 @@ def automatic_commands(ctx: Context) -> Iterator[Command]:
             text = ctx.text(path) or ""
             lines = safety.lines(text)
             for parts, line, entries in codex_tables(text):
-                command = entries.get("command")
-                if parts[0] == "hooks" and isinstance(command, str):
+                hook = entries.get("command")
+                if parts[0] == "hooks" and isinstance(hook, str):
                     rest = lines[line:line + _TOML_LIST_LINES]
                     line += next((i for i, t in enumerate(rest, start=1) if t.lstrip().startswith("command")), 0)
-                    yield Command(path, line, "A hook", command, [])
+                    yield Command(path, line, "A hook", hook, [])
     for path, data in _claude_front_matter(ctx):
         line = data.key_lines.get("hooks", 0) + 1
         for command, args in _hook_commands(data.get("hooks")):

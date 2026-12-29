@@ -10,7 +10,7 @@ import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
 from masaudit import context, detect, engine, lexer, profile, safety
-from masaudit.detectors import cross
+from masaudit.detectors import cross_code
 from masaudit.detectors import reactnative as rn
 from masaudit.model import Project
 
@@ -229,9 +229,9 @@ class MinifiedLines(unittest.TestCase):
     def test_many_imports_on_one_line_are_linear(self):
         text = "x=import;" * 200_000                    # 1.8 MB on one line: was 40 s
         start = time.monotonic()
-        self.assertFalse(cross._has_test_import(text))
+        self.assertFalse(cross_code._has_test_import(text))
         self.assertLess(time.monotonic() - start, 1.0)
-        self.assertTrue(cross._has_test_import(text + "\nimport org.junit.Test\n"))
+        self.assertTrue(cross_code._has_test_import(text + "\nimport org.junit.Test\n"))
 
 
 if __name__ == "__main__":

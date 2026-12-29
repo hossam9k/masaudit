@@ -393,7 +393,7 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
     skipped: List[Tuple[str, str]] = []
     links: List[Tuple[str, str]] = []
     files = safety.walk(root, skipped, links)
-    excludes = list(cfg.get("exclude") or [])  # type: ignore[arg-type]
+    excludes = list(cfg.get("exclude") or [])  # type: ignore[call-overload]
     excluded: Dict[str, int] = {g: 0 for g in excludes}   # every glob, so one that matches nothing shows as 0
     if excludes:
         kept = []
@@ -463,7 +463,7 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
             raise ToolError(str(exc)) from exc
         outcome = suppress.apply(findings, fps, today=report_date())
         notes += outcome.notes(os.path.basename(path))
-    reviewed = list(cfg.get("app_type_reviewed") or [])  # type: ignore[arg-type]
+    reviewed = list(cfg.get("app_type_reviewed") or [])  # type: ignore[call-overload]
     prof.warnings = profile_mod.check(prof, clues, all_rules, findings, reviewed=reviewed,
                                       applies=lambda r: engine.applies_to_platforms(r, platforms))
     warned = {(w.evidence, w.path) for w in prof.warnings}
@@ -712,7 +712,7 @@ def _main(args) -> int:
                 sys.stderr.write(asciify("WARNING: " + "\n  ".join(lines)) + "\n")
     _annotate_github(result.profile.warnings, result.root)
     code = EXIT_OK
-    if fails(result.findings, fail_on):
+    if fail_on and fails(result.findings, fail_on):
         n = sum(1 for f in result.findings if f.status == "open" and f.bucket in ("fix-before-release", "fix-soon")
                 and SEVERITY_RANK.get(f.effective_severity, 9) <= SEVERITY_RANK[fail_on])
         sys.stderr.write(f"Exit 1: {n} open finding(s) at {fail_on} severity or above (--fail-on {fail_on}).\n")

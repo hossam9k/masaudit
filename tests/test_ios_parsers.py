@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-from masaudit.detectors import ios as ios_detectors
+from masaudit.detectors import ios_code
 from masaudit.parsers import pbxproj, plist, xcconfig
 
 APPLE_HEADER = (
@@ -429,7 +429,7 @@ class DebugBlockTests(unittest.TestCase):
             "#ifdef DEBUG\ng()\n#endif\n#if DEBUG && targetEnvironment(simulator)\nh()\n#endif\n"
             "#if os(iOS)\n#if DEBUG\ni()\n#endif\nj()\n#endif\n"
         )
-        out = ios_detectors._blank_debug(code)
+        out = ios_code._blank_debug(code)
         self.assertEqual(len(out), len(code))
         kept = {c for c in "abcdefghij" if f"{c}()" in out}
         self.assertEqual(kept, {"a", "c", "d", "e", "j"})
@@ -520,7 +520,7 @@ class TargetMembership(unittest.TestCase):
 
     def test_scopes(self):
         from masaudit import context, engine, safety
-        from masaudit.detectors import ios
+        from masaudit.detectors import ios_project
         from masaudit.model import Project
         ctx = context.Context(Project(root=self.tmp, platforms=["ios"], files=safety.walk(self.tmp)))
         expected = {
@@ -534,7 +534,7 @@ class TargetMembership(unittest.TestCase):
         }
         for path, scope in expected.items():
             with self.subTest(path=path):
-                self.assertEqual(ios.target_scope(ctx, path), scope)
+                self.assertEqual(ios_project.target_scope(ctx, path), scope)
         self.assertEqual(engine._shipped(ctx, "App/Orphan.swift", "main"), "unshipped")
-        self.assertEqual(ios.target_scope(context.Context(Project(root=self.tmp, platforms=["android"],
+        self.assertEqual(ios_project.target_scope(context.Context(Project(root=self.tmp, platforms=["android"],
                                                                  files=safety.walk(self.tmp))), "App/Orphan.swift"), "")

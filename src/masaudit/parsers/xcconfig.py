@@ -119,10 +119,10 @@ def _resolve_into(root: str, rel: str, state: _State, out: Dict[str, Setting], s
     pure, height, files = True, 0, {rel}
     for kind, idx in cfg.order:
         if kind == "set":
-            key, value, line = cfg.settings[idx]       # type: ignore[index]
+            key, value, line = cfg.settings[idx]       # type: ignore[call-overload]
             local[key] = Setting(value=value, path=rel, line=line)
         else:
-            inc, optional, line = cfg.includes[idx]    # type: ignore[index]
+            inc, optional, line = cfg.includes[idx]    # type: ignore[call-overload]
             target = include_path(rel, inc)
             if target is None:
                 continue

@@ -1,0 +1,419 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Android rules: WebView settings, bridges, and the URLs it loads."""
+
+from __future__ import annotations
+
+import re
+from typing import Iterable, Iterator, List, Optional, Set
+
+from masaudit import guards
+from masaudit.context import Context, Hit, detector
+from masaudit.detectors import rn_expo
+from masaudit.detectors.android_code import (
+    CODE_SUFFIXES, _TYPED_TEXT, _args, _class_at, _conditions, _function_at, _is_import, _match, _sites,
+    _string_constants,
+)
+from masaudit.detectors.android_project import (
+    _class_index, _code_files, _debug_flags, _debug_only, _exposed, _hit, _manifests, _sdk_value,
+)
+from masaudit.model import Rule
+from masaudit.parsers import manifest
+from masaudit.textscan import text_memo
+
+
+# ---------------------------------------------------------------------------- WebView
+
+_WV_DEBUG = re.compile(r"\bsetWebContentsDebuggingEnabled\s*\(\s*true\s*\)")
+
+
+_DEBUGGISH = re.compile(r"BuildConfig\.DEBUG|FLAG_DEBUGGABLE|R\.bool\.|[Dd]ebug")
+
+
+_MIXED_ALWAYS = re.compile(r"(?:mixedContentMode\s*=\s*|setMixedContentMode\s*\(\s*)(?:WebSettings\.)?"
+                           r"(?:MIXED_CONTENT_ALWAYS_ALLOW\b|0\b)")
+
+
+@detector("android_mixed_content")
+def mixed_content(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path in ctx.files(*CODE_SUFFIXES):
+        raw = ctx.text(path)
+        if raw is None or "ixedContentMode" not in raw:
+            continue
+        blank = ctx.code(path, keep_strings=False)
+        if blank is None:
+            continue
+        for m in _MIXED_ALWAYS.finditer(blank):
+            line = ctx.line_of(blank, m.start())
+            yield Hit(path, line, ctx.snippet(path, line), "The WebView always allows HTTP content inside HTTPS pages.")
+    if not rn_expo.is_rn_app(ctx):
+        return
+    # react-native-webview: mixedContentMode="never" is the default; "always" maps to MIXED_CONTENT_ALWAYS_ALLOW
+    # and "compatibility" to MIXED_CONTENT_COMPATIBILITY_MODE (images and media over HTTP, not scripts).
+    for use in rn_expo.webview_prop(ctx, "mixedContentMode"):
+        if use.inline_html:
+            continue                     # no https page, so nothing is mixed
+        scope = "debug" if use.debug else ""
+        if use.value == "always":
+            yield Hit(use.path, use.line, ctx.snippet(use.path, use.line),
+                      "mixedContentMode=\"always\" lets this WebView load HTTP scripts inside HTTPS pages on Android.",
+                      scope=scope)
+        elif use.value == "compatibility":
+            yield Hit(use.path, use.line, ctx.snippet(use.path, use.line),
+                      "mixedContentMode=\"compatibility\" lets this WebView load HTTP images and media inside HTTPS "
+                      "pages on Android, which a network attacker can replace.", scope=scope, severity="low")
+        elif use.value is rn_expo.UNKNOWN and not (use.debug or use.passthrough):
+            ctx.note_unknown(f"{use.path}:{use.line}: mixedContentMode is set from `{use.text[:60]}`; confirm it is "
+                             "\"never\" in release builds.")
+
+
+_INTERNAL_BUILD = re.compile(r"(?i)debug|flavor|build_?type|internal|staging|\bqa\b|\bdev\b|isDev|beta|alpha|nightly")
+
+
+def _maybe_debug(cond: str, flags: guards.Classifier) -> bool:
+    """The condition mentions a debug flag, but whether a release build can meet it isn't clear. `!DEBUG` is clear
+    (release only), and so is `DEBUG || force`: `force` has nothing to do with the build."""
+    if not _DEBUGGISH.search(cond) or guards.implies(cond, flags)[1]:
+        return False
+    others = [c for c in guards.alternatives(cond) if not guards.implies(c, flags)[0]]
+    return any(_INTERNAL_BUILD.search(c) for c in others)
+
+
+@detector("android_webview_debugging")
+def webview_debugging(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, _code, blank in _code_files(ctx, "setWebContentsDebuggingEnabled"):
+        for m in _sites(_WV_DEBUG.finditer(blank)):
+            if _debug_only(ctx, blank, m.start()):
+                continue
+            line = ctx.line_of(blank, m.start())
+            lo, _hi, _fn = _function_at(blank, m.start())
+            if any(_maybe_debug(c, _debug_flags(ctx, blank)) for c in _conditions(blank, lo, m.start())):
+                ctx.note_unknown(f"{path}:{line}: WebView debugging depends on a condition that mentions a debug "
+                                 "flag masaudit can't resolve; confirm it's false in release.")
+                continue
+            yield _hit(ctx, path, line, "WebView debugging is turned on for every build, including release.")
+    if rn_expo.is_rn_app(ctx):
+        yield from _js_webview_debugging(ctx, "Android")
+
+
+def _js_webview_debugging(ctx: Context, platform: str) -> Iterator[Hit]:
+    """react-native-webview's `webviewDebuggingEnabled` prop (Chrome DevTools on Android, Safari on iOS)."""
+    for use in rn_expo.webview_prop(ctx, "webviewDebuggingEnabled"):
+        if use.value is True:
+            yield Hit(use.path, use.line, ctx.snippet(use.path, use.line),
+                      f"webviewDebuggingEnabled is on for this WebView in every build, so on {platform} anyone with "
+                      "the device can inspect the page and run scripts in it.", scope="debug" if use.debug else "")
+        elif use.value is rn_expo.UNKNOWN and not (use.debug or use.passthrough):
+            ctx.note_unknown(f"{use.path}:{use.line}: webviewDebuggingEnabled is set from `{use.text[:60]}`; "
+                             "confirm it is false in release builds.")
+
+
+_URL_SOURCE = re.compile(
+    r"getStringExtra\s*\(|getQueryParameter\s*\(|\bintent\??\.data(?:String)?\b"
+    r"|getIntent\(\)\s*\.\s*getData(?:String)?\s*\(|\bintent\??\.extras\??\.getString\s*\("
+    r"|getExtras\(\)\s*\.\s*getString\s*\("
+)
+_LOAD_URL = re.compile(r"\.loadUrl\s*\(")
+_STRING_ASSIGN = re.compile(r"(?:\bval|\bvar|\bString)\s+(\w+)\s*(?::\s*String\??\s*)?=\s*([^;\n]*)")
+_URL_CHECK = re.compile(r"\bsanitize\w*\s*\(|\b\w*[Aa]llow\w*\s*\(|\bisSafe\w*\s*\(|\bisTrusted\w*\s*\(")
+
+
+@detector("android_webview_untrusted_url")
+def webview_untrusted_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, _code, blank in _code_files(ctx, "loadUrl"):
+        if re.search(r"\.host\b|getHost\s*\(", blank):
+            continue          # the file inspects the host: assume an allowlist check
+        tainted = {m.group(1) for m in _STRING_ASSIGN.finditer(blank)
+                   if _URL_SOURCE.search(m.group(2)) and not _URL_CHECK.search(m.group(2))}
+        for m in _sites(_LOAD_URL.finditer(blank)):
+            spans = _args(blank, m.end() - 1)
+            if not spans:
+                continue
+            first = blank[spans[0][0]:spans[0][1]]
+            name = re.fullmatch(r"\s*(\w+)\s*(?:!!|\.toString\(\))?\s*", first)
+            if (_URL_SOURCE.search(first) and not _URL_CHECK.search(first)) or (name and name.group(1) in tainted):
+                if not _exposed(ctx, path, blank, m.start(), "a WebView loads an intent URL"):
+                    continue
+                line = ctx.line_of(blank, m.start())
+                yield _hit(ctx, path, line,
+                           "The WebView loads a URL that came from an intent or deep link, with no host check.")
+
+
+_LOAD_CALL = re.compile(r"(?<![\w$])(?P<fn>loadUrl|loadDataWithBaseURL)\s*\(")
+_HTTPS_LIT = re.compile(r"\s*\"https://")
+_ASSET_LIT = re.compile(r"\s*\"file:///android_(?:asset|res)/")
+_LOCAL_LIT = re.compile(r"\s*\"(?:file|content):")
+_CONFIG_URL = re.compile(r"\s*BuildConfig\s*\.\s*\w*(?:URL|Url|HOST|Host|ORIGIN|Origin)\w*\s*")
+
+
+def _webview_loads(ctx: Context, code: str, blank: str) -> Set[str]:
+    """What the WebView loads in this file, one kind per loadUrl / loadDataWithBaseURL call:
+    https (a fixed https:// page), asset (file:///android_asset/), config (a BuildConfig URL), local
+    (another file: or content: page, or HTML with a null or file: base URL), tainted (an intent or
+    deep-link URL), or var (anything masaudit can't resolve). Empty when the file loads nothing."""
+    consts = _string_constants(ctx)
+    tainted = {m.group(1) for m in _STRING_ASSIGN.finditer(blank)
+               if _URL_SOURCE.search(m.group(2)) and not _URL_CHECK.search(m.group(2))}
+    kinds: Set[str] = set()
+    for m in _sites(_LOAD_CALL.finditer(blank)):
+        if _is_import(blank, m.start()) or re.search(r"\bfun\s+$|\bvoid\s+$", blank[max(0, m.start() - 12):m.start()]):
+            continue          # a declaration, not a call
+        spans = _args(blank, m.end() - 1)
+        if not spans:
+            continue
+        first = code[spans[0][0]:spans[0][1]].strip()
+        bare = blank[spans[0][0]:spans[0][1]].strip()
+        cm = re.fullmatch(r"(?:[\w.]+\.)?([A-Z][A-Z0-9_]*)", first)
+        if cm and cm.group(1) in consts:
+            first = "\"" + consts[cm.group(1)] + "\""
+        if re.match(r"\s*\"(?:about:blank|javascript:)", first):
+            continue          # an empty page, or a script run in the page already loaded
+        if m.group("fn") == "loadDataWithBaseURL" and (first == "null" or _LOCAL_LIT.match(first)):
+            kinds.add("local")
+        elif _ASSET_LIT.match(first):
+            kinds.add("asset")
+        elif _LOCAL_LIT.match(first):
+            kinds.add("local")
+        elif _HTTPS_LIT.match(first):
+            kinds.add("https")
+        elif _CONFIG_URL.fullmatch(first):
+            kinds.add("config")
+        elif _URL_SOURCE.search(bare) or re.sub(r"!!|\.toString\(\)", "", bare).strip() in tainted:
+            kinds.add("tainted")
+        else:
+            kinds.add("var")
+    return kinds
+
+
+def _browser_file(ctx: Context, path: str) -> bool:
+    """A browser's own tab code: the app is a browser (category APP_BROWSER) and the file is named for it.
+    Its WebView navigates to whatever URL the user types or another app sends."""
+    def compute() -> bool:
+        for _p, root in _manifests(ctx):
+            for f in root.iter("intent-filter"):
+                if "android.intent.category.APP_BROWSER" in manifest.names(f, "category"):
+                    return True
+        return False
+    return bool(ctx.memo("browser_app", compute)) and "Browser" in path.rsplit("/", 1)[-1]
+
+
+def _origin_kinds(ctx: Context, path: str, code: str, blank: str) -> Set[str]:
+    kinds = _webview_loads(ctx, code, blank)
+    if _browser_file(ctx, path):
+        kinds.add("tainted")
+    return kinds
+
+
+# `webView.addJavascriptInterface(` or a bare call inside `webView.apply { }` or a WebView subclass.
+_ADD_JS = re.compile(r"(?:\.|(?<![\w.$]))addJavascriptInterface\s*\(")
+# What comes before a declaration (`fun addJavascriptInterface(`, `public void addJavascriptInterface(`).
+_DECL_BEFORE = re.compile(r"(?:\bfun|\bvoid|\b(?!return\b|else\b|in\b|is\b)[A-Za-z_]\w*(?:<[^<>\n]*>)?\??)[ \t]+$")
+_FIXED_ORIGINS = {"https", "asset", "config"}
+# A host allowlist or an origin test on the page URL (reading webView.url alone isn't a check).
+_ORIGIN_CHECK = re.compile(r"allowed(?:Domains|Hosts|Origins|Urls)|isAllowed\w*\(|\.host\s+(?:!)?in\b|\bhost\s*[!=]=|"
+                           r"getHost\(\)\s*\.equals|originAllowList|\bisTrusted\w*\(|\bis\w*(?:Url|Domain|Origin|Host)\s*\(",
+                           re.IGNORECASE)
+
+
+@detector("android_js_bridge")
+def js_bridge(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, _code, blank in _code_files(ctx, "addJavascriptInterface"):
+        for m in _sites(_ADD_JS.finditer(blank)):
+            if not m.group(0).startswith(".") and (
+                    _is_import(blank, m.start())
+                    or _DECL_BEFORE.search(blank, max(0, m.start() - 80), m.start())):
+                continue          # a declaration or an override, not a call
+            spans = _args(blank, m.end() - 1)
+            if not spans:
+                continue
+            obj = blank[spans[0][0]:spans[0][1]].strip()
+            cm = re.match(r"(?:new\s+)?([A-Z]\w*)\s*\(", obj)
+            where = [path]
+            if cm:
+                where += _class_index(ctx)[2].get(cm.group(1), [])
+            checked = all(_ORIGIN_CHECK.search(ctx.code(p, False) or "") for p in where[1:]) if len(where) > 1 \
+                else bool(text_memo(blank, ("origin_check",), lambda b=blank: _ORIGIN_CHECK.search(b)))
+            line = ctx.line_of(blank, m.start())
+            if checked:
+                ctx.note_unknown(f"{path}:{line}: the JavaScript bridge appears to check the page origin in code; "
+                                 "confirm every @JavascriptInterface method checks it.")
+                continue
+            kinds = text_memo(blank, ("origin_kinds", path),
+                              lambda p=path, c=_code, b=blank: _origin_kinds(ctx, p, c, b))
+            if kinds and kinds <= _FIXED_ORIGINS:
+                yield _hit(ctx, path, line, "addJavascriptInterface exposes native methods to every frame in this "
+                                            "WebView. It loads only fixed https or bundled pages, so an attacker needs "
+                                            "a frame or script inside them.", severity="medium")
+                continue
+            yield _hit(ctx, path, line, "addJavascriptInterface exposes native methods to every frame in this WebView.")
+
+
+_OVERRIDE_URL = re.compile(r"\bshouldOverrideUrlLoading\s*\(")
+# Anything that inspects or compares the URL: its parts, a string test, or an allowlist helper.
+_URL_INSPECT = re.compile(r"\.\s*(?:host|scheme|path|authority)\b|\bget(?:Host|Scheme|Path|Authority)\s*\(|startsWith|endsWith"
+                          r"|\bcontains\s*\(|\bequals\s*\(|==|\bmatches\s*\(|\bin\b|[Aa]llow|[Tt]rust|[Ss]afe|[Dd]omain"
+                          r"|[Ww]hitelist|[Bb]lacklist|[Dd]eny|[Bb]lock|[Oo]rigin|\bwhen\b|\bswitch\b|\bif\b")
+_RETURN = re.compile(r"\breturn\b\s*([^;\n}]*)")
+
+
+def _js_files(ctx: Context) -> List[str]:
+    """Files that turn JavaScript on in a WebView."""
+    return ctx.memo("js_files", lambda: [p for p, _c, b in _code_files(ctx, "avaScriptEnabled") if _JS_ON.search(b)])
+
+
+@detector("android_webview_no_url_check")
+def webview_no_url_check(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, _code, blank in _code_files(ctx, "shouldOverrideUrlLoading"):
+        reported: Set[str] = set()          # one finding per class (the two overloads are one client)
+        for m in _sites(_OVERRIDE_URL.finditer(blank)):
+            head = blank[max(0, m.start() - 60):m.start()]
+            if not re.search(r"\b(?:fun|boolean)\s*$", head):
+                continue                          # a call (super.shouldOverrideUrlLoading), not the override
+            close = _match(blank, m.end() - 1, "(", ")")
+            after = re.match(r"\s*(?::\s*Boolean\s*)?(\{|=)", blank[close + 1:close + 40])
+            if not after:
+                continue
+            if after.group(1) == "=":
+                # The expression after `=`, which may start on the next line: `fun f(...)\n    = false`.
+                start = close + 1 + after.end()
+                end = blank.find("\n", start)
+                body = blank[start:end if end >= 0 else len(blank)]
+                if not body.strip() and end >= 0:            # `=` ends the line; the value is on the next one
+                    nxt = blank.find("\n", end + 1)
+                    body = blank[end + 1:nxt if nxt >= 0 else len(blank)]
+                returns = [body]
+            else:
+                start = close + 1 + after.end() - 1
+                body = blank[start:_match(blank, start, "{", "}") + 1]
+                returns = [r.group(1) for r in _RETURN.finditer(body)]
+            if not returns or _URL_INSPECT.search(body):
+                continue
+            values = {re.sub(r"\s+", "", r) for r in returns}
+            loads_itself = bool(re.search(r"\.\s*loadUrl\s*\(", body))
+            if not (values <= {"false"} or re.fullmatch(r"super\.shouldOverrideUrlLoading\(.*\)", "".join(values))
+                    or (values <= {"true"} and loads_itself)):
+                continue
+            cls = _class_at(blank, m.start())
+            if cls in reported:
+                continue
+            js = path in _js_files(ctx) or (cls and ctx.memo("js_ref:" + cls, lambda c=cls: any(
+                re.search(r"\b" + re.escape(c) + r"\b", ctx.code(p, False) or "") for p in _js_files(ctx))))
+            if not js:
+                continue          # without JavaScript, a page the WebView navigates to can do much less
+            reported.add(cls)
+            yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                       "shouldOverrideUrlLoading lets the WebView open every URL without checking its host or scheme, "
+                       "so a link or redirect can load any site into a WebView that runs JavaScript.")
+
+
+_SAFE_BROWSING_OFF = re.compile(r"\bsetSafeBrowsingEnabled\s*\(\s*(?:[\w.]+\s*,\s*)?false\s*\)"
+                                r"|\bsafeBrowsingEnabled\s*=\s*false\b")
+
+
+@detector("android_safe_browsing_off")
+def safe_browsing_off(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, root in _manifests(ctx):
+        for app in manifest.applications(root):
+            for md in app.children:
+                if md.tag != "meta-data" or md.get("android:name") != "android.webkit.WebView.EnableSafeBrowsing":
+                    continue
+                value = md.get("android:value")
+                if manifest.is_placeholder(value):
+                    ctx.note_unknown(f"{path}: WebView Safe Browsing is set from a placeholder.")
+                elif (value or "").strip().lower() == "false":
+                    yield _hit(ctx, path, md.line, "The manifest turns off WebView Safe Browsing for the whole app.")
+    for path, _code, blank in _code_files(ctx, "afeBrowsingEnabled"):
+        for m in _SAFE_BROWSING_OFF.finditer(blank):
+            yield _hit(ctx, path, ctx.line_of(blank, m.start()), "This WebView has Safe Browsing turned off.")
+
+
+_JS_ON = re.compile(r"\bsetJavaScriptEnabled\s*\(\s*true\s*\)|\bjavaScriptEnabled\s*=\s*true\b")
+_CONTENT_OFF = re.compile(r"\bsetAllowContentAccess\s*\(\s*false\s*\)|\ballowContentAccess\s*=\s*false\b")
+
+
+_FILE_ACCESS_ON = re.compile(r"\b(?:setAllowFileAccess|setAllowFileAccessFromFileURLs|setAllowUniversalAccessFromFileURLs)"
+                             r"\s*\(\s*true\s*\)|\b(?:allowFileAccess|allowFileAccessFromFileURLs|"
+                             r"allowUniversalAccessFromFileURLs)\s*=\s*true\b")
+_FILE_URL_ACCESS_ON = re.compile(r"\b(?:setAllowFileAccessFromFileURLs|setAllowUniversalAccessFromFileURLs)\s*\(\s*true"
+                                 r"\s*\)|\b(?:allowFileAccessFromFileURLs|allowUniversalAccessFromFileURLs)\s*=\s*true\b")
+
+
+@detector("android_webview_content_access")
+def webview_content_access(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, code, blank in _code_files(ctx, "avaScriptEnabled"):
+        if _CONTENT_OFF.search(blank):
+            continue
+        sites = list(_JS_ON.finditer(blank))
+        if not sites:
+            continue
+        kinds = _origin_kinds(ctx, path, code, blank)
+        # content:// is a local scheme: a web page can't load it. Only a file: or content: page, or a WebView
+        # that opens URLs other apps or the user choose, can reach the app's providers.
+        local = bool(kinds & {"local", "asset", "tainted"}) or bool(_FILE_ACCESS_ON.search(blank))
+        for m in sites:
+            if local:
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "This WebView runs JavaScript and keeps content:// access on (the default), and it loads "
+                           "local or outside URLs, so a page script can read content providers the app can open.")
+            else:
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "This WebView runs JavaScript and keeps content:// access on (the default). It loads only "
+                           "web pages, which can't open content:// URLs, so turn it off as hardening.", severity="low")
+
+
+@detector("android_webview_file_access")
+def webview_file_access(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, code, blank in _code_files(ctx, "llow"):
+        sites = list(_FILE_ACCESS_ON.finditer(blank))
+        if not sites:
+            continue
+        kinds = _origin_kinds(ctx, path, code, blank)
+        for m in sites:
+            line = ctx.line_of(blank, m.start())
+            from_file = bool(_FILE_URL_ACCESS_ON.match(m.group(0)))
+            if from_file and kinds & {"local", "tainted"}:
+                yield _hit(ctx, path, line, "This WebView lets file:// pages read other local files, and it loads "
+                                            "file:// pages or outside URLs, so such a page can read the app's private "
+                                            "files.")
+            elif kinds & {"local", "asset", "tainted"}:
+                yield _hit(ctx, path, line, "This WebView setting lets page content read local files, and the WebView "
+                                            "loads local pages.", severity="medium")
+            else:
+                yield _hit(ctx, path, line, "This WebView setting lets page content read local files. The WebView loads "
+                                            "only web pages here, so turn it off as hardening.", severity="low")
+    yield from _default_file_access(ctx)
+
+
+_FILE_ACCESS_OFF = re.compile(r"\bsetAllowFileAccess\s*\(\s*false\s*\)|\ballowFileAccess\s*=\s*false\b")
+_SHARED_DIR = re.compile(r"\bgetExternalStorage(?:Public)?Directory\s*\(|\bexternalStorageDirectory\b|"
+                         r"\bgetExternalFilesDir\s*\(|\bexternalCacheDir\b|\bgetExternalCacheDir\s*\(|\"/sdcard/")
+
+
+def _default_file_access(ctx: Context) -> Iterator[Hit]:
+    """File access is on by default for apps targeting API 29 or lower. A WebView that runs JavaScript and loads a
+    file:// page from shared storage (which other apps can write), or a URL the user types, can then read local
+    files without any setAllowFileAccess(true) call."""
+    target: Optional[int] = None
+    checked = False
+    for path, code, blank in _code_files(ctx, "loadUrl"):
+        if not _JS_ON.search(blank) or _FILE_ACCESS_ON.search(blank) or _FILE_ACCESS_OFF.search(blank):
+            continue
+        if not checked:
+            target, checked = _sdk_value(ctx, "targetSdk"), True
+        if target is not None and target > 29:
+            return
+        for m in _sites(_LOAD_URL.finditer(blank)):
+            spans = _args(blank, m.end() - 1)
+            if not spans:
+                continue
+            first = code[spans[0][0]:spans[0][1]].strip()
+            if first.startswith("\"file:") and _SHARED_DIR.search(first):
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "This WebView runs JavaScript on a file:// page in shared storage, which other apps can "
+                           "write, and file access is on by default (targetSdk 29 or lower), so that page can read "
+                           "the app's local files.")
+            elif target is not None and _TYPED_TEXT.search(first) and \
+                    re.fullmatch(r"[\w.]+(?:\s*\(\s*\))?\s*\.\s*toString\s*\(\s*\)", first):
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "This WebView runs JavaScript and loads whatever URL the user types, and file access is on "
+                           f"by default (targetSdk {target}), so a file:// URL can open the app's private files.",
+                           severity="medium")

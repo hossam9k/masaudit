@@ -254,14 +254,16 @@ def import_sarif(path: str, root: str, rules: List[Rule]) -> Tuple[List[Finding]
             continue
         tool_name, tool_key, tool_platform = _tool_of(run)
         driver = _driver(run)
-        meta_list = driver.get("rules") if isinstance(driver.get("rules"), list) else []
+        listed = driver.get("rules")
+        meta_list: list = listed if isinstance(listed, list) else []
         meta_by_id = {str(m.get("id")): m for m in meta_list if isinstance(m, dict) and m.get("id")}
         bases = {}
         if isinstance(run.get("originalUriBaseIds"), dict):
             for k, v in run["originalUriBaseIds"].items():
                 if isinstance(v, dict) and isinstance(v.get("uri"), str):
                     bases[k] = v["uri"]
-        results = run.get("results") if isinstance(run.get("results"), list) else []
+        found = run.get("results")
+        results: list = found if isinstance(found, list) else []
         for res in results:
             if state.results >= MAX_RESULTS:   # across all runs: a file of many runs is no way around it
                 state.capped = True

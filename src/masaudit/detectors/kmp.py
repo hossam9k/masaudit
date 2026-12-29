@@ -99,10 +99,10 @@ def _platform_pin_set(ctx: Context) -> bool:
     import datetime
 
     from masaudit.detect import scope_of
-    from masaudit.detectors import android
+    from masaudit.detectors import android_network
 
     today = datetime.date.today()
-    for path, root in android._nsc_files(ctx):
+    for path, root in android_network._nsc_files(ctx):
         if scope_of(path) != "main" or path.rsplit("/", 1)[-1].endswith("_debug.xml"):
             continue
         for ps in root.iter("pin-set"):
@@ -176,7 +176,7 @@ def _level_constants(blank: str) -> Dict[str, str]:
         for m in _VAL_DECL.finditer(blank):
             found.setdefault(m.group(2), []).append(m.group(3) if m.group(1) == "val" and m.group(3) else "")
         return {name: levels[0] for name, levels in found.items() if len(levels) == 1 and levels[0]}
-    return text_memo(blank, ("kmp_level_constants",), build)  # type: ignore[return-value]
+    return text_memo(blank, ("kmp_level_constants",), build)
 
 
 _KMP_FLAG = re.compile(r"(?:[\w.]+\.)?(?:DEBUG|debug|isDebug\w*)(?:\(\))?")
@@ -203,7 +203,7 @@ def ktor_logging(ctx: Context, rule: Rule) -> Iterable[Hit]:
             else:                                # a constant declared in this file
                 lv = first_in_span(blank, KTOR_LEVEL_REF, *body)
                 level = _level_constants(blank).get(lv.group(1), "") if lv else ""
-                if not level:
+                if lv is None or not level:
                     continue                     # INFO, NONE, or a level chosen at runtime
             if level != "BODY" and found_in_span(blank, _SANITIZE, *body):
                 continue

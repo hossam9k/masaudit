@@ -21,9 +21,9 @@ import re
 from typing import Dict, List, Optional, Set
 
 from masaudit import lexer, safety
-from masaudit.detectors import android
-from masaudit.detectors.cross import _CALL_SITE, _JAVA_BODY, _declaration, _declares
-from masaudit.textscan import bracket_match, text_memo
+from masaudit.detectors import android_modules
+from masaudit.detectors.cross_code import _CALL_SITE, _JAVA_BODY, _declaration, _declares
+from masaudit.textscan import bracket_match, match_end, text_memo
 
 # Files that can name a Kotlin or Java function: code in any language (JNI, React Native and Flutter bridges,
 # Swift through Kotlin Multiplatform), layouts and manifests, keep rules, build scripts, and config.
@@ -150,7 +150,7 @@ def _expression_end(blank: str, eq: int) -> int:
                 seen = True
                 if line.endswith(_CONTINUES_AFTER):
                     continue
-            nxt = _BLANK_RUN.match(blank, pos).end()
+            nxt = match_end(_BLANK_RUN, blank, pos)
             if nxt < len(blank) and blank.startswith(_CONTINUES_BEFORE, nxt):
                 skip_to = nxt
                 line_start = nxt
@@ -225,7 +225,7 @@ def lower(ctx, findings: list) -> None:
         idx = _line_offset(blank, f.location.line)
         if idx is None:
             continue
-        app = android.in_app_module(ctx, f.location.path)
+        app = android_modules.in_app_module(ctx, f.location.path)
         judged = [s for s in fn.around(idx) or () if _judged(s, f.location.path, app)]
         if judged:
             owners[id(f)] = judged

@@ -520,6 +520,11 @@ def parse_json(text: Optional[str]) -> Any:
         return None
 
 
+def as_dict(value: Any) -> Dict[str, Any]:
+    """`value` when it is a JSON object, else {}."""
+    return value if isinstance(value, dict) else {}
+
+
 def mask_value(snippet: str, value: str) -> str:
     """Mask `value` in a snippet even when it is too short for the generic masker."""
     if value and value in snippet:

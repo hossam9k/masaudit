@@ -10,15 +10,16 @@ Two kinds of rule:
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import re
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
-from masaudit import REPO_URL, safety, unused
+from masaudit import REPO_URL, detectors, safety, unused
 from masaudit.context import DETECTORS, Context, Hit
 from masaudit.detect import scope_of
-from masaudit.detectors import android, ios
+from masaudit.detectors import android_modules, ios_project
 from masaudit.model import SEVERITIES, SEVERITY_RANK, Finding, Location, Profile, Project, Rule, a_type
 from masaudit.textscan import bracket_match
 
@@ -198,7 +199,7 @@ def _shipped(ctx: Context, path: str, scope: str) -> str:
     shipped Xcode target uses."""
     if not path or scope not in ("main", "build-script"):
         return scope
-    return android.module_scope(ctx, path) or ios.target_scope(ctx, path) or scope
+    return android_modules.module_scope(ctx, path) or ios_project.target_scope(ctx, path) or scope
 
 
 def _scope_at(ctx: Context, path: str, line: int) -> str:
@@ -244,26 +245,9 @@ def _dedupe(findings: List[Finding]) -> List[Finding]:
     return out
 
 
-_IMPORTED = False
-
-
 def _import_detectors() -> None:
-    global _IMPORTED
-    if _IMPORTED:
-        return
-    import importlib
-    import pkgutil
-
-    import masaudit.detectors as pkg
-
-    # Listing modules can fail inside a zipapp on old Pythons, so the known modules are always
-    # imported, plus anything else that's discoverable.
-    names = {"android", "ios", "cross", "ci", "kmp", "flutter", "reactnative", "rn_storage", "rn_network",
-             "rn_webview", "rn_platform", "rn_build", "rn_expo", "agents", "cards"}
-    names |= {mod.name for mod in pkgutil.iter_modules(pkg.__path__)}
-    for name in sorted(names):
+    for name in detectors.MODULES:                    # a module already imported costs a dictionary lookup
         importlib.import_module(f"masaudit.detectors.{name}")
-    _IMPORTED = True
 
 
 # ---------------------------------------------------------------------------- calibration

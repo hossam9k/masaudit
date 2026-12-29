@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-from masaudit.detectors import ios
+from masaudit.detectors import ios_code, ios_network
 from masaudit.parsers import pbxproj, xcscheme
 
 SCHEME = """<?xml version="1.0" encoding="UTF-8"?>
@@ -61,7 +61,7 @@ class SchemeTests(unittest.TestCase):
 
 # MAIN and LEVEL: set by the app target. EXTENSION: set only by extensions (both branches ship).
 # WMF_ALPHA: set only by another app flavor. DEBUG: Debug configurations only.
-ENV = ios.CondEnv(defined={"MAIN": "1", "LEVEL": "2"}, partial={"EXTENSION"},
+ENV = ios_code.CondEnv(defined={"MAIN": "1", "LEVEL": "2"}, partial={"EXTENSION"},
                   known={"MAIN", "EXTENSION", "LEVEL", "WMF_ALPHA", "DEBUG"}, targets={"EXTENSION": ["Share", "Widget"]})
 
 
@@ -78,34 +78,34 @@ class ConditionTests(unittest.TestCase):
         }
         for expr, want in cases.items():
             with self.subTest(expr=expr):
-                self.assertIs(ios._eval_cond(expr, ENV), want)
+                self.assertIs(ios_code._eval_cond(expr, ENV), want)
 
     def test_blank_inactive(self):
         code = ("a()\n#if WMF_ALPHA\nb()\n#elseif EXTENSION\nc()\n#else\nd()\n#endif\n"
                 "#if UNKNOWN\ne()\n#else\nf()\n#endif\n#ifdef DEBUG\ng()\n#elif EXTENSION\nh()\n#endif\n"
                 "#if MAIN\ni()\n#else\nj()\n#endif\n")
-        out = ios._blank_inactive(code, ENV)
+        out = ios_code._blank_inactive(code, ENV)
         self.assertEqual(len(out), len(code))
         self.assertEqual({c for c in "abcdefghij" if f"{c}()" in out}, {"a", "c", "d", "e", "f", "h", "i"})
 
     def test_branch_variants(self):
         body = "{\n#if EXTENSION\ntrustAll()\n#else\nevaluate()\n#endif\nend()\n}"
-        texts = [(("trustAll" in t), ("evaluate" in t), conds) for t, conds in ios._branch_variants(body, ENV)]
+        texts = [(("trustAll" in t), ("evaluate" in t), conds) for t, conds in ios_network._branch_variants(body, ENV)]
         # Extension-only flag: both branches compile into some binary.
         self.assertEqual(texts, [(True, False, ["EXTENSION"]), (False, True, [])])
         # Set by the app itself: its #else is dead.
-        self.assertEqual(len(ios._branch_variants(body.replace("EXTENSION", "MAIN"), ENV)), 1)
-        self.assertIn("compiled into Share, Widget", ios._variant_note(ENV, ["EXTENSION"]))
-        self.assertEqual(ios._branch_variants("{ no directives }", ENV), [("{ no directives }", [])])
+        self.assertEqual(len(ios_network._branch_variants(body.replace("EXTENSION", "MAIN"), ENV)), 1)
+        self.assertIn("compiled into Share, Widget", ios_network._variant_note(ENV, ["EXTENSION"]))
+        self.assertEqual(ios_network._branch_variants("{ no directives }", ENV), [("{ no directives }", [])])
 
 
 class ConfigSymbolTests(unittest.TestCase):
     def test_tokens(self):
-        self.assertEqual(ios._cond_tokens("OTHER_SWIFT_FLAGS", "$(inherited) -D DEBUG -DWMF_ALPHA -Onone"),
+        self.assertEqual(ios_code._cond_tokens("OTHER_SWIFT_FLAGS", "$(inherited) -D DEBUG -DWMF_ALPHA -Onone"),
                          {"DEBUG": "1", "WMF_ALPHA": "1"})
-        self.assertEqual(ios._cond_tokens("GCC_PREPROCESSOR_DEFINITIONS", '"DEBUG=1" $(inherited) COCOAPODS=1'),
+        self.assertEqual(ios_code._cond_tokens("GCC_PREPROCESSOR_DEFINITIONS", '"DEBUG=1" $(inherited) COCOAPODS=1'),
                          {"DEBUG": "1", "COCOAPODS": "1"})
-        self.assertEqual(ios._cond_tokens("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "$(inherited) EXTENSION"),
+        self.assertEqual(ios_code._cond_tokens("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "$(inherited) EXTENSION"),
                          {"EXTENSION": "1"})
 
 

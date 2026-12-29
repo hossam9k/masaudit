@@ -59,7 +59,7 @@ def _owner(ctx: Context, path: str) -> Optional[str]:
     return None
 
 
-def _line_of_text(ctx: Context, text: str, needle: "re.Pattern[str]") -> int:
+def _line_of_text(ctx: Context, text: str, needle: re.Pattern[str]) -> int:
     m = needle.search(text)
     return ctx.line_of(text, m.start()) if m else 1
 
@@ -660,7 +660,8 @@ def debug_tool_release(ctx: Context, rule: Rule) -> Iterable[Hit]:
             store = prof.get("distribution") == "store" or _PROD_PROFILE.match(str(name))
             if not store:
                 continue
-            dev, cur, hops = None, prof, 0
+            dev, hops = None, 0
+            cur: Optional[dict] = prof
             while isinstance(cur, dict) and hops < 10:
                 if "developmentClient" in cur:
                     dev = cur.get("developmentClient")

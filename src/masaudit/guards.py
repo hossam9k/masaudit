@@ -120,7 +120,7 @@ def named_flags(blank: str, atom: Classifier = jvm_atom) -> Classifier:
             name = m.group("name")
             found[name] = says if found.get(name, says) == says else UNKNOWN
         return found
-    names: dict = text_memo(blank, ("debug_flag_names",), build)  # type: ignore[assignment]
+    names: dict = text_memo(blank, ("debug_flag_names",), build)
     if not any(names.values()):
         return atom
 
@@ -285,7 +285,7 @@ def _merged(spans: List[Span]) -> Tuple[List[int], List[int]]:
 
 
 def _within(blank: str, idx: int, key: tuple, build: Callable[[], List[Span]]) -> bool:
-    starts, ends = text_memo(blank, ("debug_spans",) + key, lambda: _merged(build()))  # type: ignore[misc]
+    starts, ends = text_memo(blank, ("debug_spans",) + key, lambda: _merged(build()))
     k = bisect.bisect_right(starts, idx) - 1
     return k >= 0 and idx < ends[k]
 

@@ -659,12 +659,13 @@ def webview_bridge(ctx: Context, rule: Rule) -> Iterator[Hit]:
         raw = ctx.text(path)
         if not raw or "injectJavaScript" not in raw:
             continue
-        f = files.get(path)
-        if f is None:
+        known = files.get(path)
+        if known is None:
             code, blank = ctx.code(path), ctx.code(path, False)
             if code is None or blank is None:
                 continue
-            f = _File(path, code, blank)
+            known = _File(path, code, blank)
+        f = known
         last = -1
         for m in _INJECT_CALL.finditer(f.blank):
             if m.start() < last:

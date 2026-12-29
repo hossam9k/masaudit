@@ -32,6 +32,12 @@ _BLOCK_MARK = re.compile(r"/\*|\*/")
 _STRING_BODY = {q: re.compile(r"(?:[^%s\\\n]|\\.)*" % q, re.DOTALL) for q in ('"', "'")}
 
 
+def _body_end(quote: str, code: str, start: int) -> int:
+    """Where the string text that begins at `start` stops: at its closing quote or the end of its line."""
+    m = _STRING_BODY[quote].match(code, start)
+    return m.end() if m else start
+
+
 def _spaces(segment: str) -> str:
     """Blank a segment, keeping its newlines so line numbers don't move."""
     return _NOT_NEWLINE.sub(" ", segment)
@@ -128,7 +134,7 @@ def strip(code: str, lang: str, keep_strings: bool = True) -> str:
             i += hashes
             continue
         if c in ('"', "'") and not (c == "'" and lang in ("swift",)):
-            j = _STRING_BODY[c].match(code, i + 1).end()
+            j = _body_end(c, code, i + 1)
             end = min(j + 1, n)
             out.append(_blank(code[i:end], keep_strings, 1))
             i = end
@@ -314,7 +320,7 @@ def _strip_js(code: str, keep: bool) -> str:
             out.append(c)
             i = _template(code, i + 1, keep, out, stack)
         else:                                 # a quote: a string only when it closes on the same line
-            j = _STRING_BODY[c].match(code, i + 1).end() if i >= dead[c] else -1
+            j = _body_end(c, code, i + 1) if i >= dead[c] else -1
             if 0 <= j < n and code[j] == c:
                 out.append(_blank(code[i:j + 1], keep, 1))
                 i = j + 1

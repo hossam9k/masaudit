@@ -69,7 +69,7 @@ class Context:
         self._newlines: "OrderedDict[int, tuple]" = OrderedDict()
         self._facts: Dict[object, Any] = {}
 
-    def memo(self, key: object, make: Callable[[], Any]) -> Any:
+    def memo(self, key: object, make: Callable[..., Any]) -> Any:
         """make(), computed once per scan: several rules ask for the same fact about the project."""
         if key not in self._facts:
             self._facts[key] = make()

@@ -552,7 +552,7 @@ def _mentions(text: str, names: Set[str]) -> bool:
     return False
 
 
-def _sink_args(blank: str, m: "re.Match[str]", limit: int) -> str:
+def _sink_args(blank: str, m: re.Match[str], limit: int) -> str:
     """The argument text of the call or Objective-C message that a sink match starts."""
     j = m.end() - 1
     if blank[j] == "(":
@@ -949,7 +949,7 @@ class _DeepLinks:
             if fn is None:
                 imp = f.imports.get(name)
                 other = self.resolve(f.path, imp[0]) if imp else None
-                if other is None:
+                if imp is None or other is None:
                     continue
                 target_flow = self.flow(other)
                 fn = target_flow.index.get(imp[1] if imp[1] not in ("default", "*") else name)

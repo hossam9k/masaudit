@@ -107,14 +107,15 @@ def to_dict(result, include_not_needed: bool = False) -> dict:
             msg += f" Not needed for this app: {f.bucket_reason}"
         elif f.bucket in _SOFT_BUCKETS and f.bucket_reason:
             msg += f" {f.bucket_reason}"
+        region: dict = {"startLine": max(1, int(f.location.line or 1))}
+        if f.location.snippet:
+            region["snippet"] = {"text": _shown(f.location.snippet)}
         location = {
             "physicalLocation": {
                 "artifactLocation": {"uri": _uri(f.location.path or "."), "uriBaseId": "%SRCROOT%"},
-                "region": {"startLine": max(1, int(f.location.line or 1))},
+                "region": region,
             }
         }
-        if f.location.snippet:
-            location["physicalLocation"]["region"]["snippet"] = {"text": _shown(f.location.snippet)}
         res = {
             "ruleId": f.rule.id,
             "ruleIndex": index[f.rule.id],

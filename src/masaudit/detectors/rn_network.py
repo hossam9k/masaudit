@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Dict, FrozenSet, Iterable, Iterator, Optional, Set, Tuple
+from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Pattern, Set, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
@@ -214,7 +214,7 @@ def trust_any_cert(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if scope_of(path) == "test":
             continue
         raw = ctx.text(path) or ""
-        checks = []
+        checks: List[Tuple[Pattern[str], Tuple[str, ...], str]] = []
         if "disableAllSecurity" in raw and any(m in raw for m in _SSL_PINNING):
             checks.append((_DISABLE_ALL, _SSL_PINNING,
                            "`disableAllSecurity: true` makes react-native-ssl-pinning accept any certificate, so "

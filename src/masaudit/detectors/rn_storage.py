@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
@@ -549,7 +549,7 @@ def package_dirs(ctx: Context) -> List[str]:
     return ctx.memo("rn:package-dirs", build)
 
 
-def dotfiles(ctx: Context, dir_: str, pattern: "re.Pattern[str]") -> List[str]:
+def dotfiles(ctx: Context, dir_: str, pattern: re.Pattern[str]) -> List[str]:
     """Dotfiles (`.env`, `.env.production`, `.npmrc`) directly in one project folder, from the walked files."""
     def build() -> Dict[str, List[str]]:
         by_dir: Dict[str, List[str]] = {}
@@ -672,7 +672,7 @@ def _app_json_hits(ctx: Context, path: str) -> Iterator[Hit]:
     expo = data.get("expo", data)
     if not isinstance(expo, dict):
         return
-    places = []
+    places: List[Tuple[str, Any]] = []
     if isinstance(expo.get("extra"), dict):
         extra = dict(expo["extra"])
         extra.pop("eas", None)

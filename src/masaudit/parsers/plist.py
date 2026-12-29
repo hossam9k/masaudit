@@ -75,7 +75,7 @@ def key_lines(text: str) -> Dict[KeyPath, int]:
     lines: Dict[KeyPath, int] = {}
     # Each frame: [kind, path, pending_key, pending_line, next_index]
     stack: List[list] = []
-    state = {"in_key": False, "key": "", "key_line": 0}
+    state: Dict[str, Any] = {"in_key": False, "key": "", "key_line": 0}
 
     def start(tag: str, _attrs: Dict[str, str]) -> None:
         if tag == "key":

@@ -102,9 +102,10 @@ def _self_repo(ctx: Context) -> Optional[Tuple[str, str]]:
     Read from the `origin` remote in <root>/.git/config (plain text, never followed). On a GitHub
     runner, GITHUB_REPOSITORY is used only when the scan root is the workspace itself.
     """
-    cached = getattr(ctx, "_ci_self_repo", False)
-    if cached is not False:
-        return cached
+    return ctx.memo("ci:self_repo", lambda: _find_self_repo(ctx))
+
+
+def _find_self_repo(ctx: Context) -> Optional[Tuple[str, str]]:
     found = None
     root = os.path.abspath(ctx.root)
     git_dir = os.path.join(root, ".git")
@@ -118,7 +119,6 @@ def _self_repo(ctx: Context) -> Optional[Tuple[str, str]]:
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}", env):
             owner, repo = env.lower().split("/", 1)
             found = (owner, repo)
-    ctx._ci_self_repo = found  # type: ignore[attr-defined]
     return found
 
 
@@ -130,16 +130,16 @@ VERSIONISH = re.compile(r"^v?\d{1,9}(?:\.\d{1,9}){0,3}(?:[-+][0-9A-Za-z.-]{1,64}
 
 
 def _zizmor_policies(ctx: Context) -> Dict[str, str]:
-    cached = getattr(ctx, "_ci_zizmor", None)
-    if cached is not None:
-        return cached
+    return ctx.memo("ci:zizmor", lambda: _find_zizmor_policies(ctx))
+
+
+def _find_zizmor_policies(ctx: Context) -> Dict[str, str]:
     policies: Dict[str, str] = {}
     for path in ZIZMOR_FILES:
         text = ctx.text(path)
         if text is not None:
             policies = workflows.unpinned_uses_policies(text)
             break
-    ctx._ci_zizmor = policies  # type: ignore[attr-defined]
     return policies
 
 
@@ -419,7 +419,7 @@ FASTLANE_PUSH_WORDS = {"push", "tag", "hotfix", "finish"}
 def _fastlane_pushes(line: str) -> bool:
     """`fastlane tag_and_push_release`, `fastlane android hotfix-finish`: a lane named for pushing."""
     m = FASTLANE_LANE.search(line)
-    return bool(m) and bool(set(re.split(r"[_-]", m.group("lane").lower())) & FASTLANE_PUSH_WORDS)
+    return m is not None and bool(set(re.split(r"[_-]", m.group("lane").lower())) & FASTLANE_PUSH_WORDS)
 
 
 # `git remote set-url origin https://${{ secrets.X }}@github.com/...`: the token goes into .git/config.
@@ -483,7 +483,7 @@ def persist_credentials(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, wf in _workflows(ctx):
         for job in wf.jobs:
             for i, step in enumerate(job.steps):
-                if _action_name(step.uses) != "actions/checkout":
+                if step.uses is None or _action_name(step.uses) != "actions/checkout":
                     continue
                 val = step.with_.get("persist-credentials")
                 setting = str(val).strip().lower() if isinstance(val, Scalar) else None
