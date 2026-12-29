@@ -22,7 +22,7 @@ free scanners ran on the same commits. Losses are included.
   round 4, 1 of 62 in round 3, none of 45 in round 2, 2 of 49 in round 1.
 - **The other free scanners did worse in each of the five rounds they ran in.** Round 5: mobsfscan's sampled
   findings were false 90% of the time, rnsec's 80%, Semgrep's free rules 3 of 4.
-- **18 of round 8's 22 false alarms are fixed since.** That doesn't lower the numbers above: only new apps can. See
+- **18 of round 8's 22 false alarms are fixed in 0.13.1.** That doesn't lower the numbers above: only new apps can. See
   [Round 8](#round-8-0130-as-released-on-18-more-apps).
 
 ## Method
@@ -439,7 +439,7 @@ checklist*.
 - **Context a pattern can't see** (3): a WebView that never loads a page (AND-012), SQL built from the app's own database
   (AND-020), and MD5 in a request format another company chose (XPL-007).
 
-**Fixed after the round:** 18 of the 22, each with a test that the real weakness is still found. The four left are the two
+**Fixed after the round, in 0.13.1:** 18 of the 22, each with a test that the real weakness is still found. The four left are the two
 room identifiers (elsewhere a room token does let you in), AND-020, and XPL-007. All 42 findings the reviewers called *real*
 are still reported.
 

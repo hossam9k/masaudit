@@ -3,11 +3,13 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.13.1 — 2026-12-29
 
-**Fewer false alarms, measured on 18 more apps masaudit had never seen.** Of the sampled app-code findings in 0.13.0's fix
-lists, 19% were false alarms, against 41% in the round before. 18 of the 22 false alarms found are fixed here. See
-[the benchmark](docs/benchmark.md#round-8-0130-as-released-on-18-more-apps).
+**Fewer false alarms, measured on 18 more apps masaudit had never seen.** Rules 2.9.1, still 228 rules. Of the sampled
+app-code findings in 0.13.0's fix lists, 19% were false alarms, against 41% in the round before. 18 of the 22 false alarms
+found are fixed here. See [the benchmark](docs/benchmark.md#round-8-0130-as-released-on-18-more-apps).
+
+Some findings disappear or drop a level. A baseline from 0.13.0 keeps matching: checked on 247 projects, 1,988 findings.
 
 **No longer reported:**
 
@@ -28,8 +30,8 @@ described.
 - IOS-020 and XPL-018 are low. IOS-021 and XPL-036 are in *Notes*.
 - Code of a Compose desktop app is listed as code that doesn't ship on a phone.
 
-**Also:** the HTTP and SQL rules stay fast on a file built to stall them, and a test that measures speed tries again before it
-fails, so a busy build machine no longer breaks the build.
+**Also:** the HTTP, SQL, and CI-003 rules stay fast on a file built to stall them. A test that measures speed tries again
+before it fails and allows for a slow machine, so a busy build machine no longer breaks the build.
 
 ## 0.13.0 — 2026-12-29
 
