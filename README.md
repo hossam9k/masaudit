@@ -190,6 +190,8 @@ please [open an issue](https://github.com/hossam9k/masaudit/issues).
 
 ## Contributing
 
+**Have a question?** [Ask it in Discussions](https://github.com/hossam9k/masaudit/discussions/categories/q-a).
+
 **Found a false alarm? Telling us is the most useful thing you can do.** Use the
 [false-positive form](https://github.com/hossam9k/masaudit/issues/new?template=false-positive.yml).
 To add a rule, see [CONTRIBUTING.md](https://github.com/hossam9k/masaudit/blob/main/CONTRIBUTING.md).
