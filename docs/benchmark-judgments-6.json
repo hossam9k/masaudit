@@ -1,0 +1,930 @@
+{
+ "round": 6,
+ "seed": 6,
+ "masaudit": "0.12.1 plus the unreleased changes up to commit ec24712 (each app's own type), before the fixes this round led to",
+ "draws": "masaudit: 70 from the fix lists in app code (--buckets fix --where app), 30 from Check by hand and the Hardening checklist (--buckets soft --where app), 30 from the fix lists in CI (--buckets fix --where ci). No other tool was run this round.",
+ "judged": [
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "app": "wordpress-ios",
+   "rule": "CI-002",
+   "path": ".github/workflows/validate-issues.yml",
+   "line": 7,
+   "message": "Workflow token permissions are not restricted. No top-level `permissions:`, so jobs get the repository's default token, which is read-write on many older organizations.",
+   "verdict": "false",
+   "reason": "The only job calls a reusable workflow, and that workflow at the pinned tag v1.1.2.1 sets permissions: issues: write on its job. The job therefore does not run with the repository's default token permissions, although this caller file has no block of its own."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "app": "bookplayer",
+   "rule": "CI-003",
+   "path": ".github/workflows/claude-review.yml",
+   "line": 83,
+   "message": "pull_request_target workflow checks out the pull request's code. This `pull_request_target` job checks out the pull request's own code, which then runs with your secrets and a write token. The job only runs for branches of this repository, so outsiders can't reach it; a collaborator's branch still r",
+   "verdict": "false",
+   "reason": "The PR head is checked out into pr/ with persist-credentials: false and only read as data; the job with secrets installs and runs the reviewer from the base-branch checkout. The separate job that runs PR code has no secrets and only contents: read, so the claim that PR code runs with secrets and a write token is wrong."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "eudi-ios",
+   "rule": "IOS-012",
+   "path": "Modules/logic-authentication/Sources/Controller/SystemBiometryController.swift",
+   "line": 99,
+   "message": "Biometric check only flips a boolean. evaluatePolicy is used, and this file never touches a key protected by SecAccessControl. This repo binds a key to biometrics elsewhere (SecAccessControl), so this is likely a confirmation gate; confirm it isn't the unlock path. This rule often needs context a sc",
+   "verdict": "false",
+   "reason": "The evaluated LAContext is passed to validateKeyChainBiometry, which reads a keychain probe stored with .biometryCurrentSet and .whenPasscodeSetThisDeviceOnly. Unlock therefore depends on a protected keychain read, not just on a boolean, although the probe itself decrypts nothing."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "davx5",
+   "rule": "XPL-008",
+   "path": "core/src/main/kotlin/at/bitfire/davdroid/accounts/LegacyAccountMigration.kt",
+   "line": 81,
+   "message": "Non-cryptographic or seeded random number generator. `.random()` uses `kotlin.random.Random`, which is not a secure generator, and it produces a `uuid`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The call is kotlin.uuid.Uuid.random() (imported on line 31), which is backed by a cryptographically secure generator, not kotlin.random.Random. The value is also only an internal account ID."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "davx5",
+   "rule": "XPL-008",
+   "path": "core/src/main/kotlin/at/bitfire/davdroid/repository/DbAccountRepository.kt",
+   "line": 85,
+   "message": "Non-cryptographic or seeded random number generator. `.random()` uses `kotlin.random.Random`, which is not a secure generator, and it produces a `uuid`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The file imports kotlin.uuid.Uuid and calls Uuid.random(), which uses a cryptographically secure generator, not kotlin.random.Random. The value is also only an internal account id."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "mifos-wallet",
+   "rule": "XPL-008",
+   "path": "core-base/store/src/commonMain/kotlin/kpt/core/base/store/submit/IdempotencyKey.kt",
+   "line": 44,
+   "message": "Non-cryptographic or seeded random number generator. `.random()` uses `kotlin.random.Random`, which is not a secure generator, and it produces a `uuid`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The code calls kotlin.uuid.Uuid.random(), not kotlin.random.Random. Kotlin documents Uuid.random() as using a cryptographically secure generator."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "coopcycle",
+   "rule": "XPL-009",
+   "path": "src/navigation/checkout/ProductDetails/ProductInfo.tsx",
+   "line": 36,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `schema.org`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "'http://schema.org/' is a vocabulary prefix stripped from a string with replace(); nothing is ever requested from it."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "simplenote-android",
+   "rule": "XPL-009",
+   "path": "Simplenote/src/main/java/com/automattic/simplenote/AboutFragment.java",
+   "line": 35,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `play.google.com`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "PLAY_STORE_URL is a private constant that is never referenced; the store button uses the market:// URI, so the HTTP link is never opened."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "yubioath",
+   "rule": "XPL-021",
+   "path": "macos/Runner.xcodeproj/project.pbxproj",
+   "line": 206,
+   "message": "No root or jailbreak detection found. No root or jailbreak detection (or attestation) found in the iOS app. A protection recommended for an identity app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "The flagged project is a macOS app (SDKROOT = macosx) and the repository has no iOS app, so the claim about a missing iOS jailbreak check has no subject."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "app": "yubioath",
+   "rule": "XPL-028",
+   "path": "macos/Runner.xcodeproj/project.pbxproj",
+   "line": 206,
+   "message": "App never checks that the device has a screen lock. No check that the device has a screen lock found in the iOS app. A protection recommended for an identity app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "The flagged project is a macOS app (SDKROOT = macosx) and the repository has no ios directory, so the 'iOS app' in the claim does not exist."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "AND-013",
+   "path": "WooCommerce/src/debug/kotlin/com/woocommerce/android/WooCommerceDebug.kt",
+   "line": 72,
+   "message": "WebView debugging is on in release. WebView debugging is turned on for every build, including release.",
+   "verdict": "false",
+   "reason": "WooCommerceDebug.kt lives in src/debug and is registered only by the debug manifest, so setWebContentsDebuggingEnabled(true) is not compiled into release."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "AND-018",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/appwidgets/WidgetUtils.kt",
+   "line": 49,
+   "message": "Mutable PendingIntent. This PendingIntent wraps an implicit Intent and sets no FLAG_IMMUTABLE, so on Android 11 and lower it is mutable: the app that receives it can redirect it and act with this app's identity.",
+   "verdict": "false",
+   "reason": "The call passes PENDING_INTENT_FLAGS, defined in the same file as FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE, and the Intent is explicit (Intent(context, widgetType)). Both halves of the claim are wrong."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "eudi-android",
+   "rule": "AND-025",
+   "path": "authentication-logic/src/main/java/eu/europa/ec/authenticationlogic/controller/authentication/BiometricAuthenticationController.kt",
+   "line": 192,
+   "message": "Biometric prompt is not tied to a key. BiometricPrompt.authenticate() is called without a CryptoObject, so the result is a boolean a hook can fake.",
+   "verdict": "false",
+   "reason": "Wallet unlock always passes a CryptoObject and succeeds only if the returned cipher decrypts a stored value (lines 235 and 277). Line 192 is a null-safe fallback for document keys that need user authentication, which both shipped flavors switch off (KeyProtectionPolicy.Disabled)."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simplenote-android",
+   "rule": "AND-028",
+   "path": "Wear/build.gradle",
+   "line": 24,
+   "message": "targetSdk is below Google Play's requirement. targetSdk is 35 in build.gradle; it should be at least 36.",
+   "verdict": "false",
+   "reason": "This is the Wear OS module (uses-feature android.hardware.type.watch). Google Play's rule from August 2026 requires API 35 for Wear OS apps, not 36, so targetSdk 35 complies."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "yubioath",
+   "rule": "AND-056",
+   "path": "android/app/src/main/kotlin/com/yubico/authenticator/MainActivity.kt",
+   "line": 244,
+   "message": "Receiver registered in code is exported. This receiver is registered as exported with no permission, so any app can send it broadcasts.",
+   "verdict": "false",
+   "reason": "The receiver's only action is android.nfc.action.ADAPTER_STATE_CHANGED, a protected system broadcast that ordinary apps cannot send; the handler also only updates the NFC on/off state in the UI."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "owntracks-android",
+   "rule": "CI-006",
+   "path": "util/mqtt-local/test-client.p12",
+   "line": 1,
+   "message": "Signing key or signing password is committed to the repository. `test-client.p12` looks like a signing key or certificate with its private key.",
+   "verdict": "false",
+   "reason": "The README documents this as a throwaway mkcert client certificate for a local docker test broker, with its password and CA key published on purpose. It is not an app signing key and is not part of the app."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "eudi-ios",
+   "rule": "IOS-009",
+   "path": "Modules/logic-business/Sources/Controller/KeyChainController.swift",
+   "line": 228,
+   "message": "Keychain item can migrate to another device. This Keychain accessibility class has no ThisDeviceOnly suffix.",
+   "verdict": "false",
+   "reason": "Line 228 is a search query that finds items written by older builds so they can be moved to WhenUnlockedThisDeviceOnly. New items are written with the ThisDeviceOnly class."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "bookplayer",
+   "rule": "IOS-034",
+   "path": "Shared/CoreData/DataManager.swift",
+   "line": 117,
+   "message": "Sensitive files sit in a Documents folder the Files app shows. \"DatabaseBackups\" is stored in Documents, which UIFileSharingEnabled (BookPlayer/Info.plist:470) shows in the Files app and Finder, and which ends up in unencrypted computer backups.",
+   "verdict": "false",
+   "reason": "getDatabaseBackupFolderURL builds the path from getApplicationSupportFolderURL(), not Documents, so DatabaseBackups is not exposed by UIFileSharingEnabled."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "chatwoot-mobile",
+   "rule": "RN-018",
+   "path": "ReactotronConfig.js",
+   "line": 10,
+   "message": "Debug tooling connects in release builds. Reactotron is started outside a `__DEV__` check, so release builds try to connect to it and stream app state, network calls and storage to whatever host it points at.",
+   "verdict": "false",
+   "reason": "ReactotronConfig.js is only loaded through require() inside `if (__DEV__)` in App.tsx and behind `__DEV__ && !JEST_WORKER_ID` in store/index.ts, so it never runs in release."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "coopcycle",
+   "rule": "RN-018",
+   "path": "ReactotronConfig.js",
+   "line": 9,
+   "message": "Debug tooling connects in release builds. Reactotron is started outside a `__DEV__` check, so release builds try to connect to it and stream app state, network calls and storage to whatever host it points at.",
+   "verdict": "false",
+   "reason": "index.js requires ReactotronConfig only inside if (__DEV__), and store.ts loads devSetup, its other importer, only under __DEV__. It never runs in a release build."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce-Wear/src/main/java/com/woocommerce/android/wear/analytics/AnalyticsTracker.kt",
+   "line": 17,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `phone`.",
+   "verdict": "false",
+   "reason": "The match is on phoneRepository, the watch-to-phone connection object. The method sends an event name and properties, and its callers send no phone number."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/login/LoginAnalyticsTracker.kt",
+   "line": 201,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `username`.",
+   "verdict": "false",
+   "reason": "USERNAME_PASSWORD here is the login-step enum with the fixed value \"username_password\". The call sends only flow and step names, not a username."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/orders/wooshippinglabels/address/WooShippingEditAddressViewModel.kt",
+   "line": 565,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `address`.",
+   "verdict": "false",
+   "reason": "The event sends the address type, a verification state and the server's validation error key and message; the entered address itself is not among the properties."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/payments/tracking/PaymentsFlowTracker.kt",
+   "line": 428,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `email`.",
+   "verdict": "false",
+   "reason": "trackEmailReceiptTapped sends only the event name RECEIPT_EMAIL_TAPPED and a source of backend or local. No email address is sent."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/payments/tracking/PaymentsFlowTracker.kt",
+   "line": 625,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `email`.",
+   "verdict": "false",
+   "reason": "The matched text is the event name RECEIPT_EMAIL_FAILED. The event sends only an error type, a fixed description and a receipt source, with no email address."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/payments/tracking/PaymentsFlowTracker.kt",
+   "line": 643,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `email`.",
+   "verdict": "false",
+   "reason": "The event is only named RECEIPT_EMAIL_FAILED. The properties sent are the receipt source, an error type and an exception message, not an email address."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "woocommerce-android",
+   "rule": "XPL-034",
+   "path": "WooCommerce/src/main/kotlin/com/woocommerce/android/ui/sitepicker/sitediscovery/SitePickerSiteDiscoveryViewModel.kt",
+   "line": 176,
+   "message": "Analytics SDK receives personal data. An analytics event sends the user's `address`.",
+   "verdict": "false",
+   "reason": "The 'address' values are the store's website URL typed for site discovery and its redirect target, not a person's address."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "coopcycle",
+   "rule": "XPL-043",
+   "path": "src/shared/src/logistics/redux/taskListUtils.js",
+   "line": 163,
+   "message": "Password, PIN, or username is checked against a value in the code. The `username` is checked against a value written in the code; anyone who unpacks the app can read it.",
+   "verdict": "false",
+   "reason": "The line is `taskList.username === username`, comparing a field with a function parameter; no literal credential or username is in the code."
+  }
+ ],
+ "withheld": [
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "AND-015",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "AND-032",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "AND-048",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "AND-048",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-015",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-019",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-030",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "IOS-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "RN-015",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-009",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-009",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-028",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-039",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "check by hand or hardening, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-003",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-021",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-022",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-026",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-027",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-028",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-029",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-029",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-036",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-039",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-050",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-050",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-059",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-065",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-065",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-065",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-006",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-006",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-006",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-006",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-013",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-014",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-014",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-017",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-017",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-017",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-023",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-039",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-013",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-015",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-015",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  }
+ ]
+}

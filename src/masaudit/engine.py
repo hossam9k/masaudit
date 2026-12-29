@@ -85,7 +85,7 @@ MAX_HITS_PER_FILE = 50
 
 
 def _where(exc: Exception) -> str:
-    """`IndexError in ios.py line 120`: enough to report a crash. The message is left out, as it can quote the
+    """`IndexError in ios_web.py line 120`: enough to report a crash. The message is left out, as it can quote the
     scanned project."""
     tb = exc.__traceback__
     while tb is not None and tb.tb_next is not None:

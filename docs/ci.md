@@ -17,6 +17,7 @@ permissions: {}
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write          # to show results in GitHub code scanning

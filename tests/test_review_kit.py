@@ -24,7 +24,7 @@ PUBLISHED = sorted(glob.glob(os.path.join(ROOT, "docs", "benchmark-judgments*.js
 
 class PublishedJudgments(unittest.TestCase):
     def test_no_weakness_is_tied_to_an_app(self):
-        self.assertEqual(len(PUBLISHED), 5)
+        self.assertEqual(len(PUBLISHED), 6)
         for path in PUBLISHED:
             with self.subTest(file=os.path.basename(path)):
                 with open(path, encoding="utf-8") as fh:

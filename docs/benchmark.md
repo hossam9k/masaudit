@@ -4,28 +4,25 @@
 
 [Accuracy and speed](precision.md) measures masaudit on the apps its rules were tuned on, after the false
 alarms found there were fixed. That number is optimistic by design. This page measures what a new user
-gets: open-source apps that no rule was written or fixed for, scanned by masaudit and three other free
-scanners on the same commits, in five rounds. Losses are included.
+gets: open-source apps that no rule was written or fixed for, in six rounds. In the first five, three other
+free scanners ran on the same commits. Losses are included.
 
-**Short version** (October 2026):
+**Short version** (December 2026):
 
-- **On code it hasn't seen, expect about 1 in 3 findings in masaudit's fix lists to be a false alarm.**
-  Round 5 (0.7.0, 16 new apps): 29% (19–40%) of the app-code findings in *Fix before release* and *Fix
-  soon*, against 33% (23–44%) in round 4; the intervals overlap, so the rate is about the same. Counting
-  every bucket, about 38% of app-code findings were false (26% for 0.6.2, 45% for 0.6.3, 40% for 0.6.4,
-  about 44% for 0.6.5).
-- **Only about 1 in 6 app-code findings in the fix lists is a vulnerability as described** (16% in round
-  5). Most of the rest are real gaps that matter less than they sound: a missing hardening control, a
-  debug-only setting.
-- ***Check by hand* and the *Hardening checklist* stay quiet but not empty:** 1 of 30 sampled in round 5
-  was real (a wallet with no overlay protection), none of 30 in round 4.
-- **CI findings hold up:** 1 of 30 false in round 5, none of 30 in round 4, 1 of 62 in round 3, none of 45
-  in round 2, 2 of 49 in round 1.
-- **The other free scanners did worse in every round.** Round 5: mobsfscan's sampled findings were false
-  90% of the time, rnsec's 80%, Semgrep's free rules 3 of 4.
-- **What's left is mostly reading code, not structure:** in round 5, 16 of the 20 false alarms in the fix
-  lists were a check the rule missed or context a pattern can't see. See
-  [Round 5](#round-5-070-on-16-more-apps).
+- **On code it hasn't seen, expect 1 in 4 to 1 in 3 findings in masaudit's fix lists to be a false alarm.**
+  Round 6 (18 new apps): 26% (17–37%) of the app-code findings in *Fix before release* and *Fix soon*, against
+  29% (19–40%) in round 5 and 33% (23–44%) in round 4. The intervals overlap, so treat the rate as about the same.
+  Counting every bucket, about 26% of app-code findings were false (26% for 0.6.2, 45% for 0.6.3, 40% for 0.6.4,
+  about 44% for 0.6.5, about 38% for 0.7.0).
+- **Many true findings matter less than they sound:** 37% of the fix lists in round 6 and 56% in round 5 were
+  *overrated*, such as a missing hardening control or a setting the app needs. A vulnerability as described was
+  37% in round 6 and 16% in round 5; the reviewers drew that line differently, so expect something in between.
+- **CI findings hold up:** 2 of 30 false in round 6, 1 of 30 in round 5, none of 30 in round 4, 1 of 62 in round 3,
+  none of 45 in round 2, 2 of 49 in round 1.
+- **The other free scanners did worse in each of the five rounds they ran in.** Round 5: mobsfscan's sampled
+  findings were false 90% of the time, rnsec's 80%, Semgrep's free rules 3 of 4.
+- **21 of round 6's 28 false alarms are fixed since.** That doesn't lower the numbers above: only new apps can. See
+  [Round 6](#round-6-0121-and-its-next-changes-on-18-more-apps).
 
 ## Method
 
@@ -302,6 +299,54 @@ size of their pools, about 38% of all app-code findings are false, against about
 
 **The real one in the soft buckets:** a Bitcoin wallet with no overlay or tapjacking protection on
 Android, reported in the *Hardening checklist*. It is the first real finding judged in those buckets.
+
+## Round 6: 0.12.1 and its next changes, on 18 more apps
+
+Chosen by what they do, before masaudit had scanned any of them: DAVx5, simplenote, OwnTracks, WooCommerce, FreeOTP, the
+EU Digital Identity wallet (Android); BookPlayer, WordPress, Loop, the EU Digital Identity wallet (iOS); Chatwoot,
+CoopCycle, Safe (React Native); Finamp, Yubico Authenticator, Zulip (Flutter); DroidKaigi, Mifos (Kotlin
+Multiplatform). Scope, draws, and judging are the same as in round 5. **Only masaudit ran this round**, so it says nothing
+new about the other tools. The code scanned was 0.12.1 plus the changes made for the next release, before the
+fixes listed below. Every verdict is in [benchmark-judgments-6.json](benchmark-judgments-6.json).
+
+masaudit reported 623 findings in about 30 seconds: 372 CI, 150 in the app-code fix lists, and 101 in *Check by hand* or
+the *Hardening checklist*.
+
+| masaudit, each app's own type | Sample | Real | Overrated | False | Real or overrated |
+|---|---|---|---|---|---|
+| Fix lists, app code | 70 | 26 (37%, 27–49%) | 26 | 18 (26%, 17–37%) | 74% (63–83%) |
+| *Check by hand* and *Hardening checklist*, app code | 30 | 11 (37%, 22–54%) | 11 | 8 (27%, 14–44%) | 73% (56–86%) |
+| CI | 30 | 12 (40%, 25–58%) | 16 | 2 (7%, 2–21%) | 93% (79–98%) |
+
+**What it shows:**
+
+- **The fix lists are no better than in round 5, as far as this can tell.** 26% against 29% is within the noise.
+- **The two soft buckets have fewer false alarms**, 27% against 57%. Weighted by the size of the two pools, about 26% of
+  all app-code findings are false, against about 38%.
+- **Don't compare the *real* column between rounds.** These reviewers called more low-severity findings *real* where
+  earlier ones said *overrated*. The *false* column depends less on that choice.
+
+**The 28 false alarms, by cause:**
+
+- **A name read as data** (7): `RECEIPT_EMAIL_FAILED`, `phoneRepository`, or a site's own address in an analytics call,
+  read as the user's email, phone, or address (XPL-034).
+- **Code that doesn't run in the released mobile app** (5): Reactotron loaded only under `__DEV__` (RN-018, twice), a
+  `src/debug` file (AND-013), and a Flutter app's Mac project read as an iPhone app (twice).
+- **A secure call read as an insecure one** (3): Kotlin's `Uuid.random()` (XPL-008), a mistake in a check that had not
+  been released.
+- **Something defined elsewhere in the file** (4): flags held in a constant (AND-018), a filter held in a property
+  (AND-056), a folder next to Documents (IOS-034), and a constant of another function (XPL-043).
+- **A fact the rule had wrong or didn't know** (3): Google Play's lower target for Wear OS (AND-028), a test certificate
+  (CI-006), and `http://schema.org/` as a name (XPL-009).
+- **Context a pattern can't see** (6): a biometric fallback the build turns off (AND-025), an unlock that depends on a
+  protected keychain item (IOS-012), a search for old keychain items in order to move them (IOS-009), a URL constant nothing
+  uses (XPL-009), permissions set in another repository's workflow (CI-002), and a pull request that is only read
+  (CI-003).
+
+**Fixed after the round:** 21 of the 28, each with a test. The 7 left are the last group and one site address in an
+analytics event. 10 of the 16 overrated CI findings were GitHub's own actions pinned to a tag; those are now rated low
+instead of medium. These are the findings that guided the fixes, so masaudit's rate on new code is still the one in the
+table until another round measures it.
 
 ## After the round 1 fixes
 

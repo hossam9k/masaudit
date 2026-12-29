@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""React Native and Expo evidence for the native Android and iOS rules (android.py and ios.py use it).
+"""React Native and Expo evidence for the native Android and iOS rules (the Android and iOS modules use it).
 
 No detector is registered here. Two kinds of help:
 
