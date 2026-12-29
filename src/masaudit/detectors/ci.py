@@ -17,7 +17,7 @@ import stat
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from masaudit import safety
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import SEVERITY_RANK, Rule
 from masaudit.parsers import workflows
 from masaudit.parsers.workflows import Scalar, Step, Workflow

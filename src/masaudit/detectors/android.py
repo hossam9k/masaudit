@@ -10,51 +10,26 @@ import fnmatch
 import itertools
 import posixpath
 import re
-import weakref
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit import guards
-from masaudit.detect import scope_of as _scope_of
+from masaudit.detect import scope_of
 from masaudit.detectors import flutter, rn_expo
 from masaudit.textscan import (
     bracket_match, finditer_lit, holds_all, holds_any, name_index, text_memo, without_comments, xml_tags,
 )
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.parsers import gradle, manifest, proguard, xmlsafe
 from masaudit.parsers.xmlsafe import Element
 from masaudit.safety import small_int
 
 
-_SCOPES: Dict[str, str] = {}
-
-
-def scope_of(path: str) -> str:
-    """detect.scope_of, memoised: detectors ask it about the same paths many times per scan."""
-    s = _SCOPES.get(path)
-    if s is None:
-        if len(_SCOPES) >= 200_000:
-            _SCOPES.clear()
-        s = _SCOPES[path] = _scope_of(path)
-    return s
-
 
 CODE_SUFFIXES = (".kt", ".java")
 BUILD_FILES = ("build.gradle", "build.gradle.kts")
 
-
-# ---------------------------------------------------------------------------- per-scan cache
-
-_CACHES: "weakref.WeakKeyDictionary[Context, Dict[str, object]]" = weakref.WeakKeyDictionary()
-
-
-def _memo(ctx: Context, key: str, fn: Callable[[], object]):
-    """Compute a project-wide fact once per scan (several rules share the project model)."""
-    store = _CACHES.setdefault(ctx, {})
-    if key not in store:
-        store[key] = fn()
-    return store[key]
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -64,7 +39,7 @@ def _xml(ctx: Context, path: str):
     def parse():
         text = ctx.text(path)
         return None if text is None else xmlsafe.parse(text)
-    root = _memo(ctx, "xml:" + path, parse)
+    root = ctx.memo("xml:" + path, parse)
     if root is None and ctx.text(path) is not None:
         ctx.note_unknown(f"Couldn't parse {path} (invalid XML or it declares entities).")
     return root
@@ -92,7 +67,7 @@ def _sites(matches):
 
 
 def _build_types_of(ctx: Context, path: str, code: str, blank: str) -> Dict[str, gradle.BuildType]:
-    return _memo(ctx, "build_types:" + path, lambda: gradle.build_types(_named_by_constant(ctx, code), blank))
+    return ctx.memo("build_types:" + path, lambda: gradle.build_types(_named_by_constant(ctx, code), blank))
 
 
 # `create(BuildTypes.LEAK_CANARY) {`, `getByName(Flavors.QA) {`: a build type or flavor named by a constant.
@@ -356,7 +331,7 @@ def _module_kinds(ctx: Context) -> Dict[str, str]:
                 kind = "unknown"
             out[posixpath.dirname(path)] = kind
         return out
-    return _memo(ctx, "module_kinds", compute)
+    return ctx.memo("module_kinds", compute)
 
 
 def _build_files(ctx: Context, kinds: Tuple[str, ...] = ("app", "unknown")) -> Iterator[Tuple[str, str, str]]:
@@ -422,7 +397,7 @@ def _modules(ctx: Context) -> Dict[str, _Module]:
                              gradle.product_flavors(_named_by_constant(ctx, code), blank), gradle.dependencies(code),
                              ids)
         return out
-    return _memo(ctx, "modules", compute)
+    return ctx.memo("modules", compute)
 
 
 _NONRELEASE_FLAVOR = re.compile(r"(?i)^(?:staging|stage|stg|internal|dev|devel|develop|development|qa|uat|mock|mocked"
@@ -464,7 +439,7 @@ def _variant_names(ctx: Context) -> Tuple[Dict[str, gradle.BuildType], Set[str]]
                 types.update(m.build_types)
                 flavors.update(m.flavors)
         return types, flavors
-    return _memo(ctx, "variant_names", compute)
+    return ctx.memo("variant_names", compute)
 
 
 def _variant_kind(ctx: Context, module_dir: str, variant: str) -> str:
@@ -507,7 +482,7 @@ def _module_scopes(ctx: Context) -> Dict[str, str]:
     def compute() -> Dict[str, str]:
         graph = _ship_graph(ctx)
         return graph if graph is not None else _debug_only_modules(ctx)
-    return _memo(ctx, "module_scopes", compute)
+    return ctx.memo("module_scopes", compute)
 
 
 def _debug_only_modules(ctx: Context) -> Dict[str, str]:
@@ -567,11 +542,11 @@ def _settings_roots(ctx: Context) -> List[str]:
     def compute() -> List[str]:
         roots = {posixpath.dirname(p) for p in ctx.files(*_SETTINGS_FILES) if p.rsplit("/", 1)[-1] in _SETTINGS_FILES}
         return sorted(roots, key=lambda d: -d.count("/") - (1 if d else 0))
-    return _memo(ctx, "settings_roots", compute)
+    return ctx.memo("settings_roots", compute)
 
 
 def _build_root(ctx: Context, module_dir: str) -> str:
-    cache: Dict[str, str] = _memo(ctx, "build_root", dict)
+    cache: Dict[str, str] = ctx.memo("build_root", dict)
     if module_dir not in cache:
         cache[module_dir] = next((root for root in _settings_roots(ctx)
                                   if not root or module_dir == root or module_dir.startswith(root + "/")), "")
@@ -587,7 +562,7 @@ def _module_names(ctx: Context) -> Tuple[Dict[str, List[str]], Dict[Tuple[str, s
             by_path.setdefault(_norm(d), []).append(d)
             by_base.setdefault((_build_root(ctx, d), _norm(d.rsplit("/", 1)[-1])), []).append(d)
         return by_path, by_base
-    return _memo(ctx, "module_names", compute)
+    return ctx.memo("module_names", compute)
 
 
 def _norm(path: str) -> str:
@@ -606,7 +581,7 @@ def _project_dirs(ctx: Context) -> Dict[Tuple[str, str], str]:
                 d = posixpath.normpath(posixpath.join(root, m.group("dir").strip("/")))
                 out[(root, m.group("path"))] = "" if d == "." else d
         return out
-    return _memo(ctx, "project_dirs", compute)
+    return ctx.memo("project_dirs", compute)
 
 
 def _resolve_project(ctx: Context, from_dir: str, gradle_path: str) -> Optional[str]:
@@ -666,7 +641,7 @@ def _test_source_set_deps(ctx: Context, path: str, code: str, blank: str, indexe
             elif kind == -1 and stack:
                 stack.pop()
         return out
-    return _memo(ctx, "test_source_set_deps:" + path, compute)
+    return ctx.memo("test_source_set_deps:" + path, compute)
 
 
 def _edge_kind(ctx: Context, module: "_Module", dep: gradle.Dependency) -> str:
@@ -704,7 +679,7 @@ def _convention_apps(ctx: Context) -> Set[str]:
                 if m.group(2).rsplit(".", 1)[-1] in out:
                     out.add(m.group(1))
         return out
-    return _memo(ctx, "convention_apps", compute)
+    return ctx.memo("convention_apps", compute)
 
 
 def _is_app_module(ctx: Context, code: str) -> bool:
@@ -756,7 +731,7 @@ def _ship_graph(ctx: Context) -> Optional[Dict[str, str]]:
             continue
         name = d.rsplit("/", 1)[-1]
         not_product = bool(any(_DEMO_APP.search(seg) for seg in d.split("/")) or _NONRELEASE_FLAVOR.search(name)
-                           or _scope_of(d + "/x.kt") in ("test", "debug"))
+                           or scope_of(d + "/x.kt") in ("test", "debug"))
         if _is_app_module(ctx, code):
             (demo_apps if not_product else roots).append(d)
         elif ios and _IOS_FRAMEWORK.search(code) and not not_product:
@@ -817,7 +792,7 @@ def _ship_graph(ctx: Context) -> Optional[Dict[str, str]]:
                 return False
             d = posixpath.dirname(d)
 
-    _CACHES.setdefault(ctx, {})["ship_edges"] = edges
+    ctx.memo("ship_edges", lambda: edges)                 # for _release_deps
 
     def reach(allowed: Set[str]) -> Set[str]:
         seen = set(roots)
@@ -905,7 +880,7 @@ def _module_scope(ctx: Context, path: str) -> str:
 def _release_deps(ctx: Context, module_dir: str) -> Set[str]:
     """The modules `module_dir` pulls into its release build through project dependencies, transitively."""
     _module_scopes(ctx)                          # builds the dependency edges
-    edges: Dict[str, List[Tuple[str, str]]] = _CACHES.get(ctx, {}).get("ship_edges") or {}
+    edges: Dict[str, List[Tuple[str, str]]] = ctx.memo("ship_edges", dict)
     seen: Set[str] = set()
     stack = [module_dir]
     while stack:
@@ -929,7 +904,7 @@ def in_app_module(ctx: Context, path: str) -> bool:
     def compute() -> Dict[str, bool]:
         return {posixpath.dirname(p): _is_app_module(ctx, ctx.code(p) or "")
                 for p in ctx.files(*BUILD_FILES) if p.rsplit("/", 1)[-1] in BUILD_FILES}
-    apps = _memo(ctx, "app_module_dirs", compute)
+    apps = ctx.memo("app_module_dirs", compute)
     d = posixpath.dirname(path)
     while True:
         if d in apps:
@@ -967,7 +942,7 @@ def _identity_tokens(ctx: Context) -> Set[str]:
                 if len(tok) >= 3 and tok not in _GENERIC_LABELS:
                     out.add(tok)
         return out
-    return _memo(ctx, "identity", compute)
+    return ctx.memo("identity", compute)
 
 
 def _app_id_prefixes(ctx: Context) -> List[str]:
@@ -980,7 +955,7 @@ def _app_id_prefixes(ctx: Context) -> List[str]:
             if pkg and not manifest.is_placeholder(pkg) and pkg.count(".") >= 1:
                 ids.add(pkg)
         return sorted(ids)
-    return _memo(ctx, "app_ids", compute)
+    return ctx.memo("app_ids", compute)
 
 
 _EXT_REF = re.compile(r"(?:rootProject\.)?(?:project\.)?ext\.(\w+)|rootProject\.(\w+)")
@@ -1067,7 +1042,7 @@ def _sdk_entries(ctx: Context, rule_key: str) -> List[Tuple[str, int, Optional[i
                 elif small_int(val or "") is not None:
                     out.append((path, el.line, small_int(val or ""), "in the manifest", val))
         return out
-    return _memo(ctx, "sdk:" + rule_key, compute)
+    return ctx.memo("sdk:" + rule_key, compute)
 
 
 def _sdk_value(ctx: Context, rule_key: str) -> Optional[int]:
@@ -1095,7 +1070,7 @@ def _string_constants(ctx: Context) -> Dict[str, str]:
             for m in finditer_lit(rx, code, ("const", "val", "static", "final")):
                 out.setdefault(m.group("name"), m.group("val"))
         return out
-    return _memo(ctx, "string_constants", compute)
+    return ctx.memo("string_constants", compute)
 
 
 # ---------------------------------------------------------------------------- Lint acknowledgements
@@ -1118,7 +1093,7 @@ def _lint_xml_ignores(ctx: Context) -> List[Tuple[str, str, str]]:
                     if ign.tag == "ignore" and ign.get("path"):
                         out += [(base, i, ign.get("path") or "") for i in ids]
         return out
-    return _memo(ctx, "lint_xml", compute)
+    return ctx.memo("lint_xml", compute)
 
 
 def _glob(pattern: str, path: str) -> bool:
@@ -1158,7 +1133,7 @@ def _nsc_names(ctx: Context) -> Set[str]:
                 if ref.startswith("@xml/"):
                     out.add(ref[5:])
         return out
-    return _memo(ctx, "nsc_names", compute)
+    return ctx.memo("nsc_names", compute)
 
 
 def _nsc_files(ctx: Context) -> Iterator[Tuple[str, Element]]:
@@ -1253,17 +1228,6 @@ def _expo_anchor(ctx: Context) -> Optional[Tuple[str, int]]:
     return expo.path, expo.line("android") if expo.get("android") is not None else expo.line("expo")
 
 
-def _expo_dynamic_path(ctx: Context, expo: "rn_expo.ExpoApp") -> str:
-    """The app.config.js/ts next to the Expo config (its own path when the config is computed)."""
-    if not expo.path.endswith(".json"):
-        return expo.path
-    for name in ("app.config.js", "app.config.ts", "app.config.mjs", "app.config.cjs"):
-        path = posixpath.join(expo.folder, name)
-        if path in ctx.files(name=name):
-            return path
-    return expo.path
-
-
 @detector("android_cleartext")
 def cleartext(ctx: Context, rule: Rule) -> Iterable[Hit]:
     # Network security config: cleartext allowed in the base config.
@@ -1308,7 +1272,7 @@ def cleartext(ctx: Context, rule: Rule) -> Iterable[Hit]:
             yield _hit(ctx, expo.path, line, "expo-build-properties sets android.usesCleartextTraffic to true, so the "
                                              "generated manifest allows plain HTTP for the whole app.")
         elif flag is not None and flag[0] and expo.dynamic is not None:
-            dyn = _expo_dynamic_path(ctx, expo)
+            dyn = rn_expo.dynamic_path(ctx, expo)
             yield _hit(ctx, dyn, flag[1], "The app config sets usesCleartextTraffic to true, so the generated manifest "
                                           "allows plain HTTP for the whole app.")
 
@@ -1715,7 +1679,7 @@ def _declared_permissions(ctx: Context) -> Dict[str, str]:
         for _path, root in _manifests(ctx):
             out.update(manifest.declared_permissions(root))
         return out
-    return _memo(ctx, "declared_permissions", compute)
+    return ctx.memo("declared_permissions", compute)
 
 
 def _simple(name: str) -> str:
@@ -1751,7 +1715,7 @@ def _component_reach(ctx: Context) -> Tuple[Set[str], Set[str]]:
                     if n:
                         (exported if reach else private).add(n)
         return exported, private
-    return _memo(ctx, "component_reach", compute)
+    return ctx.memo("component_reach", compute)
 
 
 _KT_SUPER = re.compile(r"\bclass\s+(?P<name>[A-Z]\w*)(?:\s*<[^>{}]*>)?[^{:\n]*?(?:\([^{}]*?\))?\s*:\s*(?P<sup>(?:[a-z]\w*\.)*[A-Z][\w.]*)")
@@ -1870,7 +1834,7 @@ def _class_index(ctx: Context) -> Tuple[Dict[str, Set[str]], Dict[str, str], Dic
                 subs.setdefault(sup, set()).add(name)
                 sup_of.setdefault(name, sup)
         return subs, sup_of, files
-    return _memo(ctx, "class_index", compute)
+    return ctx.memo("class_index", compute)
 
 
 def _reachable(ctx: Context, cls: str, hosts: bool = True) -> Optional[bool]:
@@ -1966,7 +1930,7 @@ def _debug_only_bools(ctx: Context) -> Set[str]:
                 elif val == "true" and (ss in ("main", "") or _release_path(ctx, path)):
                     true_release.add(name)
         return main_false - true_release
-    return _memo(ctx, "debug_bools", compute)
+    return ctx.memo("debug_bools", compute)
 
 
 _BUILDCONFIG_FIELD = re.compile(r"\bbuildConfigField\s*\(?\s*(?:type\s*=\s*)?[\"']boolean[\"']\s*,\s*(?:name\s*=\s*)?"
@@ -2000,7 +1964,7 @@ def _buildconfig_release(ctx: Context) -> Dict[str, Set[str]]:
         for name in set(default) | set(release):
             out[name] = release.get(name) or {default.get(name, "?")}
         return out
-    return _memo(ctx, "buildconfig", compute)
+    return ctx.memo("buildconfig", compute)
 
 
 _RES_BOOL = re.compile(r"getBoolean\(R\.bool\.(\w+)\)$")
@@ -2196,7 +2160,7 @@ def _browser_file(ctx: Context, path: str) -> bool:
                 if "android.intent.category.APP_BROWSER" in manifest.names(f, "category"):
                     return True
         return False
-    return bool(_memo(ctx, "browser_app", compute)) and "Browser" in path.rsplit("/", 1)[-1]
+    return bool(ctx.memo("browser_app", compute)) and "Browser" in path.rsplit("/", 1)[-1]
 
 
 def _origin_kinds(ctx: Context, path: str, code: str, blank: str) -> Set[str]:
@@ -2260,7 +2224,7 @@ _RETURN = re.compile(r"\breturn\b\s*([^;\n}]*)")
 
 def _js_files(ctx: Context) -> List[str]:
     """Files that turn JavaScript on in a WebView."""
-    return _memo(ctx, "js_files", lambda: [p for p, _c, b in _code_files(ctx, "avaScriptEnabled") if _JS_ON.search(b)])
+    return ctx.memo("js_files", lambda: [p for p, _c, b in _code_files(ctx, "avaScriptEnabled") if _JS_ON.search(b)])
 
 
 @detector("android_webview_no_url_check")
@@ -2298,7 +2262,7 @@ def webview_no_url_check(ctx: Context, rule: Rule) -> Iterable[Hit]:
             cls = _class_at(blank, m.start())
             if cls in reported:
                 continue
-            js = path in _js_files(ctx) or (cls and _memo(ctx, "js_ref:" + cls, lambda c=cls: any(
+            js = path in _js_files(ctx) or (cls and ctx.memo("js_ref:" + cls, lambda c=cls: any(
                 re.search(r"\b" + re.escape(c) + r"\b", ctx.code(p, False) or "") for p in _js_files(ctx))))
             if not js:
                 continue          # without JavaScript, a page the WebView navigates to can do much less
@@ -3227,7 +3191,7 @@ def _numeric_getter(ctx: Context, expr: str, code: str) -> bool:
         declared = [own for f in paths for own in _own_members(ctx.code(f, False) or "", cls)]
         return 0 < len(declared) <= _MAX_SAME_NAME and all(number.search(own) for own in declared)
 
-    return all(_memo(ctx, ("numeric_getter", t, getter), lambda t=t: returns_number(t)) for t in sorted(types))
+    return all(ctx.memo(("numeric_getter", t, getter), lambda t=t: returns_number(t)) for t in sorted(types))
 
 
 _SQL_VAR = re.compile(r"\s*([A-Za-z_]\w*)\s*$")
@@ -3405,7 +3369,7 @@ def _open_providers(ctx: Context) -> Set[str]:
                     continue
                 out.add(_simple(c.get("android:name") or ""))
         return out
-    return _memo(ctx, "open_providers", compute)
+    return ctx.memo("open_providers", compute)
 
 
 def _query_builder(ctx: Context) -> Iterator[Hit]:
@@ -4136,7 +4100,7 @@ def _backup_apps(ctx: Context) -> Tuple[Dict[str, _AppBackup], List[Tuple[str, E
                 else:
                     entry.other.append((path, app))
         return apps, libs
-    return _memo(ctx, "backup_apps", compute)
+    return ctx.memo("backup_apps", compute)
 
 
 def _custom_agent_only(entry: _AppBackup) -> bool:
@@ -4209,7 +4173,7 @@ def _expo_backup(ctx: Context, expo: "rn_expo.ExpoApp") -> Iterator[Hit]:
         yield _hit(ctx, expo.path, expo.line("android", "allowBackup"),
                    "android.allowBackup is true in the Expo config and there are no rules excluding sensitive files.")
     elif flag is not None:
-        yield _hit(ctx, _expo_dynamic_path(ctx, expo), flag[1],
+        yield _hit(ctx, rn_expo.dynamic_path(ctx, expo), flag[1],
                    "allowBackup is true in the Expo config and there are no rules excluding sensitive files.")
     elif rn_expo.config_mentions(ctx, expo, re.compile(r"allowBackup|dataExtractionRules|fullBackupContent")):
         ctx.note_unknown(f"{expo.path}: the app config or one of its local config plugins may set allowBackup or "
@@ -5253,7 +5217,7 @@ def _gradle_property(ctx: Context, build_file: str, name: str) -> Optional[Tuple
         base = posixpath.dirname(path)
         if base and not (folder == base or folder.startswith(base + "/")):
             continue
-        props = _memo(ctx, "gradle_props:" + path, lambda p=path: {
+        props = ctx.memo("gradle_props:" + path, lambda p=path: {
             m.group(1): m.group(2).lower() for m in _PROPERTY_LINE.finditer(ctx.text(p) or "")})
         if name in props and (best is None or len(base) > best[0]):
             best = (len(base), props[name], path)
@@ -5267,7 +5231,7 @@ def _script_flag(ctx: Context, path: str, code: str, name: str) -> Optional[Tupl
         for m in _SCRIPT_VAR.finditer(code):
             out.setdefault(m.group(1), (m.group(2).strip().rstrip(";").strip(), m.start()))
         return out
-    found_var = _memo(ctx, "script_vars:" + path, index).get(name)
+    found_var = ctx.memo("script_vars:" + path, index).get(name)
     if found_var is None:
         return None
     rhs, at = found_var
@@ -5398,7 +5362,7 @@ def _catalog_libraries(ctx: Context) -> Dict[str, Tuple[str, str, int]]:
             for alias, (coord, line) in gradle.toml_libraries(ctx.text(path) or "").items():
                 out[gradle.alias_key(alias)] = (coord, path, line)
         return out
-    return _memo(ctx, "catalog_libraries", compute)
+    return ctx.memo("catalog_libraries", compute)
 
 
 @detector("android_debug_tool_release")
@@ -5743,7 +5707,7 @@ def _evidence(ctx: Context, key: str, code_rx: "re.Pattern[str]", dep_rx: "re.Pa
             if text and dep_rx.search(text):
                 return True
         return False
-    return _memo(ctx, "evidence:" + key, compute)
+    return ctx.memo("evidence:" + key, compute)
 
 
 def _is_app_project(ctx: Context) -> bool:
@@ -5823,7 +5787,7 @@ def _window_overlay_filter(ctx: Context) -> bool:
             if re.search(r"/res/values[\w-]*/", "/" + path) and "filterTouchesWhenObscured" in (ctx.text(path) or ""):
                 return True
         return False
-    return bool(_memo(ctx, "overlay_window", compute))
+    return bool(ctx.memo("overlay_window", compute))
 
 
 def _string_res(ctx: Context) -> Dict[str, str]:
@@ -5836,7 +5800,7 @@ def _string_res(ctx: Context) -> Dict[str, str]:
             for m in re.finditer(r"<string\s+name=\"(\w+)\"[^>]{0,400}>([^<]{0,200})</string>", ctx.text(path) or ""):
                 out.setdefault(m.group(1), m.group(2))
         return out
-    return _memo(ctx, "string_res", compute)
+    return ctx.memo("string_res", compute)
 
 
 _FIELD_SETTING = re.compile(r"(?=(\b(\w+)\s*\.\s*(hint\s*=|setHint\s*\(|inputType\s*=|setInputType\s*\("
@@ -6131,7 +6095,7 @@ def _permission_inventory(ctx: Context) -> Tuple[Optional[Tuple[str, Element]], 
                 release = release or scope == "main"
         anchor = _main_application(ctx)
         return anchor, perms, "main" if release else "debug"
-    return _memo(ctx, "permissions", compute)
+    return ctx.memo("permissions", compute)
 
 
 def _perm_sites(entry: _Perm) -> str:

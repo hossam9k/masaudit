@@ -13,15 +13,14 @@ read once per rule.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
-from masaudit.detectors.reactnative import as_list, call_args, imports, in_dev, js_files, memo, package_deps
-from masaudit.engine import Context, Hit, detector
+from masaudit.detectors.reactnative import as_list, call_args, imports, in_dev, js_files, package_deps
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, text_memo
 
@@ -33,12 +32,6 @@ _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 def words(name: str) -> List[str]:
     """`accessToken`, `ACCESS_TOKEN`, `@auth-token` -> ['access', 'token']."""
     return [w.lower() for w in _WORD.findall(name[:200])]
-
-
-def _mask_in(snippet: str, value: str) -> str:
-    if value and value in snippet:
-        return snippet.replace(value, (value[:4] if len(value) > 8 else "") + "…[masked]")
-    return snippet
 
 
 # ---------------------------------------------------------------------------- RN-001: what a stored key holds
@@ -273,7 +266,7 @@ def _exported_mmkv(ctx: Context) -> Dict[str, Set[str]]:
                 if exported:
                     out.setdefault(_module_key(path), set()).add(name)
         return out
-    return memo(ctx, "rn001:mmkv-exports", build)
+    return ctx.memo("rn001:mmkv-exports", build)
 
 
 def _imported_mmkv(path: str, code: str, exported: Dict[str, Set[str]]) -> Set[str]:
@@ -553,7 +546,7 @@ def package_dirs(ctx: Context) -> List[str]:
             if scope_of(p) != "test":
                 dirs.add(p.rsplit("/", 1)[0] if "/" in p else "")
         return sorted(dirs)
-    return memo(ctx, "rn:package-dirs", build)
+    return ctx.memo("rn:package-dirs", build)
 
 
 def dotfiles(ctx: Context, dir_: str, pattern: "re.Pattern[str]") -> List[str]:
@@ -565,7 +558,7 @@ def dotfiles(ctx: Context, dir_: str, pattern: "re.Pattern[str]") -> List[str]:
             if base.startswith("."):
                 by_dir.setdefault(folder, []).append(f)
         return by_dir
-    in_dir = memo(ctx, "rn:dotfiles", build).get(dir_, [])
+    in_dir = ctx.memo("rn:dotfiles", build).get(dir_, [])
     return sorted(f for f in in_dir if pattern.match(f.rpartition("/")[2]))
 
 
@@ -592,15 +585,6 @@ def _json_pairs(node, depth: int = 0) -> Iterator[Tuple[str, str]]:
     elif isinstance(node, list):
         for item in node[:500]:
             yield from _json_pairs(item, depth + 1)
-
-
-def _load_json(text: Optional[str]):
-    if not text or len(text) > safety.MAX_FILE_BYTES:
-        return None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
 
 
 def _code_hits(ctx: Context, path: str) -> Iterator[Hit]:
@@ -675,14 +659,14 @@ def _app_config_hits(ctx: Context, path: str) -> Iterator[Hit]:
         if "${" in value or not secret_entry(name, value):
             continue
         line = ctx.line_of(code, m.start())
-        yield Hit(path, line, _mask_in(ctx.snippet(path, line), value),
+        yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value),
                   f"`{name}` is set to a literal secret in the Expo app config. Values in `extra` and plugin "
                   "options are copied into the app or the build output.")
 
 
 def _app_json_hits(ctx: Context, path: str) -> Iterator[Hit]:
     text = ctx.text(path) or ""
-    data = _load_json(text)
+    data = safety.parse_json(text)
     if not isinstance(data, dict):
         return
     expo = data.get("expo", data)
@@ -713,14 +697,14 @@ def _app_json_hits(ctx: Context, path: str) -> Iterator[Hit]:
             if line in seen:
                 continue
             seen.add(line)
-            yield Hit(path, line, _mask_in(ctx.snippet(path, line), value),
+            yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value),
                       f"`{key}` in {where} is a literal secret. Expo copies `extra` into the app, and plugin "
                       "options end up in the native build, so anyone with the app or the repository can read it.")
 
 
 def _eas_hits(ctx: Context, path: str) -> Iterator[Hit]:
     text = ctx.text(path) or ""
-    data = _load_json(text)
+    data = safety.parse_json(text)
     build = data.get("build") if isinstance(data, dict) else None
     if not isinstance(build, dict):
         return
@@ -746,7 +730,7 @@ def _eas_hits(ctx: Context, path: str) -> Iterator[Hit]:
             else:
                 msg = (f"`{key}` in eas.json's `{profile}` profile is a literal secret committed to the repository. "
                        "Store it as an EAS environment variable of secret visibility instead.")
-            yield Hit(path, line, _mask_in(ctx.snippet(path, line), value), msg)
+            yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value), msg)
 
 
 def _env_file_hits(ctx: Context) -> Iterator[Hit]:
@@ -769,7 +753,7 @@ def _env_file_hits(ctx: Context) -> Iterator[Hit]:
                 line = ctx.line_of(text, m.start())
                 how = ("react-native-config copies every value in this file into the app at build time"
                        if rn_config else "Expo writes EXPO_PUBLIC_ values into the JavaScript bundle")
-                yield Hit(path, line, _mask_in(ctx.snippet(path, line), value),
+                yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value),
                           f"`{key}` holds a secret, and {how}.", scope=_env_scope(base))
 
 

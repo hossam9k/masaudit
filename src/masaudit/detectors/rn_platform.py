@@ -15,8 +15,8 @@ from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import call_args, has_dep, imports, js_files, jsx_elements, memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.detectors.reactnative import call_args, has_dep, imports, js_files, jsx_elements
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match
 
@@ -442,7 +442,7 @@ def _biometric_bound(ctx: Context) -> bool:
             if regex.search(ctx.text(path) or "") and regex.search(ctx.code(path) or ""):
                 return True
         return False
-    return bool(memo(ctx, "rn:biometric-bound", build))
+    return bool(ctx.memo("rn:biometric-bound", build))
 
 
 @detector("rn_biometric_boolean")

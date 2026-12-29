@@ -17,7 +17,6 @@ explicit `key: true` settings only, and a rule that needs a default notes it as 
 from __future__ import annotations
 
 import itertools
-import json
 import posixpath
 import re
 from dataclasses import dataclass
@@ -26,7 +25,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from masaudit import safety
 from masaudit.detect import depends_on, scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.engine import Context
+from masaudit.context import Context
 from masaudit.textscan import bracket_match, holds_any
 
 UNKNOWN = rn.UNKNOWN
@@ -36,7 +35,7 @@ has_dep = rn.has_dep
 
 def is_rn_app(ctx: Context) -> bool:
     """A React Native app: the RN platform was detected and a package.json depends on react-native or expo."""
-    return bool(rn.memo(ctx, "rnx:app", lambda: rn.is_react_native(ctx) and rn.has_dep(ctx, "react-native", "expo")))
+    return bool(ctx.memo("rnx:app", lambda: rn.is_react_native(ctx) and rn.has_dep(ctx, "react-native", "expo")))
 
 
 def js_sources(ctx: Context, needles: Tuple[str, ...]) -> Iterator[Tuple[str, str, str]]:
@@ -80,7 +79,7 @@ def js_evidence(ctx: Context, key: str, pattern: "re.Pattern[str]", needles: Tup
             if m is not None:
                 return path, ctx.line_of(text, m.start())
         return None
-    return rn.memo(ctx, "rnx:ev:" + key, find)
+    return ctx.memo("rnx:ev:" + key, find)
 
 
 # ---------------------------------------------------------------------------- pinning
@@ -102,7 +101,7 @@ def pinning_call(ctx: Context) -> Optional[Tuple[str, int]]:
             if m is not None:
                 return path, ctx.line_of(blank, m.start())
         return None
-    return rn.memo(ctx, "rnx:pinning", find)
+    return ctx.memo("rnx:pinning", find)
 
 
 @dataclass
@@ -149,7 +148,7 @@ def js_pin_sets(ctx: Context) -> List[JsPinSet]:
                         out.append(JsPinSet(path, ctx.line_of(code, hm.start()), hm.group(1) or hm.group(2), pins, exp))
                     i = body_end + 1
         return out
-    return rn.memo(ctx, "rnx:pinsets", find)
+    return ctx.memo("rnx:pinsets", find)
 
 
 # ---------------------------------------------------------------------------- Keychain options
@@ -262,7 +261,7 @@ def keychain_uses(ctx: Context) -> List[KeychainUse]:
                                                rn.in_dev(code, blank, m.start()), "WHEN_UNLOCKED"))
                         break
         return out
-    return rn.memo(ctx, "rnx:keychain", find)
+    return ctx.memo("rnx:keychain", find)
 
 
 # ---------------------------------------------------------------------------- Expo config
@@ -346,15 +345,6 @@ def config_mentions(ctx: Context, app: ExpoApp, pattern: "re.Pattern[str]") -> b
     return any(pattern.search(t) for t in texts)
 
 
-def _json(text: Optional[str]) -> Any:
-    if not text or len(text) > safety.MAX_FILE_BYTES:
-        return None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
-
-
 def expo_app(ctx: Context) -> Optional[ExpoApp]:
     """The Expo app config: app.json's `expo` object (or a top-level object when the project depends on
     expo), else app.config.json, else a computed app.config.js/ts. Configs in a folder whose own package.json
@@ -375,7 +365,7 @@ def expo_app(ctx: Context) -> Optional[ExpoApp]:
                                  and c.endswith((".js", ".ts", ".mjs", ".cjs"))), None)
             dynamic = ctx.code(dynamic_path, False) if dynamic_path else None
             if path.endswith(".json"):
-                data = _json(ctx.text(path))
+                data = safety.parse_json(ctx.text(path))
                 if not isinstance(data, dict):
                     continue
                 if isinstance(data.get("expo"), dict):
@@ -386,7 +376,7 @@ def expo_app(ctx: Context) -> Optional[ExpoApp]:
             if expo_dep:
                 return ExpoApp(path, {}, False, dynamic, folder, ctx.code(path, True) or "")
         return None
-    return rn.memo(ctx, "rnx:expo", find)
+    return ctx.memo("rnx:expo", find)
 
 
 def _has_folder(ctx: Context, folder: str) -> bool:
@@ -476,7 +466,7 @@ def webview_prop(ctx: Context, prop: str) -> List[WebViewProp]:
                 out.append(WebViewProp(path, ctx.line_of(code, p.start), value, text.strip(), debug, forwarded,
                                        _inline_html(code, el)))
         return out
-    return rn.memo(ctx, "rnx:webview:" + prop, find)
+    return ctx.memo("rnx:webview:" + prop, find)
 
 
 # ---------------------------------------------------------------------------- files in Documents
@@ -505,4 +495,15 @@ def documents_writes(ctx: Context, sensitive: "re.Pattern[str]") -> List[Tuple[s
                 if name and sensitive.search(name):
                     out.append((path, ctx.line_of(code, m.start()), name))
         return out
-    return rn.memo(ctx, "rnx:docs", find)
+    return ctx.memo("rnx:docs", find)
+
+
+def dynamic_path(ctx: Context, expo: ExpoApp) -> str:
+    """The app.config.js/ts next to the Expo config (its own path when the config is computed)."""
+    if not expo.path.endswith(".json"):
+        return expo.path
+    for name in ("app.config.js", "app.config.ts", "app.config.mjs", "app.config.cjs"):
+        path = posixpath.join(expo.folder, name)
+        if path in ctx.files(name=name):
+            return path
+    return expo.path

@@ -21,8 +21,8 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from masaudit import config, safety
 from masaudit.detect import depends_on, scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import JS, DevGuard, has_dep, js_files, memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.detectors.reactnative import JS, DevGuard, has_dep, js_files
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, without_comments
 
@@ -43,12 +43,12 @@ def _app_roots(ctx: Context) -> List[str]:
         roots = [_dir(p) for p in ctx.files(name="package.json")
                  if scope_of(p) == "main" and depends_on(ctx.text(p), "react-native", "expo")]
         return sorted(set(roots), key=lambda d: (d.count("/") if d else -1, d))
-    return memo(ctx, "rn_build:roots", build)
+    return ctx.memo("rn_build:roots", build)
 
 
 def _owner(ctx: Context, path: str) -> Optional[str]:
     """The folder of the package.json closest above `path` (None when there is none)."""
-    dirs = memo(ctx, "rn_build:pkgdirs", lambda: {_dir(p) for p in ctx.files(name="package.json")})
+    dirs = ctx.memo("rn_build:pkgdirs", lambda: {_dir(p) for p in ctx.files(name="package.json")})
     d = _dir(path)
     for _ in range(64):
         if d in dirs:
@@ -57,15 +57,6 @@ def _owner(ctx: Context, path: str) -> Optional[str]:
             return None
         d = _dir(d)
     return None
-
-
-def _json(text: Optional[str]) -> object:
-    if not text or len(text) > safety.MAX_FILE_BYTES:
-        return None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
 
 
 def _line_of_text(ctx: Context, text: str, needle: "re.Pattern[str]") -> int:
@@ -124,7 +115,7 @@ def _ota_facts(ctx: Context) -> _Ota:
         if scope_of(path) != "main":
             continue
         text = ctx.text(path) or ""
-        data = _json(text)
+        data = safety.parse_json(text)
         if not isinstance(data, dict):
             continue
         expo = data.get("expo", data)
@@ -301,7 +292,7 @@ def _strips_console(ctx: Context, root: str) -> Optional[str]:
             if not text:
                 continue
             if name == "package.json":
-                data = _json(text)
+                data = safety.parse_json(text)
                 if isinstance(data, dict) and _STRIPS.search(json.dumps(data.get("babel", ""))):
                     return path
                 continue
@@ -604,7 +595,7 @@ def _import_index(ctx: Context) -> Dict[str, List[Tuple[str, str, int]]]:
                     key = spec.rsplit("/", 1)[-1].split(".")[0]
                     index.setdefault(key, []).append((path, spec, m.start()))
         return index
-    return memo(ctx, "rn_build:imports", build)
+    return ctx.memo("rn_build:imports", build)
 
 
 def _loaded_only_in_dev(ctx: Context, target: str) -> Optional[bool]:
@@ -659,7 +650,7 @@ def debug_tool_release(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if scope_of(path) != "main":
             continue
         text = ctx.text(path) or ""
-        data = _json(text)
+        data = safety.parse_json(text)
         build = data.get("build") if isinstance(data, dict) else None
         if not isinstance(build, dict):
             continue

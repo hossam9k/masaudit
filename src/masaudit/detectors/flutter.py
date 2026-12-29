@@ -14,24 +14,12 @@ import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from masaudit import safety
-from masaudit.detect import scope_of as _scope_of
+from masaudit.detect import scope_of
 from masaudit.guards import dart_debug_guarded
 from masaudit.textscan import bracket_match, first_in_span, found_in_span, matches_in, name_index, text_memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 
-
-_SCOPES: Dict[str, str] = {}
-
-
-def scope_of(path: str) -> str:
-    """detect.scope_of, memoised: detectors ask it about the same paths many times per scan."""
-    s = _SCOPES.get(path)
-    if s is None:
-        if len(_SCOPES) >= 200_000:
-            _SCOPES.clear()
-        s = _SCOPES[path] = _scope_of(path)
-    return s
 
 
 DART = (".dart",)

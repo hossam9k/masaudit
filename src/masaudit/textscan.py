@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 if TYPE_CHECKING:
-    from masaudit.engine import Context
+    from masaudit.context import Context
 
 
 def match(text: str, i: int, opener: str, closer: str) -> int:

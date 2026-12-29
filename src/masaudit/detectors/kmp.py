@@ -13,7 +13,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from masaudit import guards
 from masaudit.textscan import bracket_match, first_in_span, found_in_span, name_index, text_memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 
 APPLE_SET = re.compile(r"/(?:ios\w*|apple|darwin|macos\w*|native)Main/")

@@ -519,10 +519,10 @@ class TargetMembership(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def test_scopes(self):
-        from masaudit import engine, safety
+        from masaudit import context, engine, safety
         from masaudit.detectors import ios
         from masaudit.model import Project
-        ctx = engine.Context(Project(root=self.tmp, platforms=["ios"], files=safety.walk(self.tmp)))
+        ctx = context.Context(Project(root=self.tmp, platforms=["ios"], files=safety.walk(self.tmp)))
         expected = {
             "App/A.swift": "", "App/Info.plist": "", "Bundled/Script.swift": "",
             "Helpers/T.swift": "test",
@@ -536,5 +536,5 @@ class TargetMembership(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(ios.target_scope(ctx, path), scope)
         self.assertEqual(engine._shipped(ctx, "App/Orphan.swift", "main"), "unshipped")
-        self.assertEqual(ios.target_scope(engine.Context(Project(root=self.tmp, platforms=["android"],
+        self.assertEqual(ios.target_scope(context.Context(Project(root=self.tmp, platforms=["android"],
                                                                  files=safety.walk(self.tmp))), "App/Orphan.swift"), "")

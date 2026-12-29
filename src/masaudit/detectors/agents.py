@@ -27,7 +27,7 @@ from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 
 from masaudit import safety
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.textscan import markup_comments
 from masaudit.model import Rule
 from masaudit.parsers import gradle, workflows

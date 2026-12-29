@@ -19,8 +19,8 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from masaudit import engine, importers, lexer, safety, suppress, textscan  # noqa: E402
-from masaudit.detectors import agents, cross, flutter, ios, kmp, reactnative, rn_platform, rn_storage  # noqa: E402
+from masaudit import context, engine, importers, lexer, safety, suppress, textscan  # noqa: E402
+from masaudit.detectors import agents, cross, flutter, ios, kmp, reactnative, rn_platform  # noqa: E402
 from masaudit.model import Project  # noqa: E402
 from masaudit.parsers import (  # noqa: E402
     gradle, manifest, pbxproj, plist, proguard, workflows, xcconfig, xcscheme, xmlsafe,
@@ -57,7 +57,7 @@ def check_project(text: str) -> None:
     _write(_DART, text)
     _write(_KOTLIN, text)
     files = sorted(_PROJECT_FILES) + [_DART, _KOTLIN]
-    ctx = engine.Context(Project(root=_TMP, platforms=["flutter", "kmp", "android", "ios"], files=files))
+    ctx = context.Context(Project(root=_TMP, platforms=["flutter", "kmp", "android", "ios"], files=files))
     for detect in _DETECTORS:
         list(detect(ctx, None))
     # Every include of every file resolves to this same text: cycles and fan-out on any input.
@@ -126,7 +126,7 @@ def check(data: bytes) -> None:
         reactnative.call_args(js_blank, i)
         rn_platform._parse_fn(js_blank, i, i + 2000)
     reactnative.DevGuard(js_code, js_blank)
-    rn_storage._load_json(text)
+    safety.parse_json(text)
     # AI-agent configs (MCP servers, settings, instruction files) and hidden Unicode.
     list(agents.codex_tables(text))
     agents.front_matter("---\n" + text)

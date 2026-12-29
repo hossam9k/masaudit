@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 from helpers import FIXTURES
-from masaudit import cli, engine, profile
+from masaudit import cli, context, engine, profile
 from masaudit.model import SEVERITY_RANK
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -631,9 +631,9 @@ class BrokenRule(unittest.TestCase):
         engine._import_detectors()
 
         def crash(ctx, rule):
-            yield engine.Hit("before-the-crash.kt", 1, "x", "found before the crash")
+            yield context.Hit("before-the-crash.kt", 1, "x", "found before the crash")
             raise IndexError("text from the scanned project")
-        patched = mock.patch.dict(engine._DETECTORS, {"android_debuggable": crash})
+        patched = mock.patch.dict(context.DETECTORS, {"android_debuggable": crash})
         patched.start()
         self.addCleanup(patched.stop)
         self.whole = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples", "acme-wallet")

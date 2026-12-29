@@ -18,23 +18,11 @@ from typing import Callable, Dict, Iterable, Iterator, List, Optional, Pattern, 
 from masaudit import carddata, lexer, safety
 from masaudit.guards import debug_guarded, preprocessor_debug_guarded
 from masaudit.textscan import _raw_index, bracket_match, finditer_lit, holds_any, text_memo, xml_tags
-from masaudit.detect import scope_of as _scope_of
-from masaudit.engine import Context, Hit, detector
+from masaudit.detect import scope_of
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.detectors import reactnative as rn
 
-
-_SCOPES: Dict[str, str] = {}
-
-
-def scope_of(path: str) -> str:
-    """detect.scope_of, memoised: detectors ask it about the same paths many times per scan."""
-    s = _SCOPES.get(path)
-    if s is None:
-        if len(_SCOPES) >= 200_000:
-            _SCOPES.clear()
-        s = _SCOPES[path] = _scope_of(path)
-    return s
 
 
 CODE = (".kt", ".java", ".swift", ".m", ".mm", ".h", ".dart")
@@ -42,13 +30,6 @@ JVM = (".kt", ".java")
 APPLE = (".swift", ".m", ".mm", ".h")
 DART = (".dart",)
 JS = rn.JS                              # React Native JavaScript and TypeScript, read only in RN projects
-
-
-def _mask_in(snippet: str, value: str) -> str:
-    """Mask `value` in a snippet even when it is too short for the generic masker."""
-    if value and value in snippet:
-        return snippet.replace(value, (value[:4] if len(value) > 8 else "") + "…[masked]")
-    return snippet
 
 
 # ---------------------------------------------------------------------------- scope and structure
@@ -348,7 +329,7 @@ def _scan(ctx: Context, rule_patterns: Sequence[Tuple[Pattern[str], str]], suffi
                 seen.add(line)
                 snippet = ctx.snippet(path, line)
                 if mask_group is not None:
-                    snippet = _mask_in(snippet, m.group(mask_group) or "")
+                    snippet = safety.mask_value(snippet, m.group(mask_group) or "")
                 yield Hit(path, line, snippet, message, _hit_scope(ctx, path, m.start()))
 
 
@@ -406,7 +387,7 @@ def restricted_secret(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 seen.add(line)
                 snippet = ctx.snippet(path, line)
                 if not m.group(0).startswith("-----"):      # a PEM header line is not itself secret
-                    snippet = _mask_in(snippet, m.group(0))
+                    snippet = safety.mask_value(snippet, m.group(0))
                 yield Hit(path, line, snippet, message, _hit_scope(ctx, path, m.start()))
 
 
@@ -494,7 +475,7 @@ def secret_assignment(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if line in seen:
                 continue
             seen.add(line)
-            yield Hit(path, line, _mask_in(ctx.snippet(path, line), value),
+            yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value),
                       f"`{m.group(1)}` is set to a literal value, so it ships inside the app.",
                       _hit_scope(ctx, path, m.start()))
     yield from _c_define_secrets(ctx)
@@ -518,7 +499,7 @@ def _c_define_secrets(ctx: Context) -> Iterable[Hit]:
                     re.search(r"\.[A-Za-z]{2,4}$|^[a-z]+://|/", value):
                 continue
             line = ctx.line_of(code, m.start())
-            yield Hit(path, line, _mask_in(ctx.snippet(path, line), value),
+            yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value),
                       f"`{name}` is defined as a literal value, so it ships inside the app.",
                       _hit_scope(ctx, path, m.start(), blank))
 
@@ -4312,7 +4293,7 @@ def _rn_evidence(ctx: Context, key: str, deps: Optional[Pattern[str]], js: Patte
             if scope_of(path) != "test" and js.search(code.lower() if fold else code):
                 return True
         return False
-    return bool(rn.memo(ctx, "xpl:evidence:" + key, build))
+    return bool(ctx.memo("xpl:evidence:" + key, build))
 
 
 _RN_RASP_DEPS = r"freerasp|talsec|approov|appdome|promon|zimperium|guardsquare|ixguard|dexguard"
@@ -4371,7 +4352,7 @@ def _rn_js_set(ctx: Context) -> Set[str]:
             if text is not None and not _minified(text):
                 out.add(path)
         return out
-    return rn.memo(ctx, "xpl:jsset", build) if rn.is_react_native(ctx) else set()
+    return ctx.memo("xpl:jsset", build) if rn.is_react_native(ctx) else set()
 
 
 def _rn_secret_files(ctx: Context, config: bool = False) -> List[str]:
@@ -4511,7 +4492,7 @@ def _js_secret_assignment(ctx: Context) -> Iterable[Hit]:
             line = ctx.line_of(code, at)
             if line not in seen:
                 seen.add(line)
-                yield Hit(path, line, _mask_in(ctx.snippet(path, line), value), message, _hit_scope(ctx, path, at, blank))
+                yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value), message, _hit_scope(ctx, path, at, blank))
 
 
 # ---------------------------------------------------------------------------- XPL-043 (JS)
@@ -4697,7 +4678,7 @@ def _console_stripped(ctx: Context) -> Set[str]:
                 if re.search(r"\bdrop_console\s*:\s*true", ctx.code(path) or ""):
                     return methods
         return set()
-    return rn.memo(ctx, "xpl:console-stripped", build) if rn.is_react_native(ctx) else set()
+    return ctx.memo("xpl:console-stripped", build) if rn.is_react_native(ctx) else set()
 
 
 def _js_debug_only_logger(ctx: Context, path: str, code: str, name: str) -> bool:
@@ -4712,7 +4693,7 @@ def _js_debug_only_logger(ctx: Context, path: str, code: str, name: str) -> bool
         writes = [m.start() for m in itertools.islice(JS_CONSOLE.finditer(blank), _LOGGER_WRITES + 1)]
         return 0 < len(writes) <= _LOGGER_WRITES and all(js_dev_guarded(ctx.code(source) or "", blank, at)
                                                          for at in writes)
-    return bool(rn.memo(ctx, "xpl:dev-logger:" + source, build))
+    return bool(ctx.memo("xpl:dev-logger:" + source, build))
 
 
 def _js_sensitive_log(ctx: Context) -> Iterable[Hit]:
@@ -4876,7 +4857,7 @@ def _js_crypto_sources(ctx: Context) -> List[Tuple[str, str, str]]:
                 continue
             out.append((path, ctx.code(path) or "", ctx.code(path, keep_strings=False) or ""))
         return out
-    return rn.memo(ctx, "xpl:jscrypto", build) if rn.is_react_native(ctx) else []
+    return ctx.memo("xpl:jscrypto", build) if rn.is_react_native(ctx) else []
 
 
 def _js_hits(ctx: Context, items: Iterable[Tuple[str, str, str, int, str]], mask: bool = False) -> Iterable[Hit]:

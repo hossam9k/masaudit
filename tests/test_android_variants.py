@@ -9,7 +9,7 @@ import unittest
 import helpers
 
 from helpers import ALL_PLATFORMS  # noqa: F401  (sets sys.path)
-from masaudit import engine, lexer, profile, safety
+from masaudit import context, engine, lexer, profile, safety
 from masaudit.detectors import android
 from masaudit.model import Project
 from masaudit.parsers import gradle, proguard, xmlsafe
@@ -94,7 +94,7 @@ class ScopeFromVariants(unittest.TestCase):
 
     def test_scope(self):
         project = Project(root=self.tmp, platforms=["android"], files=safety.walk(self.tmp))
-        ctx = engine.Context(project)
+        ctx = context.Context(project)
         expected = {
             "app/src/main/AndroidManifest.xml": "main",
             "app/src/play/AndroidManifest.xml": "main",
@@ -169,7 +169,7 @@ class ShipGraph(unittest.TestCase):
 
     def _ctx(self, platforms=("android", "ios", "kmp")):
         project = Project(root=self.tmp, platforms=list(platforms), files=safety.walk(self.tmp))
-        return engine.Context(project)
+        return context.Context(project)
 
     def test_scopes(self):
         ctx = self._ctx()

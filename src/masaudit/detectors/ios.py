@@ -15,25 +15,13 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit import safety
-from masaudit.detect import scope_of as _scope_of
+from masaudit.detect import scope_of
 from masaudit.detectors import flutter, rn_expo
 from masaudit.textscan import bracket_match, holds_any, name_index, text_memo
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.parsers import pbxproj, plist, xcconfig, xcscheme
 
-
-_SCOPES: Dict[str, str] = {}
-
-
-def scope_of(path: str) -> str:
-    """detect.scope_of, memoised: detectors ask it about the same paths many times per scan."""
-    s = _SCOPES.get(path)
-    if s is None:
-        if len(_SCOPES) >= 200_000:
-            _SCOPES.clear()
-        s = _SCOPES[path] = _scope_of(path)
-    return s
 
 
 CODE_SUFFIXES = (".swift", ".m", ".mm", ".h")
@@ -43,11 +31,7 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def _cache(ctx: Context) -> Dict[str, Any]:
-    c = getattr(ctx, "_ios_cache", None)
-    if c is None:
-        c = {}
-        ctx._ios_cache = c  # type: ignore[attr-defined]
-    return c
+    return ctx.memo("ios", dict)
 
 
 def _listdir(ctx: Context, rel: str) -> List[str]:
@@ -1161,7 +1145,7 @@ def ats_arbitrary_loads(ctx: Context, rule: Rule) -> Iterable[Hit]:
         flag = expo.js_flag("NSAllowsArbitraryLoads")
         if flag is not None and flag[0] and not re.search(
                 r"NSAllowsArbitraryLoadsInWebContent|NSAllowsArbitraryLoadsForMedia|NSAllowsLocalNetworking", expo.dynamic):
-            path = _expo_dynamic_path(ctx, expo)
+            path = rn_expo.dynamic_path(ctx, expo)
             yield Hit(path, flag[1], ctx.snippet(path, flag[1]),
                       "The app config sets NSAllowsArbitraryLoads, which turns off App Transport Security for every "
                       "host.")
@@ -1173,16 +1157,6 @@ def _managed_expo(ctx: Context) -> Optional["rn_expo.ExpoApp"]:
     if not rn_expo.is_rn_app(ctx):
         return None
     return rn_expo.managed_ios(ctx)
-
-
-def _expo_dynamic_path(ctx: Context, expo: "rn_expo.ExpoApp") -> str:
-    if not expo.path.endswith(".json"):
-        return expo.path
-    for name in ("app.config.js", "app.config.ts", "app.config.mjs", "app.config.cjs"):
-        path = posixpath.join(expo.folder, name)
-        if path in ctx.files(name=name):
-            return path
-    return expo.path
 
 
 def _anchor_pinned_code(ctx: Context) -> bool:

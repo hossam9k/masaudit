@@ -19,9 +19,9 @@ from typing import Dict, FrozenSet, Iterable, Iterator, Optional, Set, Tuple
 from masaudit import safety
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import call_args, imports, js_files, memo
+from masaudit.detectors.reactnative import call_args, imports, js_files
 from masaudit.detectors.rn_storage import dotfiles, looks_secret, package_dirs
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, text_memo
 
@@ -51,7 +51,7 @@ def _console_stripping(ctx: Context) -> Tuple[bool, FrozenSet[str]]:
                 if ex:
                     kept |= set(re.findall(r"['\"](\w+)['\"]", ex.group(1)))
         return stripped, frozenset(kept)
-    return memo(ctx, "rn003:console", build)
+    return ctx.memo("rn003:console", build)
 
 
 _CONSOLE = re.compile(r"(?<![\w$.])console\s*\.\s*(log|info|debug|warn|error|trace|dir)\s*\(")

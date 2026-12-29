@@ -21,7 +21,7 @@ from masaudit.detectors.android import _is_prefs_editor
 from masaudit.detectors.cross import (_FILE_PROTECTED, _NOT_A_FILE_WRITE, APPLE, DART, JVM, _current_core_data_models,
                                       _enclosing_function, _file_writes, _files_with, _hit_at, _js_file_writes,
                                       _js_sources, _line_span, _test_file)
-from masaudit.engine import Context, Hit, detector
+from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match
 

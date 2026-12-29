@@ -7,10 +7,11 @@ never reads huge or binary files, never executes anything, and masks secrets in 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
-from typing import Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 MAX_FILE_BYTES = 2 * 1024 * 1024        # 2 MiB: source and config files are far smaller
 # Large apps have big Xcode project files (Signal's is 2.5 MB); every project-level iOS check needs it.
@@ -507,3 +508,20 @@ def reject_xml_entities(text: str) -> bool:
     """True if the XML declares a DTD or entities anywhere: masaudit refuses to parse those."""
     upper = text.upper()
     return "<!DOCTYPE" in upper or "<!ENTITY" in upper
+
+
+def parse_json(text: Optional[str]) -> Any:
+    """The parsed JSON, or None when there is none, it is too big, or it isn't valid."""
+    if not text or len(text) > MAX_FILE_BYTES:
+        return None
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+
+
+def mask_value(snippet: str, value: str) -> str:
+    """Mask `value` in a snippet even when it is too short for the generic masker."""
+    if value and value in snippet:
+        return snippet.replace(value, (value[:4] if len(value) > 8 else "") + "…[masked]")
+    return snippet

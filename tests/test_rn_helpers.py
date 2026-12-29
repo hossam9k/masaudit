@@ -9,7 +9,7 @@ import time
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
-from masaudit import detect, engine, lexer, profile, safety
+from masaudit import context, detect, engine, lexer, profile, safety
 from masaudit.detectors import cross
 from masaudit.detectors import reactnative as rn
 from masaudit.model import Project
@@ -94,7 +94,7 @@ class Project_(unittest.TestCase):
 
     def _ctx(self):
         files = safety.walk(self.root)
-        return engine.Context(Project(root=self.root, platforms=detect.platforms(files, self.root), files=files))
+        return context.Context(Project(root=self.root, platforms=detect.platforms(files, self.root), files=files))
 
     def test_detection_needs_a_react_native_dependency(self):
         self._write("package.json", json.dumps({"dependencies": {"express": "4"}}))

@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from helpers import FIXTURES, scan_dir
-from masaudit import cli, engine, profile, safety
+from masaudit import cli, context, engine, profile, safety
 from masaudit.detectors import ci
 from masaudit.model import Project
 from masaudit.parsers import workflows as wf
@@ -342,7 +342,7 @@ class SigningMaterial(unittest.TestCase):
         with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
             fh.write(text)
         project = Project(root=tmp, platforms=["ci"], files=safety.walk(tmp))
-        return ci._keystore_password(engine.Context(project), "qa.keystore")
+        return ci._keystore_password(context.Context(project), "qa.keystore")
 
 
 class MissingLockfile(unittest.TestCase):

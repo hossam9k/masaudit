@@ -166,6 +166,7 @@ _TOOLING_TOP = {"build-logic", "buildsrc", "scripts", "tools", "tool", "fastlane
 
 
 @functools.lru_cache(maxsize=65536)          # every rule asks about the same paths
+@functools.lru_cache(maxsize=200_000)             # detectors ask about the same paths many times per scan
 def scope_of(path: str) -> str:
     """Where in the project a file lives. Used to downgrade hits outside production code."""
     p = "/" + path

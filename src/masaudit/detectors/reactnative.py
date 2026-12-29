@@ -17,28 +17,17 @@ Everything here is bounded and linear in the size of the input: the code comes f
 from __future__ import annotations
 
 import bisect
-import json
 import re
-import weakref
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
-from masaudit.engine import Context
+from masaudit.context import Context
 from masaudit.textscan import bracket_match, text_memo
 
 JS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
 
-_CACHES: "weakref.WeakKeyDictionary[Context, dict]" = weakref.WeakKeyDictionary()
-
-
-def memo(ctx: Context, key: str, fn: Callable[[], object]):
-    """Compute a project-wide fact once per scan (several React Native rules share it)."""
-    store = _CACHES.setdefault(ctx, {})
-    if key not in store:
-        store[key] = fn()
-    return store[key]
 
 
 def is_react_native(ctx: Context) -> bool:
@@ -53,7 +42,7 @@ _BACKEND = re.compile(r"^(?:(?:packages|apps|services)/)?(?:server|backend|api-s
 def js_files(ctx: Context) -> List[str]:
     """The app's JavaScript and TypeScript files, tests included (detectors lower their scope); a backend that
     shares the repository (server/, backend/, packages/server/) isn't app code."""
-    return memo(ctx, "rn:js-files", lambda: [p for p in ctx.files(*JS) if not _BACKEND.match(p)])
+    return ctx.memo("rn:js-files", lambda: [p for p in ctx.files(*JS) if not _BACKEND.match(p)])
 
 
 # ---------------------------------------------------------------------------- package.json
@@ -66,7 +55,7 @@ def package_deps(ctx: Context) -> Dict[str, str]:
         for path in ctx.files(name="package.json"):
             if scope_of(path) == "test":
                 continue
-            data = _json(ctx.text(path))
+            data = safety.parse_json(ctx.text(path))
             if not isinstance(data, dict):
                 continue
             for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
@@ -76,7 +65,7 @@ def package_deps(ctx: Context) -> Dict[str, str]:
                         if isinstance(name, str):
                             deps.setdefault(name, version if isinstance(version, str) else "")
         return deps
-    return memo(ctx, "rn:deps", build)
+    return ctx.memo("rn:deps", build)
 
 
 def as_list(value: object) -> list:
@@ -90,28 +79,19 @@ def has_dep(ctx: Context, *names: str) -> bool:
     return any(n in deps for n in names)
 
 
-def _json(text: Optional[str]) -> object:
-    if not text or len(text) > safety.MAX_FILE_BYTES:
-        return None
-    try:
-        return json.loads(text)
-    except (ValueError, RecursionError):
-        return None
-
-
 def expo_config(ctx: Context) -> Dict[str, object]:
     """The `expo` object from app.json (or app.json's top level when it has no `expo` key), {} when absent."""
     def build() -> Dict[str, object]:
         for path in ctx.files(name="app.json"):
             if scope_of(path) == "test":
                 continue
-            data = _json(ctx.text(path))
+            data = safety.parse_json(ctx.text(path))
             if isinstance(data, dict):
                 expo = data.get("expo", data)
                 if isinstance(expo, dict):
                     return expo
         return {}
-    return memo(ctx, "rn:expo", build)
+    return ctx.memo("rn:expo", build)
 
 
 # ---------------------------------------------------------------------------- imports

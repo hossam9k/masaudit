@@ -21,7 +21,9 @@ import re
 from typing import Dict, List, Optional, Set
 
 from masaudit import lexer, safety
-from masaudit.textscan import bracket_match
+from masaudit.detectors import android
+from masaudit.detectors.cross import _CALL_SITE, _JAVA_BODY, _declaration, _declares
+from masaudit.textscan import bracket_match, text_memo
 
 # Files that can name a Kotlin or Java function: code in any language (JNI, React Native and Flutter bridges,
 # Swift through Kotlin Multiplatform), layouts and manifests, keep rules, build scripts, and config.
@@ -106,7 +108,6 @@ def _head(blank: str, at: int) -> str:
 
 
 def _kotlin_spans(blank: str) -> List[_Span]:
-    from masaudit.detectors.cross import _declaration
     out = []
     for m in _KT_FUN.finditer(blank):
         paren = m.end() - 1
@@ -161,7 +162,6 @@ def _expression_end(blank: str, eq: int) -> int:
 
 
 def _java_spans(blank: str) -> List[_Span]:
-    from masaudit.detectors.cross import _CALL_SITE, _JAVA_BODY, _declaration, _declares
     out = []
     for m in _CALL_SITE.finditer(blank):
         if m.start() and blank[m.start() - 1] == ".":
@@ -206,7 +206,6 @@ def lower(ctx, findings: list) -> None:
                   and f.location.path.endswith((".kt", ".java"))]
     if not candidates:
         return
-    from masaudit.detectors import android
     funcs: Dict[str, Optional[_Functions]] = {}
 
     def functions(path: str) -> Optional[_Functions]:
@@ -242,7 +241,6 @@ def lower(ctx, findings: list) -> None:
 
 def _line_offset(text: str, line: int) -> Optional[int]:
     """Offset of the first non-blank character on 1-based `line`."""
-    from masaudit.textscan import text_memo
     starts = text_memo(text, ("line_starts",), lambda: [0] + [m.end() for m in re.finditer("\n", text)])
     if line > len(starts):
         return None
