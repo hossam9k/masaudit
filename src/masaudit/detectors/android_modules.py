@@ -588,7 +588,20 @@ def module_scope(ctx: Context, path: str) -> str:
     """For the engine: the module scope of any file in an Android project (see _module_scope)."""
     if "android" not in ctx.project.platforms:
         return ""
+    source_set = _source_set(path)
+    if _NOT_MOBILE_SET.fullmatch(source_set) or (source_set == "jvmMain" and _has_android_set(ctx, _module_of(path))):
+        return "unshipped"
     return _module_scope(ctx, path)
+
+
+# Kotlin Multiplatform source sets of desktop and web targets. `jvmMain` is one only next to an `androidMain`: an
+# Android app can use a module that has just a JVM target.
+_NOT_MOBILE_SET = re.compile(r"(?:desktop|js|wasmJs|wasmWasi|web|macos\w*|linux\w*|mingw\w*)Main")
+
+
+def _has_android_set(ctx: Context, module: str) -> bool:
+    return module in ctx.memo("modules_with_android_set", lambda: {
+        _module_of(p) for p in ctx.project.files if "/src/androidMain/" in "/" + p})
 
 
 def in_app_module(ctx: Context, path: str) -> bool:

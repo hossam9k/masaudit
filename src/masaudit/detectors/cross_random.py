@@ -172,8 +172,8 @@ def insecure_random(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 break
         for regex, message in pats:
             for m in finditer_lit(regex, code, _RNG_STARTS[regex]):
-                if regex is RNG_KOTLIN_PICK and code[:m.start()].endswith("Math"):
-                    continue                   # Math.random(), read by its own pattern
+                if regex is RNG_KOTLIN_PICK and code.endswith(("Math", "Uuid"), 0, m.start()):
+                    continue                   # Math has its own pattern; Kotlin's Uuid.random() is a secure one
                 if regex.pattern.startswith(r"\bsetSeed") and "Random" not in code:
                     continue
                 s, _e = _line_span(code, m.start())

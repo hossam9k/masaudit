@@ -25,7 +25,7 @@ _PORT = r"(?::(?:\d+|\$\{[^}]*\}|\$\w+|\\\([^)]*\)|%\w))?"
 SAFE_HOSTS = re.compile(
     r"^(?:localhost|127\.0\.0\.1|10\.0\.2\.2|10\.0\.3\.2|0\.0\.0\.0|\[::1\]|"
     r"(?:[\w-]+\.)*example\.(?:com|org|net)|schemas\.android\.com|schemas\.xmlsoap\.org|"
-    r"schemas\.microsoft\.com|www\.w3\.org|w3\.org|ns\.adobe\.com|ns\.apple\.com|www\.apple\.com|purl\.org|"
+    r"schemas\.microsoft\.com|www\.w3\.org|w3\.org|ns\.adobe\.com|ns\.apple\.com|schema\.org|www\.apple\.com|purl\.org|"
     r"maps\.apple\.com|"                       # Apple's documented Maps link: iOS opens the Maps app
     r"xmlpull\.org|(?:www\.)?itunes\.com|search\.yahoo\.com|podlove\.org|"
     r"ns\.(?:[\w-]+\.)+[a-z]{2,}|"               # XML and XMP namespace names (ns.google.com/photos/1.0/)

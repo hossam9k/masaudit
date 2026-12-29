@@ -18,7 +18,7 @@ from masaudit.detectors.ios_project import (
 )
 from masaudit.model import Rule
 from masaudit.parsers import plist
-from masaudit.textscan import holds_any
+from masaudit.textscan import bracket_match, holds_any
 
 
 # ============================================================================ storage
@@ -235,6 +235,18 @@ _SENSITIVE_FILE = re.compile(
 _DOCS_DIR = re.compile(r"\bdocumentDirectory\b|\bdocumentsDirectory\b|\bNSDocumentDirectory\b")
 
 
+_PROPERTY_CLOSURE = re.compile(r"\b(?:var|let)\s+\w+\s*(?::\s*[\w.?]+\s*)?(?:=\s*)?\{")
+
+
+def _property_closure(code: str, idx: int) -> Optional[Tuple[int, int]]:
+    """The body of the property around idx (`static var documents: URL = { ... }()`): nothing after it is part of it."""
+    for m in reversed(list(_PROPERTY_CLOSURE.finditer(code, max(0, idx - 1500), idx))):
+        end = bracket_match(code, m.end() - 1, "{", "}")
+        if end > idx:
+            return m.end() - 1, end
+    return None
+
+
 @detector("ios_documents_exposed")
 def documents_exposed(ctx: Context, rule: Rule) -> Iterable[Hit]:
     exposed: Optional[Tuple[str, int]] = None
@@ -267,7 +279,8 @@ def documents_exposed(ctx: Context, rule: Rule) -> Iterable[Hit]:
             continue
         reported: Set[int] = set()
         for d in _DOCS_DIR.finditer(code):
-            fstart, fend = _enclosing_function(code, d.start())
+            closure = None if _in_function(code, d.start()) else _property_closure(code, d.start())
+            fstart, fend = closure or _enclosing_function(code, d.start())
             for n in _DOCS_WRITE_NAME.finditer(code, fstart, fend):
                 name = n.group(1)
                 if not _SENSITIVE_FILE.search(name) or n.start() in reported:

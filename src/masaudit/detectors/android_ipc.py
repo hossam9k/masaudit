@@ -69,7 +69,8 @@ _PROTECTED_BROADCASTS = frozenset({f"android.intent.action.{a}" for a in (
     "android.app.action.INTERRUPTION_FILTER_CHANGED", "android.app.action.NEXT_ALARM_CLOCK_CHANGED",
     "android.appwidget.action.APPWIDGET_ENABLED", "android.appwidget.action.APPWIDGET_DISABLED",
     "android.appwidget.action.APPWIDGET_DELETED", "android.appwidget.action.APPWIDGET_UPDATE_OPTIONS",
-    "android.appwidget.action.APPWIDGET_RESTORED", "android.bluetooth.adapter.action.STATE_CHANGED",
+    "android.appwidget.action.APPWIDGET_RESTORED", "android.nfc.action.ADAPTER_STATE_CHANGED",
+    "android.bluetooth.adapter.action.STATE_CHANGED",
     "android.bluetooth.device.action.ACL_CONNECTED", "android.bluetooth.device.action.ACL_DISCONNECTED",
     "android.media.AUDIO_BECOMING_NOISY", "android.os.action.POWER_SAVE_MODE_CHANGED",
     "android.os.action.DEVICE_IDLE_MODE_CHANGED", "android.hardware.usb.action.USB_STATE",
@@ -429,6 +430,9 @@ _NEW_INTENT = re.compile(r"(?:\bnew\s+)?(?<![\w.])Intent\s*\(")
 _EXPLICIT_CALL = r"(?:setPackage|setComponent|setClass|setClassName|setSelector)\s*\(|(?:\bpackage|`package`|\bcomponent)\s*="
 
 
+_CONTEXT_ARG = re.compile(r"this(?:@\w+)?|(?:\w+\.)?(?:\w*[cC]ontext|\w*[aA]ctivity)(?:\(\))?")
+
+
 def _intent_kind(ctx: Context, code: str, blank: str, open_paren: int) -> Tuple[str, Optional[str]]:
     """("explicit" | "implicit" | "unknown", action) for the `Intent(` whose "(" is at open_paren."""
     spans = _args(blank, open_paren)
@@ -437,6 +441,8 @@ def _intent_kind(ctx: Context, code: str, blank: str, open_paren: int) -> Tuple[
     texts = [code[s:e].strip() for s, e in spans]
     if len(texts) >= 2 and re.search(r"::class\.java|\.class\b|::class\b|javaClass", " ".join(texts[1:])):
         return "explicit", None
+    if len(texts) == 2 and _CONTEXT_ARG.fullmatch(texts[0]):
+        return "explicit", None         # Intent(context, widgetClass): the only two-argument form with a Context
     first = texts[0]
     lit = re.fullmatch(r"\"([^\"\\\n]*)\"", first)
     if lit:
@@ -565,6 +571,9 @@ def pending_intent_mutable(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if len(spans) < 4 or "Compat" in c.group(0):
                 continue          # PendingIntentCompat sets the mutability flag from its isMutable argument
             flags = blank[spans[3][0]:spans[3][1]]
+            if re.fullmatch(r"\s*[A-Z]\w*\s*", flags):      # a constant of this file: judge what it holds
+                held = re.search(r"\b" + flags.strip() + r"\s*(?::\s*Int\s*)?=\s*([^\n;]+)", blank)
+                flags = held.group(1) if held else flags
             if not _LITERAL_FLAGS.fullmatch(flags) or "IMMUTABLE" in flags or _FLAG_MUTABLE.search(flags):
                 continue          # a flags variable or helper, or a flag that sets mutability
             if _pi_intent_kind(ctx, code, blank, spans, c.start()) != "implicit":
@@ -712,9 +721,16 @@ def _filter_actions(ctx: Context, code: str, blank: str, expr: str, lo: int, hi:
         texts += re.findall(r"addAction\s*\(([^)]*)\)", expr)
     else:
         nm = re.fullmatch(r"\s*(\w+)\s*", expr)
+        member = re.fullmatch(r"\s*(\w+)\s*\.\s*(\w+)\s*", expr)
+        if member:                            # `NfcStateReceiver.filter`, declared in that type in this file
+            owner = re.search(r"\b(?:class|object)\s+" + member.group(1) + r"\b[^{}]*\{", blank)
+            if owner is None:
+                return None
+            lo, hi = owner.start(), _match(blank, owner.end() - 1, "{", "}")
+            nm = member
         if not nm:
             return None
-        name = nm.group(1)
+        name = nm.group(nm.lastindex or 1)
         if name == "this":
             # IntentFilter().apply { addAction(..) }.run { register(receiver, this) }
             scoped = list(re.finditer(r"IntentFilter\s*\(\s*\)\s*\.\s*apply\s*\{([^{}]*)\}\s*\.\s*(?:run|let|also)\s*\{",

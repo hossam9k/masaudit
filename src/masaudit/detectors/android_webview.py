@@ -81,6 +81,8 @@ def _maybe_debug(cond: str, flags: guards.Classifier) -> bool:
 @detector("android_webview_debugging")
 def webview_debugging(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, _code, blank in _code_files(ctx, "setWebContentsDebuggingEnabled"):
+        if "/src/debug/" in "/" + path:
+            continue                          # Gradle compiles this folder into debug builds only
         for m in _sites(_WV_DEBUG.finditer(blank)):
             if _debug_only(ctx, blank, m.start()):
                 continue

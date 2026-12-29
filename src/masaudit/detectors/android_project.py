@@ -622,8 +622,25 @@ def _sdk_levels(ctx: Context, rule_key: str, threshold: int, label: str) -> Iter
         if value is None:
             ctx.note_unknown(f"{path}: {raw} is set from a value masaudit can't resolve.")
             continue
-        if (path, line) in seen or value >= threshold:
+        needed, device = _play_floor(ctx, path, threshold) if rule_key == "targetSdk" else (threshold, "")
+        if (path, line) in seen or value >= needed:
             continue
         seen.add((path, line))
-        yield _hit(ctx, path, line, f"{label} is {value} {where}; it should be at least {threshold}.")
+        yield _hit(ctx, path, line, f"{label} is {value} {where}; it should be at least {needed}{device}.")
+
+
+# Google Play's lower targetSdk for other devices, by the feature the app's manifest requires.
+_OTHER_DEVICES = (("android.hardware.type.watch", 35, "Wear OS"), ("android.hardware.type.automotive", 35, "Android Automotive"),
+                  ("android.software.leanback", 34, "Android TV"))
+
+
+def _play_floor(ctx: Context, path: str, phone: int) -> Tuple[int, str]:
+    """(the least targetSdk Google Play takes, " for Wear OS" and the like) for the app a build file builds."""
+    manifest = posixpath.join(posixpath.dirname(path), "src/main/AndroidManifest.xml")
+    root = next((r for p, r in _manifests(ctx) if p == manifest), None)
+    for feature in root.children if root is not None else ():
+        for name, floor, device in _OTHER_DEVICES:
+            if feature.tag == "uses-feature" and feature.get("android:name") == name and feature.get("android:required") != "false":
+                return floor, f" for {device}"
+    return phone, ""
 

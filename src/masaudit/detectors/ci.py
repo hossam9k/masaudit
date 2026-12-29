@@ -190,7 +190,7 @@ def _uses_hits(ctx: Context, path: str, refs: Sequence[Scalar]) -> Iterable[Hit]
             message = (f"`{name}` comes from your own organization but is pinned to the {kind} `{ref}`: whoever "
                        "can push there can change what this workflow runs.")
         elif owner in GITHUB_OWNED:
-            severity = "medium"
+            severity = "low"
             message = (f"`{name}` is GitHub-owned but pinned to the {kind} `{ref}`, which GitHub can move. Lower "
                        "risk than a third-party action, but pin it too.")
         else:
@@ -550,6 +550,8 @@ TEST_DIR = re.compile(r"^(?:tests?|testing|testdata|test-data|test-resources|fix
 DEBUG_WORD = re.compile(r"(?:^|[^a-z])debug(?:[^a-z]|$)", re.IGNORECASE)
 NON_RELEASE_WORD = re.compile(r"(?:^|[^a-z])(?:nightly|qa|alpha|beta|staging|dev|internal|ci)(?:[^a-z]|$)",
                               re.IGNORECASE)
+TEST_WORD = re.compile(r"(?:^|[^a-z])(?:test|example|sample|dummy)(?:[^a-z]|$)", re.IGNORECASE)
+RELEASE_WORD = re.compile(r"release|upload|prod|store|distribution", re.IGNORECASE)
 # The nearest enclosing signing block: getByName("debug") / create("release") / debug { ... }.
 SIGNING_BLOCK = re.compile(r"""(?:getByName|create|register|maybeCreate)\(\s*["'](\w+)["']\s*\)|^[ \t]*(\w+)[ \t]*\{""")
 # Android's public debug password, in a .properties file that names the keystore.
@@ -650,6 +652,11 @@ def signing_material(ctx: Context, rule: Rule) -> Iterable[Hit]:
         if _debug_keystore(ctx, base):
             yield Hit(path, 0, base, f"`{base}` is a debug keystore (a debug signing config or Android's public "
                                      "`android` password). It signs nothing that ships.", severity="info")
+            continue
+        stem = base.rsplit(".", 1)[0]
+        if TEST_WORD.search(stem) and not RELEASE_WORD.search(stem):
+            yield Hit(path, 0, base, f"`{base}` is a test certificate or key by its name. Confirm that no real server "
+                                     "or build accepts it.", severity="info")
             continue
         password = _keystore_password(ctx, base)
         kept_out = (" Its password is kept out of the repository (environment or CI secrets), but the keystore can "

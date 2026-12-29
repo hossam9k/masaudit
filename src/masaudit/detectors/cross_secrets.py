@@ -681,7 +681,10 @@ def _js_credential_check(ctx: Context) -> Iterable[Hit]:
         if not _has_cred_hint(code):
             continue
         blank = ctx.code(path, keep_strings=False) or ""
-        consts = {m.group(1): m.group(3) for m in JS_STRING_CONST.finditer(code) if blank[m.start(1)] != " "}
+        declared = [m for m in JS_STRING_CONST.finditer(code) if blank[m.start(1)] != " "]
+        ends = dict(rn._rest_of_block(blank, [m.start(1) for m in declared]))
+        # name -> (value, where the block it's declared in starts to hold it, and ends)
+        consts = {m.group(1): (m.group(3), m.start(1), ends[m.start(1)]) for m in declared}
         found: List[Tuple[int, str, str]] = []                    # (offset, credential, value)
         for eq in _JS_EQ.finditer(blank):
             left, right = _js_operand_before(code, eq.start()), eq.end()
@@ -692,7 +695,9 @@ def _js_credential_check(ctx: Context) -> Iterable[Hit]:
                 if lit:
                     found.append((at, _js_credential(expr), lit.group(2)))
                 elif name and name.group(1) in consts:
-                    found.append((at, _js_credential(expr) or _js_credential(name.group(1)), consts[name.group(1)]))
+                    value, since, until = consts[name.group(1)]
+                    if since < at < until:    # outside that block the same name is something else, a parameter say
+                        found.append((at, _js_credential(expr) or _js_credential(name.group(1)), value))
             rev = _js_literal_before(code, eq.start())
             if rev is not None:
                 op = _JS_OPERAND.match(code, right + len(code[right:right + 20]) - len(code[right:right + 20].lstrip()))

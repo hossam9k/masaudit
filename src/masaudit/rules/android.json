@@ -725,7 +725,7 @@
       "profiles": [
         "L1"
       ],
-      "why": "Google Play requires new apps and updates to target API 36. Each newer target turns on platform protections that older targets don't get, such as a required PendingIntent mutability flag (API 31) and a block on mutable implicit PendingIntents (API 34).",
+      "why": "Google Play requires new apps and updates to target API 36 (35 for Wear OS and Android Automotive, 34 for Android TV). Each newer target turns on platform protections that older targets don't get, such as a required PendingIntent mutability flag (API 31) and a block on mutable implicit PendingIntents (API 34).",
       "fix": "Raise `targetSdk` to 36 or later, then test the behavior changes for each version you skipped.",
       "verify": "Run `aapt2 dump badging app-release.apk | grep targetSdkVersion` and confirm it shows 36 or more.",
       "effort": "days",

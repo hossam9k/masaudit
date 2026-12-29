@@ -83,8 +83,8 @@ def _app_anchors(ctx: Context) -> List[Tuple[str, str, int]]:
             out.append(("android", path, ctx.line_of(text, text.index("<application"))))
             break
     for path in ctx.files(".pbxproj"):
-        if scope_of(path) != "main":
-            continue
+        if scope_of(path) != "main" or "/macos/" in "/" + path:
+            continue                          # Flutter's macos/ project builds a Mac app
         text = ctx.text(path) or ""
         for m in re.finditer(r"com\.apple\.product-type\.application\"", text):
             # A watchOS app is also an "application"; its target block names it (WatchApp, SDKROOT watchos).
@@ -100,7 +100,8 @@ def _app_anchors(ctx: Context) -> List[Tuple[str, str, int]]:
         # not a watchOS app's or an extension's. A top folder named like the repository wins a tie in depth.
         repo = {w for w in re.split(r"[^a-z0-9]+", ctx.root.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower())
                 if len(w) > 2}
-        plists = [p for p in ctx.files("Info.plist") if scope_of(p) == "main" and not _NOT_APP_PLIST_DIR.search(p)]
+        plists = [p for p in ctx.files("Info.plist") if scope_of(p) == "main" and "/macos/" not in "/" + p
+                  and not _NOT_APP_PLIST_DIR.search(p)]
         for path in sorted(plists, key=lambda p: (p.count("/"), p.split("/", 1)[0].lower() not in repo, p)):
             text = ctx.text(path) or ""
             if re.search(r"CFBundlePackageType</key>\s*<string>(?:APPL|\$\(PRODUCT_BUNDLE_PACKAGE_TYPE\))", text) \

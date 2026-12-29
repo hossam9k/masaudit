@@ -461,7 +461,20 @@ _ANALYTICS_FILE = re.compile(r"Analytics|Crashlytics|Amplitude|Mixpanel|Segment|
                              r"Bugsnag|Datadog|PostHog|Countly")
 
 
-_EVENT_CONSTANT = re.compile(r"(?<=[:(,=\s])\.[a-z]\w*\b(?!\s*\()|\b[A-Z]\w*\s*\.\s*[A-Z][A-Z0-9_]+\b(?!\s*\()")
+_EVENT_CONSTANT = re.compile(r"(?<=[:(,=\s])\.[a-z]\w*\b(?!\s*\()|\b\w+\s*\.\s*[A-Z][A-Z0-9_]+\b(?!\s*\()")
+# `fun track(...) {` declares the call; its body is the wrapper's own code, not an event's data.
+_DECLARES = re.compile(r"\b(?:fun|func|void|function)\s+(?:[\w<>]+\.)*$")
+# Names that say what they are, not whose data they hold: `AddressMapper`, `invalidEmailError`, `isEmailVerified`,
+# a website's or a wallet's address.
+_ABOUT_DATA = re.compile(r"\b(?:[A-Z][a-z]\w*|(?:is|has|should|can|did)[A-Z]\w*|\w+(?:Exceptions?|Errors?|Count|Type|Status|"
+                         r"Repository|ViewModel)|(?:\w*(?:[sS]ite|[wW]eb|[sS]erver|[wW]allet|[cC]ontract|[mM]ac|[iI]p|[hH]ost))Address\w*)\b")
+_CALLEE = re.compile(r"\b([a-z]\w*)(?=\s*\()")
+
+
+def _callee_words(m: re.Match[str]) -> str:
+    """A called function's name when what it returns is the data (`getEmail()`), else nothing (`emailFlow(x)`)."""
+    parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", m.group(1))
+    return m.group(1) if parts and parts[-1].lower() in _PII_WORDS else " "
 
 
 def _event_pii(code: str, blank: str, open_paren: int, path: str) -> List[str]:
@@ -487,7 +500,7 @@ def _event_pii(code: str, blank: str, open_paren: int, path: str) -> List[str]:
         keys += put.findall(code, start, open_paren)
     # Enum cases and constants name the event (`object: .addressAutofillPromptShown`, `Events.EMAIL_OPENED`);
     # they carry no user data, so their words don't count.
-    region_blank = _EVENT_CONSTANT.sub(" ", region_blank)
+    region_blank = _CALLEE.sub(_callee_words, _ABOUT_DATA.sub(" ", _EVENT_CONSTANT.sub(" ", region_blank)))
     words = _words_of(" ".join(keys)) | _words_of(region_blank)
     return sorted(words & _PII_WORDS)
 
@@ -516,6 +529,8 @@ def analytics_pii(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 yield _hit_at(ctx, path, code, m.start(), f"An analytics or crash SDK receives the user's "
                                                           f"`{m.group(1)}`.", blank)
         for m in ANALYTICS_EVENT.finditer(blank):
+            if _DECLARES.search(blank, max(0, m.start() - 80), m.start()):
+                continue
             line = ctx.line_of(code, m.start())
             found = _event_pii(code, blank, m.end() - 1, path)
             if found and line not in seen:

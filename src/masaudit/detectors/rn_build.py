@@ -598,9 +598,20 @@ def _import_index(ctx: Context) -> Dict[str, List[Tuple[str, str, int]]]:
     return ctx.memo("rn_build:imports", build)
 
 
-def _loaded_only_in_dev(ctx: Context, target: str) -> Optional[bool]:
-    """Whether every import or require of `target` (a JS file) sits under a __DEV__ guard. None when no file
-    loads it by a relative path that resolves to it, or by an aliased path ending in its file name."""
+_DEV_CONSTANT = re.compile(r"\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*__DEV__\s*(?:&&[^;\n|]*)?(?=[;\n])")
+
+
+def _under_dev_constant(ctx: Context, path: str, offset: int) -> bool:
+    """`debug ? require(...)` or `debug && require(...)`, where the file has `const debug = __DEV__ && ...`."""
+    blank = ctx.code(path, False) or ""
+    before = re.search(r"([A-Za-z_$][\w$]*)\s*(?:\?|&&)\s*$", blank[max(0, offset - 100):offset])
+    return before is not None and before.group(1) in {m.group(1) for m in _DEV_CONSTANT.finditer(blank)}
+
+
+def _loaded_only_in_dev(ctx: Context, target: str, hops: int = 3) -> Optional[bool]:
+    """Whether every import or require of `target` (a JS file) sits under a __DEV__ guard, or in a file that is
+    itself loaded only there. None when no file loads it by a relative path that resolves to it, or by an aliased
+    path ending in its file name."""
     stem = _strip_ext(target)
     base = stem.rsplit("/", 1)[-1]
     key, candidates = base, {stem}
@@ -616,7 +627,8 @@ def _loaded_only_in_dev(ctx: Context, target: str) -> Optional[bool]:
             if resolved not in candidates:
                 continue
         found = True
-        if offset not in dev_guard(ctx, path):
+        if offset not in dev_guard(ctx, path) and not _under_dev_constant(ctx, path, offset) \
+                and not (hops and _loaded_only_in_dev(ctx, path, hops - 1)):
             return False
     return True if found else None
 

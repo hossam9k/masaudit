@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Which code ships: file scope from the path, and debug-only blocks inside a file."""
 
+import os
+import tempfile
 import unittest
 
 import helpers  # noqa: F401  (sets sys.path)
 from masaudit import guards, lexer
+from masaudit.context import Context
 from masaudit.detect import scope_of
+from masaudit.detectors import android_modules
+from masaudit.model import Project
 
 # Paths taken from real apps scanned during the precision review (2026-10-24).
 CASES = {
@@ -43,6 +48,27 @@ class Scope(unittest.TestCase):
         for path, expected in CASES.items():
             with self.subTest(path=path):
                 self.assertEqual(scope_of(path), expected)
+
+
+class MultiplatformSourceSets(unittest.TestCase):
+    """Kotlin Multiplatform's desktop and web code is not in the mobile app; code Android compiles is."""
+
+    def test_source_sets(self):
+        paths = {
+            "crypto/src/androidMain/kotlin/A.kt": "", "crypto/src/commonMain/kotlin/A.kt": "",
+            "crypto/src/iosMain/kotlin/A.kt": "", "crypto/src/desktopMain/kotlin/A.kt": "unshipped",
+            "crypto/src/wasmJsMain/kotlin/A.kt": "unshipped", "crypto/src/jvmMain/kotlin/A.kt": "unshipped",
+            "domain/src/jvmMain/kotlin/A.kt": "",         # its only target, so an Android app can use it
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in paths:
+                os.makedirs(os.path.join(tmp, os.path.dirname(path)))
+                with open(os.path.join(tmp, path), "w", encoding="utf-8") as fh:
+                    fh.write("class A\n")
+            ctx = Context(Project(root=tmp, platforms=["android"], files=sorted(paths)))
+            for path, expected in paths.items():
+                with self.subTest(path=path):
+                    self.assertEqual(android_modules.module_scope(ctx, path), expected)
 
 
 def _guarded(check, code, marker, lang):

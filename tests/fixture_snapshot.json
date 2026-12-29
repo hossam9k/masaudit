@@ -363,6 +363,7 @@
   "AND-014": 1
  },
  "AND-013/clean": {},
+ "AND-013/clean_debug_source_set": {},
  "AND-013/clean_resolved_guards": {},
  "AND-013/clean_rn": {},
  "AND-013/vulnerable": {
@@ -506,12 +507,19 @@
   "AND-027": 1,
   "AND-028": 1
  },
+ "AND-018/clean_named_flags": {
+  "AND-027": 1
+ },
  "AND-018/clean_no_flags": {
   "AND-027": 1,
   "AND-028": 1
  },
  "AND-018/vulnerable": {
   "AND-018": 2
+ },
+ "AND-018/vulnerable_named_flags": {
+  "AND-018": 1,
+  "AND-027": 1
  },
  "AND-018/vulnerable_no_flags": {
   "AND-018": 2,
@@ -927,6 +935,14 @@
  },
  "AND-028/clean": {
   "AND-027": 1
+ },
+ "AND-028/other_devices": {
+  "AND-021": 4,
+  "AND-027": 1,
+  "AND-028": 2,
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
  },
  "AND-028/vulnerable": {
   "AND-027": 1,
@@ -1593,12 +1609,21 @@
   "AND-027": 1,
   "AND-028": 1
  },
+ "AND-056/clean_member_filter": {
+  "AND-027": 1,
+  "AND-028": 1
+ },
  "AND-056/vulnerable": {
   "AND-027": 1,
   "AND-028": 1,
   "AND-056": 2
  },
  "AND-056/vulnerable_helper": {
+  "AND-027": 1,
+  "AND-028": 1,
+  "AND-056": 1
+ },
+ "AND-056/vulnerable_member_filter": {
   "AND-027": 1,
   "AND-028": 1,
   "AND-056": 1
@@ -1895,6 +1920,9 @@
   "CI-006": 1
  },
  "CI-006/nearmiss": {
+  "CI-006": 2
+ },
+ "CI-006/nearmiss_test_certificate": {
   "CI-006": 2
  },
  "CI-006/vulnerable": {
@@ -3212,6 +3240,12 @@
   "XPL-039": 2,
   "XPL-040": 2
  },
+ "IOS-034/clean_other_folder": {
+  "IOS-007": 1,
+  "IOS-028": 1,
+  "IOS-030": 1,
+  "IOS-036": 1
+ },
  "IOS-034/vulnerable": {
   "IOS-007": 1,
   "IOS-028": 1,
@@ -3796,8 +3830,12 @@
   "RN-017": 4
  },
  "RN-018/clean": {},
+ "RN-018/clean_loaded_in_dev": {},
  "RN-018/vulnerable": {
   "RN-018": 4
+ },
+ "RN-018/vulnerable_loaded_always": {
+  "RN-018": 1
  },
  "RN-019/clean": {},
  "RN-019/vulnerable": {
@@ -3905,6 +3943,7 @@
   "XPL-007": 6
  },
  "XPL-008/clean": {},
+ "XPL-008/clean_uuid": {},
  "XPL-008/kotlin_pick": {
   "XPL-008": 2
  },
@@ -3919,6 +3958,7 @@
  "XPL-009/clean": {
   "XPL-036": 2
  },
+ "XPL-009/clean_schema_org": {},
  "XPL-009/nearmiss_identifiers": {},
  "XPL-009/rn_clean": {
   "XPL-036": 1
@@ -4123,6 +4163,7 @@
   "XPL-039": 2,
   "XPL-040": 2
  },
+ "XPL-021/clean_mac_app": {},
  "XPL-021/library": {
   "AND-045": 1,
   "AND-046": 1,
@@ -4381,6 +4422,7 @@
   "XPL-033": 6
  },
  "XPL-034/clean": {},
+ "XPL-034/clean_names_only": {},
  "XPL-034/nearmiss_event_names": {},
  "XPL-034/rn_clean": {},
  "XPL-034/rn_vulnerable": {
@@ -4388,6 +4430,9 @@
  },
  "XPL-034/vulnerable": {
   "XPL-034": 5
+ },
+ "XPL-034/vulnerable_getters": {
+  "XPL-034": 2
  },
  "XPL-034/vulnerable_swift_extras": {
   "XPL-034": 1
@@ -4614,6 +4659,9 @@
  },
  "XPL-043/clean": {},
  "XPL-043/rn_clean": {},
+ "XPL-043/rn_other_scope": {
+  "XPL-043": 1
+ },
  "XPL-043/rn_vulnerable": {
   "XPL-043": 3
  },

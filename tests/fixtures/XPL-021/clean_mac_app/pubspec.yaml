@@ -1,0 +1,4 @@
+name: desk
+dependencies:
+  flutter:
+    sdk: flutter
