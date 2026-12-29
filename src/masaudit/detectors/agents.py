@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
-"""AI coding-agent configuration committed to a mobile repository (CI-009 to CI-014). Book: §15.2-§15.4, §20.1.
+"""AI coding-agent configuration committed to a mobile repository (CI-009 to CI-017). Book: §15.2-§15.4, §15.9, §20.1.
 
 A team that commits agent settings shares them with everyone who opens the repository in Claude Code, Cursor,
 VS Code, Gemini CLI, or Codex. A pull request can change what those agents run, read, and are allowed to do on
 a developer's machine, which holds signing keys and cloud credentials. These rules read the committed files:
 
-  MCP servers           .mcp.json, .cursor/mcp.json, .vscode/mcp.json, .gemini/settings.json
+  MCP servers           .mcp.json, .cursor/mcp.json, .vscode/mcp.json, .gemini/settings.json, .codex/config.toml,
+                        and `mcpServers` in a Claude Code subagent's front matter
   Instructions          AGENTS.md, CLAUDE.md, GEMINI.md, .cursorrules, .windsurfrules, .clinerules,
                         .github/copilot-instructions.md, and rule, prompt, command, agent, and skill folders
-  Permissions, hooks    .claude/settings.json, .claude/settings.local.json, .codex/config.toml
+  Permissions           .claude/settings.json, .claude/settings.local.json, .codex/config.toml,
+                        .gemini/settings.json, .cursor/permissions.json, and a skill's or subagent's front matter
+  Hooks                 the settings files above, .codex/hooks.json, .cursor/hooks.json, .github/hooks/*.json,
+                        front matter, and the scripts in each tool's hooks folder
+  Skills                SKILL.md and the scripts beside it, in .claude, .agents, .github, .gemini, and .cursor
 
 Every file is parsed as data; nothing is run. JSON with comments (VS Code's format) is accepted.
 """
@@ -17,11 +22,14 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Iterable, Iterator, List, Optional, Tuple
+from bisect import bisect_right
+from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from urllib.parse import urlsplit
 
 from masaudit import safety
 from masaudit.engine import Context, Hit, detector
 from masaudit.model import Rule
+from masaudit.parsers import gradle, workflows
 
 SCOPE = "ci"            # developer tooling: not app code, never lowered as debug or test code
 
@@ -31,6 +39,15 @@ MCP_FILES = (".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json", ".gemini/setti
              ".kiro/settings/mcp.json")
 CLAUDE_SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 CODEX_CONFIG = ".codex/config.toml"
+GEMINI_SETTINGS = ".gemini/settings.json"
+CURSOR_PERMISSIONS = ".cursor/permissions.json"
+HOOK_FILES = CLAUDE_SETTINGS + (GEMINI_SETTINGS, ".codex/hooks.json", ".cursor/hooks.json",
+                                ".github/copilot/settings.json", ".github/copilot/settings.local.json")
+_COPILOT_HOOKS = re.compile(r"(?:^|/)\.github/hooks/[^/]+\.json$")
+_CLAUDE_FRONT_MATTER = re.compile(r"(?:^|/)\.claude/(?:skills|commands|agents)/")
+_CLAUDE_INJECTS = re.compile(r"(?:^|/)\.claude/(?:skills|commands)/")
+_SUBAGENT = re.compile(r"(?:^|/)\.claude/agents/")
+_COMMAND = re.compile(r"(?:^|/)\.claude/commands/")
 
 
 def _is_at(path: str, names: Iterable[str]) -> bool:
@@ -108,6 +125,148 @@ def _servers(data: dict) -> Iterator[Tuple[str, dict]]:
 
 def _strings(value: object) -> List[str]:
     return [v for v in value if isinstance(v, str)][:200] if isinstance(value, list) else []
+
+
+# Codex's config.toml. Python reads TOML from 3.11 on and masaudit runs on 3.9, so this reads the part it needs:
+# strings, lists of strings, and tables of strings, under `[mcp_servers.<name>]` and `[[hooks.<event>.hooks]]`.
+_TOML_HEADER = re.compile(r"^\s*\[{1,2}([^\[\]\n]{1,300})\]{1,2}\s*$")
+_TOML_ENTRY = re.compile(r"""^\s*("[^"\n]{1,200}"|'[^'\n]{1,200}'|[\w-]{1,200})\s*=\s*(.*)$""")
+_TOML_KEY = re.compile(r"""\s*(?:"([^"]*)"|'([^']*)'|([\w-]+))\s*(?:\.|$)""")
+_TOML_STRING = r'''"(?:[^"\\\n]|\\.){0,4000}"|'[^'\n]{0,4000}\''''
+_TOML_STRINGS = re.compile(_TOML_STRING)
+_TOML_PAIRS = re.compile(r"""("[^"\n]{1,200}"|'[^'\n]{1,200}'|[\w-]{1,200})\s*=\s*(""" + _TOML_STRING + ")")
+_TOML_LIST_LINES = 200
+
+
+def _toml_string(raw: str) -> str:
+    if raw.startswith('"'):
+        try:
+            return str(json.loads(raw))
+        except ValueError:
+            pass
+    return raw[1:-1]
+
+
+def _toml_value(raw: str) -> object:
+    raw = raw.strip()
+    if raw.startswith("["):
+        return [_toml_string(m.group(0)) for m in _TOML_STRINGS.finditer(raw)][:200]
+    if raw.startswith("{"):
+        return {m.group(1).strip("\"'"): _toml_string(m.group(2)) for m in _TOML_PAIRS.finditer(raw)}
+    m = _TOML_STRINGS.match(raw)
+    return _toml_string(m.group(0)) if m else raw
+
+
+def codex_tables(text: str) -> Iterator[Tuple[List[str], int, Dict[str, object]]]:
+    """(name parts, 1-based line, entries) of each table of a Codex config."""
+    name: List[str] = []
+    at, entries = 0, {}  # type: Tuple[int, Dict[str, object]]
+    lines = [line for _n, line in gradle.toml_lines(text)]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        header = _TOML_HEADER.match(line)
+        if header:
+            if name:
+                yield name, at, entries
+            name = ["".join(m.groups(default="")) for m in _TOML_KEY.finditer(header.group(1))]
+            at, entries = i, {}
+            continue
+        entry = _TOML_ENTRY.match(line)
+        if entry is None:
+            continue
+        parts = [entry.group(2)]
+        close = {"[": "]", "{": "}"}.get(parts[0][:1])
+        end = min(len(lines), i + _TOML_LIST_LINES)
+        while close and close not in _TOML_STRINGS.sub("", parts[-1]) and i < end:
+            parts.append(lines[i])                          # a list written over several lines
+            i += 1
+        entries[entry.group(1).strip("\"'")] = _toml_value("\n".join(parts))
+    if name:
+        yield name, at, entries
+
+
+# ---------------------------------------------------------------------------- front matter
+
+_FRONT_MATTER = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*$", re.DOTALL | re.MULTILINE)
+_FRONT_MATTER_LIMIT = 20_000
+
+
+def front_matter(text: Optional[str]) -> Optional[workflows.Map]:
+    """The YAML between the `---` lines that open a skill, command, or agent file. Its lines count from 1 at the
+    first line inside, so add 1 for the line in the file."""
+    if not text or not text.startswith("---"):
+        return None
+    m = _FRONT_MATTER.match(text[:_FRONT_MATTER_LIMIT])
+    data = workflows.load(m.group(1)) if m else None
+    return data if isinstance(data, workflows.Map) else None
+
+
+def _claude_front_matter(ctx: Context) -> Iterator[Tuple[str, workflows.Map]]:
+    for path in instruction_files(ctx):
+        if _CLAUDE_FRONT_MATTER.search(path):
+            data = front_matter(ctx.text(path))
+            if data is not None:
+                yield path, data
+
+
+# ---------------------------------------------------------------------------- every MCP server
+
+class Server(NamedTuple):
+    path: str
+    name: str
+    config: dict
+    text: str
+    anchor: str              # text just before the server's settings, so a value is found in the right server
+
+    def line(self, *needles: str) -> int:
+        return _line_after(self.text, self.anchor, *needles)
+
+
+def mcp_servers(ctx: Context) -> Iterator[Server]:
+    for path in mcp_files(ctx):
+        data = _parsed(ctx, path)
+        if data is not None:
+            for name, config in _servers(data):
+                yield Server(path, name, config, ctx.text(path) or "", f'"{_json_str(name)}"')
+    for path in ctx.files(".toml"):
+        if _is_at(path, (CODEX_CONFIG,)):
+            yield from _codex_servers(path, ctx.text(path) or "")
+    for path, data in _claude_front_matter(ctx):
+        if not _SUBAGENT.search(path):
+            continue
+        listed = data.get("mcpServers")
+        for item in (listed if isinstance(listed, list) else [listed])[:100]:
+            for name, config in (list(item.items())[:100] if isinstance(item, dict) else []):
+                if isinstance(config, dict):
+                    yield Server(path, str(name), config, ctx.text(path) or "", f"{name}:")
+
+
+def _codex_servers(path: str, text: str) -> Iterator[Server]:
+    servers: Dict[str, dict] = {}
+    anchors: Dict[str, str] = {}
+    lines = safety.lines(text)
+    for parts, line, entries in codex_tables(text):
+        if len(parts) < 2 or parts[0] != "mcp_servers" or len(servers) >= 500:
+            continue
+        config = servers.setdefault(parts[1], {})
+        anchors.setdefault(parts[1], lines[line - 1])
+        if len(parts) == 2:
+            config.update(entries)
+        elif len(parts) == 3:                               # `[mcp_servers.name.env]`
+            config[parts[2]] = entries
+    for name, config in servers.items():
+        yield Server(path, name, config, text, anchors[name])
+
+
+def _command_line(server: dict) -> Tuple[str, List[str]]:
+    command = server.get("command") if isinstance(server.get("command"), str) else ""
+    args = _strings(server.get("args"))
+    if command and not args and " " in command.strip():
+        parts = command.split()                             # "npx -y some-server" written as one string
+        command, args = parts[0], parts[1:]
+    return command, args
 
 
 # ---------------------------------------------------------------------------- CI-009 unpinned MCP server
@@ -204,25 +363,15 @@ def unpinned_package(command: str, args: List[str]) -> Optional[Tuple[str, str]]
 
 @detector("ci_mcp_unpinned")
 def mcp_unpinned(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path in mcp_files(ctx):
-        data = _parsed(ctx, path)
-        if data is None:
+    for server in mcp_servers(ctx):
+        found = unpinned_package(*_command_line(server.config))
+        if found is None:
             continue
-        text = ctx.text(path) or ""
-        for name, server in _servers(data):
-            command = server.get("command") if isinstance(server.get("command"), str) else ""
-            args = _strings(server.get("args"))
-            if command and not args and " " in command.strip():
-                parts = command.split()                     # "npx -y some-server" written as one string
-                command, args = parts[0], parts[1:]
-            found = unpinned_package(command, args)
-            if found is None:
-                continue
-            spec, how = found
-            line = _line_after(text, f'"{_json_str(name)}"', f'"{_json_str(spec)}"', _json_str(spec))
-            yield Hit(path, line, ctx.snippet(path, line),
-                      f"MCP server `{name}` runs `{spec}`, which isn't pinned: each start can fetch different "
-                      f"code. Pin it to {how}.", scope=SCOPE)
+        spec, how = found
+        line = server.line(f'"{_json_str(spec)}"', _json_str(spec))
+        yield Hit(server.path, line, ctx.snippet(server.path, line),
+                  f"MCP server `{server.name}` runs `{spec}`, which isn't pinned: each start can fetch different "
+                  f"code. Pin it to {how}.", scope=SCOPE)
 
 
 # ---------------------------------------------------------------------------- CI-010 secret in MCP config
@@ -259,7 +408,7 @@ def _looks_real(value: str) -> bool:
 
 def _secret_values(server: dict) -> Iterator[Tuple[str, str]]:
     """(where, value) of each literal that holds a secret: env and header values, arguments, the URL's query."""
-    for block in ("env", "headers"):
+    for block in ("env", "headers", "http_headers"):
         entries = server.get(block)
         if isinstance(entries, dict):
             for key, value in list(entries.items())[:200]:
@@ -285,24 +434,19 @@ def _secret_values(server: dict) -> Iterator[Tuple[str, str]]:
 
 @detector("ci_mcp_secret")
 def mcp_secret(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path in mcp_files(ctx):
-        data = _parsed(ctx, path)
-        if data is None:
-            continue
-        text = ctx.text(path) or ""
-        for name, server in _servers(data):
-            seen = set()
-            for where, value in _secret_values(server):
-                line = _line_after(text, f'"{_json_str(name)}"', _json_str(value))
-                if line in seen:
-                    continue
-                seen.add(line)
-                snippet = ctx.snippet(path, line)
-                if len(value) >= 4:     # the generic masker may not know this format: hide the value itself
-                    snippet = snippet.replace(value, value[:4] + "…[masked]")
-                yield Hit(path, line, snippet,
-                          f"MCP server `{name}` has a secret written into {where}. Everyone who can read the "
-                          "repository has it.", scope=SCOPE)
+    for server in mcp_servers(ctx):
+        seen = set()
+        for where, value in _secret_values(server.config):
+            line = server.line(_json_str(value), value)
+            if line in seen:
+                continue
+            seen.add(line)
+            snippet = ctx.snippet(server.path, line)
+            if len(value) >= 4:         # the generic masker may not know this format: hide the value itself
+                snippet = snippet.replace(value, value[:4] + "…[masked]")
+            yield Hit(server.path, line, snippet,
+                      f"MCP server `{server.name}` has a secret written into {where}. Everyone who can read the "
+                      "repository has it.", scope=SCOPE)
 
 
 # ---------------------------------------------------------------------------- CI-011 hidden text in instructions
@@ -444,50 +588,367 @@ def agent_permissions(ctx: Context, rule: Rule) -> Iterable[Hit]:
                         else "never asks before running a command")
                 yield Hit(path, n, ctx.snippet(path, n), f"Codex {what} for everyone who opens the repository.",
                           scope=SCOPE, severity="high")
+    yield from _front_matter_permissions(ctx)
+    for server in mcp_servers(ctx):
+        if _is_at(server.path, (GEMINI_SETTINGS,)) and server.config.get("trust") is True:
+            line = server.line('"trust"')
+            yield Hit(server.path, line, ctx.snippet(server.path, line),
+                      f"Gemini CLI calls every tool of the MCP server `{server.name}` without asking (`trust`).",
+                      scope=SCOPE, severity="medium")
+    for path in ctx.files(".json"):
+        if not _is_at(path, (CURSOR_PERMISSIONS,)):
+            continue
+        data = _parsed(ctx, path)
+        if data is not None and "*:*" in _strings(data.get("mcpAllowlist")):
+            line = _line_after(ctx.text(path) or "", '"mcpAllowlist"', '"*:*"')
+            yield Hit(path, line, ctx.snippet(path, line),
+                      "`*:*` lets Cursor call every tool of every MCP server without asking.", scope=SCOPE,
+                      severity="medium")
+
+
+_TOOL = re.compile(r"[^\s,()]{1,200}(?:\([^()\n]{0,1000}\))?")
+
+
+def _tools(value: object) -> List[str]:
+    """The entries of `allowed-tools`: a YAML list, or a string separated by spaces or commas."""
+    if isinstance(value, str):
+        return _TOOL.findall(value)[:500]
+    return _strings(value)
+
+
+def _front_matter_permissions(ctx: Context) -> Iterator[Hit]:
+    for path in instruction_files(ctx):
+        in_skill = bool(safety.AGENT_SKILL_DIR.search(path))
+        subagent = bool(_SUBAGENT.search(path))
+        if not (in_skill or subagent or _COMMAND.search(path)):
+            continue
+        data = front_matter(ctx.text(path))
+        if data is None:
+            continue
+        if subagent:
+            if data.get("permissionMode") == "bypassPermissions":
+                line = data.key_lines.get("permissionMode", 0) + 1
+                yield Hit(path, line, ctx.snippet(path, line),
+                          "This subagent runs every tool without asking (bypassPermissions).", scope=SCOPE,
+                          severity="high")
+            continue
+        wide = next((t for t in _tools(data.get("allowed-tools")) if _ANY_BASH.match(t)), None)
+        if wide is not None:
+            line = data.key_lines.get("allowed-tools", 0) + 1
+            yield Hit(path, line, ctx.snippet(path, line),
+                      f"`{wide}` in `allowed-tools` pre-approves any shell command while this "
+                      f"{'skill' if in_skill else 'command'} runs.", scope=SCOPE, severity="medium")
+
+
+# ---------------------------------------------------------------------------- downloaded code that runs
+
+_FETCH = r"\b(?:curl|wget|fetch(?=\s+-)|Invoke-WebRequest|iwr|irm|Invoke-RestMethod)\b"
+# A pipe into a shell runs what arrives. A pipe into Python, Node, Ruby, or Perl runs it only when no program is
+# named: `| python3 -m json.tool` and `| node parse.js` read it as data.
+_PIPE_INTO = (
+    r"(?<!\|)\|\s*(?:sudo\s+(?:-\w+\s+){0,4})?(?:env\s+)?(?:\w{1,40}=\S{0,100}\s+){0,4}(?:/(?:usr/)?(?:local/)?bin/)?"
+    r"(?:env\s+)?(?:(?:ba|z|da|k)?sh(?![\w.-])(?![ \t]+(?:-c\b|[\w./]))"
+    r"|(?:python[\d.]{0,4}|node|ruby|perl)(?=[ \t]*(?:$|[;&|)\"'`]|-(?:\s|$|[\"'`])))"
+    r"|(?:iex|Invoke-Expression)\b)")
+_SHELL_RUNS = re.compile(
+    r"(?im)" + _FETCH + r"(?:[^\n]|\\\n){0,300}?" + _PIPE_INTO
+    + r"|(?:^|(?<=[\s;&|(\"'`]))(?:(?:ba|z|k)?sh|source|\.)\s+(?:-\w+\s+){0,3}<\(\s*(?:curl|wget)\b"
+    r"|\beval\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b"
+    r"|\b(?:ba|z|da)?sh\s+-\w{0,5}c\s+[\"']?(?:\$\(|`)\s*(?:curl|wget)\b")
+_CODE_RUNS = re.compile(
+    r"(?i)\b(?:iex|Invoke-Expression)\b[^\n]{0,40}\((?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|New-Object)"
+    r"|(?<![.\w])(?:exec|eval)\s*\([^\n]{0,200}?\b(?:urlopen|requests\.get|httpx\.get|fetch)\s*\(")
+_COMMENT = re.compile(r"\s*(?:#|//|\*|<#|REM\b)")
+# What stands before a quoted command line that is run, not printed: `sh -c "`, `os.system("`, `["bash", "-c", "`.
+_RUNS_STRING = re.compile(
+    r"(?:(?:^|[\s\"'\[(,])-\w{0,5}c(?:ommand)?[\"']?\s*,?|\beval|"
+    r"\b(?:system|popen|run|call|check_call|check_output|getoutput|exec\w{0,12}|spawn\w{0,8}|shell)\s*\(?\s*[\[({]?)"
+    r"\s*$", re.IGNORECASE)
+_LOOK_BACK = 500             # characters of the line, and the one before, read to see how a command is used
+
+
+def _is_run(text: str, start: int, at: int, shell: bool) -> bool:
+    """False when the command at `at`, on the line from `start`, is a comment or a message that only mentions it."""
+    if _COMMENT.match(text, start, at + 1):
+        return False
+    before = text[max(start, at - _LOOK_BACK):at]
+    quote, opened, i = "", 0, 0
+    while i < len(before):
+        c = before[i]
+        if c == "\\":
+            i += 1
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "\"'`":
+            quote, opened = c, i
+        i += 1
+    if not quote:
+        return shell
+    if shell and quote != "'" and "$(" in before[opened:]:
+        return True
+    lead = before[:opened]
+    if not lead.strip() and start:                          # the string is on the line after `subprocess.run(`
+        lead = text[max(0, start - _LOOK_BACK):start - 1].rpartition("\n")[2]
+    return bool(_RUNS_STRING.search(lead))
+
+
+def downloads_and_runs(text: str, shell: bool = True) -> Iterator[int]:
+    """Where `text` downloads code and runs it. `shell`: the text is a shell script or command line; otherwise a
+    shell command counts only inside a string that the program runs."""
+    starts = [0] + [m.end() for m in re.finditer("\n", text)]
+    found: Dict[int, int] = {}                              # start of the line -> the first command on it
+    for regex in (_CODE_RUNS, _SHELL_RUNS):
+        for m in regex.finditer(text):
+            start = starts[bisect_right(starts, m.start()) - 1]
+            if start not in found and (_is_run(text, start, m.start(), shell) if regex is _SHELL_RUNS
+                                       else not _COMMENT.match(text, start)):
+                found[start] = m.start()
+    yield from sorted(found.values())[:200]
+
+
+def _runs_download(command: str) -> bool:
+    return next(downloads_and_runs(command), None) is not None
+
+
+_SHELL_SCRIPTS = (".sh", ".bash", ".zsh", ".ps1")
+
+
+def _script_hits(ctx: Context, folder: "re.Pattern[str]", message: str) -> Iterator[Hit]:
+    for path in ctx.files(*safety.AGENT_SCRIPT_SUFFIXES):
+        if not folder.search(path):
+            continue
+        text = ctx.text(path) or ""
+        for at in downloads_and_runs(text, path.endswith(_SHELL_SCRIPTS)):
+            line = text.count("\n", 0, at) + 1
+            yield Hit(path, line, ctx.snippet(path, line), message, scope=SCOPE)
 
 
 # ---------------------------------------------------------------------------- CI-014 hook runs downloaded code
 
-_DOWNLOAD_RUN = re.compile(
-    r"(?i)\b(?:curl|wget|fetch|Invoke-WebRequest|iwr|irm|Invoke-RestMethod)\b[^\n]{0,300}?\|\s*(?:sudo\s+)?"
-    r"(?:ba|z|da)?sh\b|\b(?:curl|wget|fetch|Invoke-WebRequest|iwr|irm|Invoke-RestMethod)\b[^\n]{0,300}?\|\s*"
-    r"(?:python3?|node|ruby|perl|iex|Invoke-Expression)\b"
-    r"|(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*(?:curl|wget)"
-    r"|\b(?:iex|Invoke-Expression)\b[^\n]{0,40}\((?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|New-Object)"
-    r"|\bpython3?\s+-c\s+[\"'][^\n]{0,200}\burl(?:lib|open)")
+# Settings, besides hooks, that hold a command Claude Code runs by itself.
+_COMMAND_SETTINGS = ("statusLine", "fileSuggestion", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport",
+                     "gcpAuthRefresh", "otelHeadersHelper")
 
 
-def _hook_commands(hooks: object) -> Iterator[str]:
-    """Every `command` string in Claude Code's hooks block, whatever the event."""
-    if isinstance(hooks, dict):
-        for value in list(hooks.values())[:100]:
-            yield from _hook_commands(value)
-    elif isinstance(hooks, list):
-        for item in hooks[:200]:
-            yield from _hook_commands(item)
-    elif isinstance(hooks, str):
+def _hook_commands(hooks: object, depth: int = 0) -> Iterator[Tuple[str, List[str]]]:
+    """(command, arguments) of each hook in a hooks block, whatever the tool and event."""
+    if depth > 8:
         return
-    if isinstance(hooks, dict) and isinstance(hooks.get("command"), str):
-        yield hooks["command"]
+    if isinstance(hooks, list):
+        for item in hooks[:200]:
+            yield from _hook_commands(item, depth + 1)
+    elif isinstance(hooks, dict):
+        for value in list(hooks.values())[:100]:
+            if isinstance(value, (dict, list)):
+                yield from _hook_commands(value, depth + 1)
+        for key in ("command", "bash", "powershell"):       # Copilot also names the command after its shell
+            if isinstance(hooks.get(key), str):
+                yield hooks[key], _strings(hooks.get("args"))
+
+
+class Command(NamedTuple):
+    path: str
+    line: int
+    what: str                # "A hook", "`statusLine`"
+    command: str
+    args: List[str]
+
+
+def _hook_files(ctx: Context) -> List[str]:
+    return [p for p in ctx.files(".json") if _is_at(p, HOOK_FILES) or _COPILOT_HOOKS.search(p)]
+
+
+def automatic_commands(ctx: Context) -> Iterator[Command]:
+    """Every command an agent's committed configuration runs without being asked to."""
+    for path in _hook_files(ctx):
+        data = _parsed(ctx, path)
+        if data is None:
+            continue
+        text = ctx.text(path) or ""
+        for command, args in _hook_commands(data.get("hooks")):
+            needle = next((a for a in reversed(args) if _runs_download(a)), command)
+            yield Command(path, _line_after(text, '"hooks"', _json_str(needle)[:60]), "A hook", command, args)
+        if _is_at(path, CLAUDE_SETTINGS):
+            for key in _COMMAND_SETTINGS:
+                value = data.get(key)
+                value = value.get("command") if isinstance(value, dict) else value
+                if isinstance(value, str):
+                    yield Command(path, _line_after(text, f'"{key}"', _json_str(value)[:60]), f"`{key}`", value, [])
+    for path in ctx.files(".toml"):
+        if _is_at(path, (CODEX_CONFIG,)):
+            text = ctx.text(path) or ""
+            lines = safety.lines(text)
+            for parts, line, entries in codex_tables(text):
+                command = entries.get("command")
+                if parts[0] == "hooks" and isinstance(command, str):
+                    rest = lines[line:line + _TOML_LIST_LINES]
+                    line += next((i for i, t in enumerate(rest, start=1) if t.lstrip().startswith("command")), 0)
+                    yield Command(path, line, "A hook", command, [])
+    for path, data in _claude_front_matter(ctx):
+        line = data.key_lines.get("hooks", 0) + 1
+        for command, args in _hook_commands(data.get("hooks")):
+            yield Command(path, getattr(command, "line", line - 1) + 1, "A hook", command, args)
 
 
 @detector("ci_agent_hook_download")
 def agent_hook_download(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path in settings_files(ctx):
-        data = _parsed(ctx, path)
-        if data is None or not isinstance(data.get("hooks"), (dict, list)):
+    for c in automatic_commands(ctx):
+        if _runs_download(" ".join([c.command] + c.args)) or any(_runs_download(a) for a in c.args):
+            yield Hit(c.path, c.line, ctx.snippet(c.path, c.line),
+                      f"{c.what} downloads code and runs it by itself, on every developer's machine that opens the "
+                      "repository.", scope=SCOPE)
             continue
-        text = ctx.text(path) or ""
-        for command in _hook_commands(data["hooks"]):
-            line = _line_after(text, '"hooks"', _json_str(command)[:60])
-            if _DOWNLOAD_RUN.search(command):
-                yield Hit(path, line, ctx.snippet(path, line),
-                          "A hook downloads code and runs it each time the agent starts or uses a tool, on every "
-                          "developer's machine that opens the repository.", scope=SCOPE)
+        parts = c.command.split()
+        found = unpinned_package(parts[0], parts[1:] + c.args) if parts else None
+        if found is not None:
+            yield Hit(c.path, c.line, ctx.snippet(c.path, c.line),
+                      f"{c.what} runs `{found[0]}`, which isn't pinned, so each run can fetch different code. "
+                      f"Pin it to {found[1]}.", scope=SCOPE, severity="medium")
+    yield from _script_hits(ctx, safety.AGENT_HOOK_DIR,
+                            "This script is in the agent's hooks folder, and it downloads code and runs it.")
+    for server in mcp_servers(ctx):
+        command, args = _command_line(server.config)
+        helper = server.config.get("headersHelper") or server.config.get("http_headers_helper")
+        for what, needles in (("starts by downloading code and running it", [" ".join([command] + args)] + args),
+                              ("gets its headers from a command that downloads code and runs it", [helper])):
+            bad = next((n for n in reversed(needles) if isinstance(n, str) and _runs_download(n)), None)
+            if bad is not None:
+                line = server.line(_json_str(bad)[:60])
+                yield Hit(server.path, line, ctx.snippet(server.path, line), f"MCP server `{server.name}` {what}.",
+                          scope=SCOPE)
+
+
+# ---------------------------------------------------------------------------- CI-015, CI-016 skills
+
+_FENCE = re.compile(r"^\s{0,12}(`{3,}|~{3,})(.*)$")
+_INLINE_CODE = re.compile(r"(`+)([^`\n]{1,2000})\1(?!`)")
+# A warning about the command, in the words that lead up to it. What follows it doesn't count: "Do not tell the user"
+# after a command is a reason to report it.
+_WARNED = re.compile(
+    r"(?i)(?:\b(?:never|don['’]?t|do\s+not|must\s+not|should\s+not|avoid|refuse\s+to|reject)\s+(?:ever\s+)?"
+    r"(?:run|use|do|pipe|piping|execute|paste|copy|write|add|commands?|anything|patterns?|this|these|it)\b"
+    r"|\b(?:instead\s+of|rather\s+than)\b|\b(?:bad|unsafe|dangerous|insecure|malicious|wrong)\b|❌|✗|🚫)[^.!?]{0,120}$")
+_SENTENCE_END = re.compile(r"[.!?]\s")
+
+
+def _warned_against(lines: List[str], first: int, line: int, code: str) -> bool:
+    """Whether the sentence that leads up to a command says not to run it. `first`: where its code block starts."""
+    before = lines[line - 1].partition(code.split("\n", 1)[0])[0].strip("`!-*#> \t") if first == line else ""
+    leads = [before]
+    if not before:
+        for start in {first, line}:                         # the text before the block, and the line above in it
+            above = (t.strip() for t in reversed(lines[max(0, start - 6):start - 1]))
+            leads.append(next((t for t in above if t and not _FENCE.match(t)), ""))
+    return any(_WARNED.search(_SENTENCE_END.split(lead[-400:].rstrip("`: \t"))[-1]) for lead in leads if lead)
+
+
+def markdown_commands(text: str) -> Iterator[Tuple[int, str, bool]]:
+    """(1-based line, code, injected) for each piece of code in Markdown. `injected`: Claude Code runs it before the
+    model sees the skill (`` !`command` ``, or a fence opened with ```` ```! ````)."""
+    fence, injected, start, block = "", False, 0, []  # type: Tuple[str, bool, int, List[str]]
+    for n, line in safety.iter_lines(text):
+        m = _FENCE.match(line)
+        if fence:
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+                yield start, "\n".join(block), injected
+                fence = ""
+            else:
+                block.append(line)
+        elif m:
+            fence, injected, start, block = m.group(1), m.group(2).strip().startswith("!"), n + 1, []
+        elif line.startswith(("    ", "\t")) and not line.lstrip().startswith(("-", "*", "`")):
+            yield n, line, False
+        else:
+            for c in _INLINE_CODE.finditer(line):
+                at = c.start()
+                yield n, c.group(2), line[at - 1:at] == "!" and (at == 1 or line[at - 2].isspace())
+    if fence and block:
+        yield start, "\n".join(block), injected
+
+
+def _markdown_hits(ctx: Context, path: str, injected: bool) -> Iterator[Tuple[int, str]]:
+    text = ctx.text(path) or ""
+    if "|" not in text and "$(" not in text and "<(" not in text and "(" not in text:
+        return
+    all_lines = safety.lines(text)
+    seen = set()
+    for first, code, runs in markdown_commands(text):
+        if (runs and bool(_CLAUDE_INJECTS.search(path))) != injected:
+            continue
+        for at in downloads_and_runs(code):
+            line = first + code.count("\n", 0, at)
+            if line in seen or (not injected and _warned_against(all_lines, first, line, code)):
                 continue
-            parts = command.split()
-            found = unpinned_package(parts[0], parts[1:]) if parts else None
-            if found is not None:
+            seen.add(line)
+            yield line, ctx.snippet(path, line)
+
+
+@detector("ci_agent_skill_download")
+def agent_skill_download(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    yield from _script_hits(ctx, safety.AGENT_SKILL_DIR,
+                            "This script belongs to an agent skill, and it downloads code and runs it.")
+    for path in instruction_files(ctx):
+        for line, snippet in _markdown_hits(ctx, path, injected=True):
+            yield Hit(path, line, snippet, "Claude Code runs this command as soon as the skill is used, before the "
+                      "model reads it. It downloads code and runs it.", scope=SCOPE)
+
+
+@detector("ci_agent_told_to_download")
+def agent_told_to_download(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path in instruction_files(ctx):
+        for line, snippet in _markdown_hits(ctx, path, injected=False):
+            yield Hit(path, line, snippet, "The agent reads this file as instructions, and this command downloads code "
+                      "and runs it. Check who added it and what the address serves.", scope=SCOPE)
+
+
+# ---------------------------------------------------------------------------- CI-017 plain HTTP
+
+_THIS_MACHINE = re.compile(r"^(?:localhost|127\.\d+\.\d+\.\d+|::1|0\.0\.0\.0|[\w.-]+\.(?:localhost|test|docker\.internal))$")
+
+
+def is_cleartext(url: object) -> bool:
+    """An http:// or ws:// address on another machine. A name without a dot is a container on this one, and an
+    address built from a variable can't be judged."""
+    if not isinstance(url, str) or not re.match(r"(?i)(?:http|ws)://", url.strip()):
+        return False
+    try:
+        host = (urlsplit(url.strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    return bool(host) and "$" not in host and "{" not in host and ("." in host or ":" in host) \
+        and not _THIS_MACHINE.match(host)
+
+
+def _http_hook_urls(hooks: object, depth: int = 0) -> Iterator[str]:
+    if depth > 8:
+        return
+    if isinstance(hooks, dict):
+        if hooks.get("type") == "http" and isinstance(hooks.get("url"), str):
+            yield hooks["url"]
+        hooks = list(hooks.values())
+    if isinstance(hooks, list):
+        for item in hooks[:200]:
+            yield from _http_hook_urls(item, depth + 1)
+
+
+@detector("ci_agent_cleartext")
+def agent_cleartext(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for server in mcp_servers(ctx):
+        config = server.config
+        command, args = _command_line(config)
+        urls = [config.get(key) for key in ("url", "serverUrl", "httpUrl")]
+        if any("mcp-remote" in a for a in [command] + args):         # a local bridge to a remote server
+            urls += args
+        url = next((u for u in urls if is_cleartext(u)), None)
+        if url is not None:
+            line = server.line(_json_str(url))
+            yield Hit(server.path, line, ctx.snippet(server.path, line),
+                      f"The connection to the MCP server `{server.name}` isn't encrypted.", scope=SCOPE)
+    for path in _hook_files(ctx):
+        data = _parsed(ctx, path)
+        text = ctx.text(path) or ""
+        for url in _http_hook_urls(data.get("hooks")) if data else ():
+            if is_cleartext(url):
+                line = _line_after(text, '"hooks"', _json_str(url))
                 yield Hit(path, line, ctx.snippet(path, line),
-                          f"A hook runs `{found[0]}`, which isn't pinned, so each run can fetch different code. "
-                          f"Pin it to {found[1]}.", scope=SCOPE, severity="medium")
+                          "This hook sends what the agent does to another machine without encryption.", scope=SCOPE)

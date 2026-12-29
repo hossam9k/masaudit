@@ -179,7 +179,7 @@ Book: [§15.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/06
 
 ## CI-013: Committed agent settings let it run commands without asking
 
-Remove the setting from the committed file. Allow specific commands instead (`Bash(./gradlew test)`), and leave broader choices to each developer's own settings.local.json, which isn't committed.
+Remove the setting from the committed file. Allow specific commands instead (`Bash(./gradlew test)`), in a skill's `allowed-tools` too, and leave broader choices to each developer's own settings.local.json, which isn't committed.
 
 ```json
 {
@@ -193,7 +193,7 @@ Verify: Open the agent in the repository and ask it to run a command the allow l
 
 Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)
 
-## CI-014: Committed agent hook downloads and runs code
+## CI-014: Committed agent hook or setting downloads and runs code
 
 Commit the hook's script into the repository and run that file, or pin the tool to an exact version. Never pipe a download into a shell from a hook.
 
@@ -205,6 +205,36 @@ Commit the hook's script into the repository and run that file, or pin the tool 
 }
 ```
 
-Verify: Read each `command` in the hooks block: it runs a file in the repository or a pinned tool, and fetches nothing to execute.
+Verify: Read each `command` in the agent's settings, hooks, and MCP servers: it runs a file in the repository or a pinned tool, and fetches nothing to execute.
+
+Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)
+
+## CI-015: Agent skill downloads and runs code
+
+Put the code the skill needs in the skill's folder, at a version you've read. If it needs a tool, download a fixed version, compare its checksum, and only then run it.
+
+```bash
+curl -fsSLo tool.tgz "https://example.com/tool-1.2.3.tgz"
+echo "$EXPECTED_SHA256  tool.tgz" | shasum -a 256 -c - || exit 1
+tar -xzf tool.tgz
+```
+
+Verify: Search the skill's folder for `curl`, `wget`, and `irm`: none of them feeds a shell, `eval`, or `exec`.
+
+Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)
+
+## CI-017: MCP server or agent hook is reached over plain HTTP
+
+Use the server's `https://` address. If it has none, run it on your own machine or reach it through an encrypted tunnel.
+
+```json
+{
+  "mcpServers": {
+    "tickets": { "type": "http", "url": "https://mcp.example.com/mcp" }
+  }
+}
+```
+
+Verify: Search the MCP and hook settings for `http://` and `ws://`: only `localhost` addresses are left.
 
 Book: [§15.9](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#159-ai-coding-agents-in-your-repository)

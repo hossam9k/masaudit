@@ -1,0 +1,5 @@
+{
+  "mcpAllowlist": [
+    "github:get_issue"
+  ]
+}

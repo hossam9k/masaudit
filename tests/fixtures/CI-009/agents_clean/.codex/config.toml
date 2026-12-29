@@ -1,0 +1,7 @@
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp@1.0.31"]
+
+[other.context7]
+command = "npx"
+args = ["-y", "thing"]
