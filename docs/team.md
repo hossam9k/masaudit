@@ -65,7 +65,7 @@ baseline = .masaudit-baseline.json
 Or pass it with `--baseline`, or with the Action's `baseline` input:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.13.0
+- uses: hossam9k/masaudit@<commit-sha> # v0.13.1
   with:
     app-type: banking
     baseline: .masaudit-baseline.json
