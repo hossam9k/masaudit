@@ -416,8 +416,9 @@ _PIN_CONST = re.compile(r"\bforResource\s*:|\bSHA256\b|\bsha256\b|CC_SHA256|\bSH
 _DEFAULT_HANDLING = re.compile(r"\.performDefaultHandling\b|NSURLSessionAuthChallengePerformDefaultHandling")
 
 
-# `if NCCertificate.shared.checkTrustedChallenge(challenge)`: the decision is made in another function.
-_ASKS_HELPER = re.compile(r"\b(?:if|guard)\b[^{}\n]{0,200}?\b([A-Za-z_]\w{0,80})\s{0,9}\(\s{0,9}(?:\w{1,80}\s{0,9}:\s{0,9})?"
+# `if NCCertificate.shared.checkTrustedChallenge(challenge)`: the decision is made in another function. The condition
+# may have a clause on each line.
+_ASKS_HELPER = re.compile(r"\b(?:if|guard)\b[^{}]{0,400}?\b([A-Za-z_]\w{0,80})\s{0,9}\(\s{0,9}(?:\w{1,80}\s{0,9}:\s{0,9})?"
                           r"(?:challenge|\w{0,80}[tT]rust)\b")
 _COMPARES_CERT = re.compile(r"SecCertificateCopyData|SecTrustCopyCertificateChain|SecTrustGetCertificateAtIndex")
 

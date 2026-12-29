@@ -3,6 +3,11 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+- A certificate handler that asks another function in the project is read when the condition spans several lines too
+  (IOS-004).
+
 ## 0.13.1 — 2026-12-29
 
 **Fewer false alarms, measured on 18 more apps masaudit had never seen.** Rules 2.9.1, still 228 rules. Of the sampled

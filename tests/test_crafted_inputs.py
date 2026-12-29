@@ -210,6 +210,8 @@ CASES = [  # (rule, files, Android project, time before the fix)
                  + "".join(f"func a{i}(x: Int) {{ }}\n" for i in range(N // 25))}, False, "new"),
     ("IOS-004", {"App/A.swift": "func f(didReceive c: URLAuthenticationChallenge) {\n" + rep("if ") + "a" * N
                  + "\nd(.useCredential, URLCredential(trust: t)); d(.performDefaultHandling, nil)\n}\n"}, False, "new"),
+    ("IOS-004", {"App/A.swift": "func f(didReceive c: URLAuthenticationChallenge) {\n" + rep("if " + "a" * 78 + "\n")
+                 + "d(.useCredential, URLCredential(trust: t)); d(.performDefaultHandling, nil)\n}\n"}, False, "new"),
     ("AND-012", {K: "".join(f'val w{i} = WebView(c)\nw{i}.addJavascriptInterface(o, "x")\n' for i in range(N // 55))},
      True, "new"),
     ("AND-012", {K: rep('w.addJavascriptInterface(o, "x")\n') + rep("= a ")}, True, "new"),
