@@ -3,6 +3,12 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+- `--format text` wraps its lines to the terminal's width, as the default summary does. In a pipe or a file, lines stay
+  whole.
+- The *Fix plan for your AI assistant* no longer turns *Notes* into tasks. They're information, and have their own section.
+
 ## 0.14.0 — 2026-12-29
 
 **Ratings that fit the app.** Rules 2.10.0, still 228 rules. In benchmark rounds 6 to 8, reviewers agreed with most
