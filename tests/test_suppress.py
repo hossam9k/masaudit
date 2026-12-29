@@ -304,21 +304,21 @@ class BaselineReasonsAndExpiry(unittest.TestCase):
 
 class BaselineSafety(unittest.TestCase):
     """What must never turn a new finding into an accepted one, or lose what a baseline file says."""
-    SECRET = 'val apiSecret = "%s"\n'
+    SOURCE = 'val apiSecret = "%s"\n'
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.join(self.tmp.name, "p")
         os.makedirs(os.path.join(self.root, "app/src/main/java"))
         _write(os.path.join(self.root, "app/build.gradle"), "plugins { id 'com.android.application' }\n")
-        self.secret("q8Zt5vLp2XwRk9NdA1")
+        self.write_source("q8Zt5vLp2XwRk9NdA1")
         self.base = os.path.join(self.root, ".masaudit-baseline.json")
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def secret(self, value, name="A.kt"):
-        _write(os.path.join(self.root, "app/src/main/java", name), self.SECRET % value)
+    def write_source(self, value, name="A.kt"):
+        _write(os.path.join(self.root, "app/src/main/java", name), self.SOURCE % value)
 
     def scan(self, *argv):
         out = os.path.join(self.tmp.name, "r.json")
@@ -331,7 +331,7 @@ class BaselineSafety(unittest.TestCase):
     def test_a_new_secret_in_the_same_place_is_a_new_finding(self):
         self.scan("--update-baseline")
         self.assertEqual(self.statuses(self.scan("--baseline", self.base)[2]), ["baselined"])
-        self.secret("q8ZtMm7Yc3TfHb6PsE")               # masked, the two lines read the same
+        self.write_source("q8ZtMm7Yc3TfHb6PsE")               # masked, the two lines read the same
         self.assertEqual(self.statuses(self.scan("--baseline", self.base)[2]), ["open"])
 
     def test_a_baseline_from_schema_3_still_matches_a_masked_line(self):
@@ -351,7 +351,7 @@ class BaselineSafety(unittest.TestCase):
         self.scan("--update-baseline")
         before = json.loads(_read(self.base))["findings"]
         os.remove(os.path.join(self.root, "app/src/main/java/A.kt"))
-        self.secret("Zk4Wn8Jd2QxVb7RmT5", "B.kt")
+        self.write_source("Zk4Wn8Jd2QxVb7RmT5", "B.kt")
         _code, _err, data = self.scan("--prune-baseline")
         after = json.loads(_read(self.base))["findings"]
         self.assertLess(set(after), set(before))
