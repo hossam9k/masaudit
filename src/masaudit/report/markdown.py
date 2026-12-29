@@ -350,7 +350,7 @@ def _residual_section(result) -> List[str]:
 
 
 def _fix_plan_section(result) -> List[str]:
-    items = sorted((f for f in open_findings(result.findings) if f.bucket in ACTIONABLE + ("check-by-hand", "notes")),
+    items = sorted((f for f in open_findings(result.findings) if f.bucket in ACTIONABLE + ("check-by-hand",)),
                    key=sort_key)
     out = ["## Fix plan for your AI assistant", ""]
     if not items:

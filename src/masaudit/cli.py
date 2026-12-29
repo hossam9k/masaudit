@@ -720,7 +720,8 @@ def _main(args) -> int:
         elif args.format == "sarif":
             text = sarif.render(result, include_not_needed=args.sarif_include_not_needed)
         else:
-            text = terminal.render(result, report_path=None, color=color and not args.output)
+            text = terminal.render(result, report_path=None, color=color and not args.output,
+                                   width=terminal.window_width(sys.stdout) if not args.output else None)
         if args.output:
             _write_file(args.output, text, root)
             sys.stderr.write(f"Wrote {args.output}\n")

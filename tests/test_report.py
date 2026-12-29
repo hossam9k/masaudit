@@ -195,6 +195,14 @@ class SoftBuckets(unittest.TestCase):
         self.assertEqual({x["rule_id"]: x["kind"] for x in data["findings"]}["AND-048"], "hardening")
         self.assertRegex(terminal.render(res), r"Check by hand: +1 .*\n  Hardening: +1 ")
 
+    def test_fix_plan_leaves_out_notes(self):
+        note = rule("AND-020", severity="info")
+        md = markdown.render(result([f(note), f(self.real)], [*self.rules, note]))
+        self.assertIn("AND-020", md.split("## Notes")[1].split("\n## ")[0])
+        plan = md.split("## Fix plan for your AI assistant")[1]
+        self.assertIn(self.real.id, plan)
+        self.assertNotIn("AND-020", plan)
+
     def test_sarif_never_above_low(self):
         from masaudit.report import sarif
         res = result([f(self.absent), f(self.manual), f(self.real)], self.rules)
