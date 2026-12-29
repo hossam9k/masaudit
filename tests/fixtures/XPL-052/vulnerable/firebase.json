@@ -1,0 +1,2 @@
+{"firestore": {"rules": "firestore.rules"}, "storage": {"rules": "storage.rules"},
+ "database": [{"target": "main", "rules": "backend/chat-rules.json"}]}

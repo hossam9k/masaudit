@@ -6,9 +6,43 @@ their own version (`rules_version`), shown in every report.
 ## 0.13.0 — 2026-12-29
 
 **Harder to stall, harder to fool, and fewer false alarms.** Rules 2.9.0, still 219 rules. Some findings appear, disappear,
-or change level; a baseline from 0.12.1 keeps matching. Measured on 18 apps masaudit had never seen, before the fixes
+or change level. A baseline from 0.12.1 keeps matching: checked on 238 projects, 1,940 findings. Measured on 18 apps masaudit had never seen, before the fixes
 here: 26% of the sampled app-code findings in the fix lists were false alarms, about the same as before. 21 of the 28
 false alarms found are fixed in this version. See [the benchmark](docs/benchmark.md#round-6-0121-and-its-next-changes-on-18-more-apps).
+
+**What you may notice when you update:**
+
+- **A `masaudit:ignore` comment after code covers only its own line.** Before, it also hid a finding on the next line. A
+  comment alone on its line still covers the line below. The report names every comment this affects.
+- **`--update-baseline` refuses a baseline file it can't read** (exit code 2). Before, it wrote a new one over it, and the
+  reasons in the old one were lost.
+- **`--output report.sarif` and `report.json` now pick their format from the name**, unless you pass `--format`.
+- **GitHub code scanning closes and reopens some alerts once:** the ones on a line that holds a masked secret, or a line
+  too long to show whole.
+
+**Accepted findings stay honest:**
+
+- **A new secret in place of an accepted one is a new finding.** The report masks both, so before they looked the same and
+  the new one passed as accepted.
+- **`--prune-baseline` (new)** removes entries whose finding is gone and accepts nothing new. `--update-baseline` now says how
+  many findings it accepted, by severity.
+- **`baseline = …` in `.masaudit.ini` (new)** uses the baseline in every scan. A baseline or a settings file that is there but
+  not used is named in the report.
+
+**More weaknesses found:**
+
+- **Certificate checks turned off through a library (IOS-004, critical):** Alamofire, AFNetworking, Starscream, SwiftNIO,
+  Network.framework, and a check whose answer nobody reads. On Android (AND-004, AND-005), a check that catches the error and
+  carries on; in Flutter (FLT-001), `SecureSocket`.
+- **Secrets in the app's own files (XPL-001, critical):** `Info.plist`, JSON in `assets` or `res/raw`, `.xcconfig` values, and a
+  dotenv file a Flutter app bundles. New kinds: Supabase, SendGrid, GitLab, npm, Shopify, and database addresses with a
+  password. A secret compiled in by `buildConfigField` is found too (XPL-003).
+- **More hardcoded keys (XPL-011):** a constant from another file, and keys for SQLCipher, Realm, Hive, MMKV, CommonCrypto, and
+  JWT signing.
+- **App Transport Security turned off in XcodeGen or Tuist** (IOS-001).
+@@MORE@@
+
+**Everything else:**
 
 - **No crafted file can hang the scan:** six rules could take minutes or hours on a file made for it (CI-012, IOS-009,
   AND-076, AND-020, IOS-022, XPL-031). CI now tries 48 such files on every rule.

@@ -77,14 +77,14 @@
     },
     {
       "id": "IOS-004",
-      "title": "A server-trust handler accepts certificates without validating them",
+      "title": "The app accepts server certificates without validating them",
       "platform": "ios",
       "severity": "critical",
       "profiles": [
         "L1"
       ],
-      "why": "The authentication-challenge handler returns .useCredential for the server's trust without calling SecTrustEvaluateWithError. An attacker on the network can present any certificate, even a self-signed one, and read or change all traffic.",
-      "fix": "Validate the chain with SecTrustEvaluateWithError before anything else, cancel the challenge when it fails, and only then compare pins. If you don't pin, return .performDefaultHandling.",
+      "why": "The code accepts the server's certificate without checking it: a challenge handler that returns .useCredential without SecTrustEvaluateWithError, or a library setting such as Alamofire's DisabledTrustEvaluator. An attacker on the network can present any certificate, even a self-signed one, and read or change all traffic.",
+      "fix": "Validate the chain with SecTrustEvaluateWithError before anything else, cancel the challenge when it fails, and only then compare pins. Remove library settings that turn the check off. If you don't pin, return .performDefaultHandling.",
       "verify": "Route the app through a proxy whose CA the device does not trust (mitmproxy, §22.3) and confirm every request fails with a TLS error.",
       "effort": "hours",
       "book": "§8.10",
@@ -1213,6 +1213,33 @@
       "not_needed_reason": "Book §8.8: outside banking, health, identity, and apps that handle card numbers, strict TLS plus Certificate Transparency monitoring is a reasonable position, and pinning adds operational risk. In a point-of-sale app, the payment SDK or the terminal owns the connections that carry card data.",
       "confidence": "manual",
       "detector": "ios_unpinned_host"
+    },
+    {
+      "id": "IOS-048",
+      "title": "Web view host check accepts look-alike domains",
+      "platform": "ios",
+      "severity": "high",
+      "profiles": [
+        "L1"
+      ],
+      "why": "`host.hasSuffix(\"bank.com\")` is also true for evilbank.com, and `contains` is true for bank.com.evil.example. Anyone can register such a domain, and its page then runs inside your app, next to its bridges and cookies.",
+      "fix": "Compare the parsed host with a list of exact hosts. To accept every subdomain, test `host == \"bank.com\" || host.hasSuffix(\".bank.com\")`, with the leading dot.",
+      "verify": "Call the check with `https://evilbank.com/` and `https://bank.com.evil.example/`, using your own domain, and confirm both are refused.",
+      "effort": "minutes",
+      "book": "§16.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content",
+      "maswe": "MASWE-0035",
+      "masvs": "MASVS-PLATFORM-2",
+      "mastg": [
+        "MASTG-TEST-0332",
+        "MASTG-BEST-0034"
+      ],
+      "fix_code": {
+        "lang": "swift",
+        "code": "let allowedHosts: Set<String> = [\"www.example.com\", \"help.example.com\"]\n\nfunc webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,\n             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {\n    let url = action.request.url\n    let trusted = url?.scheme == \"https\" && allowedHosts.contains(url?.host?.lowercased() ?? \"\")\n    decisionHandler(trusted ? .allow : .cancel)\n}"
+      },
+      "confidence": "medium",
+      "detector": "ios_webview_weak_host"
     }
   ]
 }

@@ -1,0 +1,12 @@
+name: Bank
+targets:
+  Bank:
+    type: application
+    platform: iOS
+    info:
+      path: Bank/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          # NSAllowsArbitraryLoads: true
+          NSAllowsArbitraryLoads: false
+          NSAllowsLocalNetworking: true

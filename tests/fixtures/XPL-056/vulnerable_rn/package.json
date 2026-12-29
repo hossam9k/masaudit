@@ -1,0 +1,1 @@
+{"name": "app", "dependencies": {"react-native": "0.80.0", "@sentry/react-native": "7.0.0"}}

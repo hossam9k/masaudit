@@ -1,0 +1,3 @@
+android { defaultConfig {
+    buildConfigField "String", "PAY_KEY", "\"q8Zt5vLp2XwRk9Nd\""
+} }

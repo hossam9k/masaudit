@@ -1,0 +1,14 @@
+name: label
+inputs:
+  text: { required: true }
+  number: { required: true }
+  color: { default: red }
+runs:
+  using: composite
+  steps:
+    - run: echo "${{ github.event.pull_request.title }}"
+      shell: bash
+    - run: |
+        echo "issue ${{ inputs.number }} ${{ inputs.color }}"
+        echo "${{ inputs.text }}"
+      shell: bash

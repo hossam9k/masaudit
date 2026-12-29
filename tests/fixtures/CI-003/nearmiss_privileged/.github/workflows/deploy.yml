@@ -1,0 +1,17 @@
+name: Deploy
+on:
+  workflow_run:
+    workflows: [Release checks]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  never-a-pull-request:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}

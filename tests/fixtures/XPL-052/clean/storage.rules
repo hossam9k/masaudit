@@ -1,0 +1,7 @@
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /avatars/{file} { allow read; }
+    match /{fileName} { allow read: if true; }
+    match /users/{uid}/{all=**} { allow read, write: if request.auth.uid == uid; }
+  }
+}

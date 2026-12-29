@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+android {
+    signingConfigs {
+        release {
+            if (hasKeys) {
+                storeFile file("release.jks")
+                storePassword "hunter2"
+                keyPassword 'hunter2'
+            }
+        }
+    }
+}
+android.signingConfigs.play.storePassword = 'hunter3'

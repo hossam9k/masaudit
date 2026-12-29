@@ -143,12 +143,19 @@
  "AND-004/vulnerable_conditions": {
   "AND-004": 2
  },
+ "AND-004/vulnerable_expression": {
+  "AND-004": 1
+ },
  "AND-005/clean": {},
+ "AND-005/clean_delegates": {},
  "AND-005/vulnerable": {
   "AND-005": 5
  },
  "AND-005/vulnerable_insecure_factory": {
   "AND-005": 1
+ },
+ "AND-005/vulnerable_swallowed": {
+  "AND-005": 4
  },
  "AND-006/clean": {},
  "AND-006/clean_protocols": {},
@@ -383,6 +390,7 @@
   "AND-046": 1,
   "AND-048": 1
  },
+ "AND-014/nearmiss_exact_or_dotted": {},
  "AND-014/vulnerable": {
   "AND-014": 3
  },
@@ -392,6 +400,9 @@
   "AND-045": 1,
   "AND-046": 1,
   "AND-048": 1
+ },
+ "AND-014/vulnerable_weak_host": {
+  "AND-014": 4
  },
  "AND-015/clean": {
   "AND-045": 1,
@@ -405,6 +416,11 @@
   "XPL-040": 1
  },
  "AND-015/clean_app_permission": {
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
+ },
+ "AND-015/clean_declared_permission": {
   "AND-045": 1,
   "AND-046": 1,
   "AND-048": 1
@@ -431,6 +447,12 @@
   "XPL-040": 1
  },
  "AND-015/clean_wear_config": {
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
+ },
+ "AND-015/undeclared_permission": {
+  "AND-015": 2,
   "AND-045": 1,
   "AND-046": 1,
   "AND-048": 1
@@ -608,6 +630,7 @@
   "XPL-040": 1
  },
  "AND-020/clean_values_without_text": {},
+ "AND-020/clean_where": {},
  "AND-020/from_variable": {
   "AND-020": 1
  },
@@ -622,6 +645,9 @@
  },
  "AND-020/vulnerable_own_getter": {
   "AND-020": 5
+ },
+ "AND-020/vulnerable_provider_segment": {
+  "AND-020": 1
  },
  "AND-020/vulnerable_provider_uri": {
   "AND-020": 1
@@ -647,6 +673,9 @@
  },
  "AND-020/vulnerable_values": {
   "AND-020": 4
+ },
+ "AND-020/vulnerable_where": {
+  "AND-020": 6
  },
  "AND-021/clean": {
   "AND-027": 1,
@@ -964,6 +993,7 @@
   "AND-030": 2
  },
  "AND-031/clean": {},
+ "AND-031/clean_resources_only": {},
  "AND-031/nearmiss_own_apk": {
   "AND-045": 1,
   "AND-046": 1,
@@ -971,6 +1001,9 @@
  },
  "AND-031/vulnerable": {
   "AND-031": 2
+ },
+ "AND-031/vulnerable_other_package": {
+  "AND-031": 3
  },
  "AND-032/clean": {},
  "AND-032/clean_dead_code": {},
@@ -1834,6 +1867,9 @@
  "AND-075/clean": {
   "AND-059": 1
  },
+ "AND-075/nearmiss_routes_by_host": {
+  "AND-059": 1
+ },
  "AND-075/vulnerable": {
   "AND-059": 2,
   "AND-075": 2
@@ -1842,9 +1878,44 @@
   "AND-059": 1,
   "AND-075": 1
  },
+ "AND-075/vulnerable_weak_host": {
+  "AND-059": 1,
+  "AND-075": 3
+ },
  "AND-076/clean": {},
  "AND-076/vulnerable": {
   "AND-076": 4
+ },
+ "AND-077/clean": {
+  "AND-027": 1
+ },
+ "AND-077/clean_script_plugin": {
+  "AND-027": 1
+ },
+ "AND-077/vulnerable": {
+  "AND-077": 2
+ },
+ "AND-078/clean": {},
+ "AND-078/clean_not_exported": {
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
+ },
+ "AND-078/vulnerable": {
+  "AND-078": 5
+ },
+ "AND-078/vulnerable_exported": {
+  "AND-015": 1,
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1,
+  "AND-078": 1
+ },
+ "AND-079/clean": {
+  "AND-014": 1
+ },
+ "AND-079/vulnerable": {
+  "AND-079": 5
  },
  "CI-001/clean": {
   "CI-005": 1
@@ -1879,7 +1950,19 @@
   "CI-003": 5,
   "CI-005": 4
  },
+ "CI-003/mustfire_issue_comment": {
+  "CI-002": 1,
+  "CI-003": 7,
+  "CI-005": 5
+ },
+ "CI-003/mustfire_workflow_run": {
+  "CI-003": 7,
+  "CI-005": 7
+ },
  "CI-003/nearmiss": {},
+ "CI-003/nearmiss_privileged": {
+  "CI-005": 8
+ },
  "CI-003/own_folder": {
   "CI-003": 4,
   "CI-005": 2
@@ -1888,6 +1971,7 @@
   "CI-003": 2
  },
  "CI-004/clean": {},
+ "CI-004/clean_scripts": {},
  "CI-004/mustfire": {
   "CI-002": 1,
   "CI-003": 1,
@@ -1899,6 +1983,9 @@
  },
  "CI-004/vulnerable": {
   "CI-004": 3
+ },
+ "CI-004/vulnerable_scripts": {
+  "CI-004": 4
  },
  "CI-005/clean": {},
  "CI-005/info_gradle_push": {
@@ -1923,6 +2010,10 @@
  "CI-006/mustfire": {
   "CI-006": 4
  },
+ "CI-006/mustfire_gradle_password": {
+  "AND-027": 1,
+  "CI-006": 4
+ },
  "CI-006/mustfire_password_env": {
   "CI-006": 1
  },
@@ -1931,6 +2022,9 @@
  },
  "CI-006/nearmiss": {
   "CI-006": 2
+ },
+ "CI-006/nearmiss_gradle_password": {
+  "AND-027": 1
  },
  "CI-006/nearmiss_test_certificate": {
   "CI-006": 2
@@ -2047,11 +2141,15 @@
  },
  "FLT-001/clean": {},
  "FLT-001/nearmiss_pinned_callback": {},
+ "FLT-001/nearmiss_probe": {},
  "FLT-001/nearmiss_static_pin_check": {},
  "FLT-001/vulnerable": {
   "FLT-001": 4
  },
  "FLT-001/vulnerable_legacy_adapter": {
+  "FLT-001": 2
+ },
+ "FLT-001/vulnerable_socket": {
   "FLT-001": 2
  },
  "FLT-001/vulnerable_static_and_closure": {
@@ -2164,6 +2262,7 @@
   "XPL-039": 2,
   "XPL-040": 2
  },
+ "IOS-001/clean_generators": {},
  "IOS-001/vulnerable": {
   "IOS-001": 3,
   "IOS-019": 1,
@@ -2192,6 +2291,9 @@
   "XPL-038": 2,
   "XPL-039": 2,
   "XPL-040": 2
+ },
+ "IOS-001/vulnerable_generators": {
+  "IOS-001": 2
  },
  "IOS-002/clean": {},
  "IOS-002/clean_onion": {},
@@ -2224,6 +2326,7 @@
   "XPL-039": 1,
   "XPL-040": 1
  },
+ "IOS-004/clean_libraries": {},
  "IOS-004/vulnerable": {
   "IOS-004": 4
  },
@@ -2240,6 +2343,9 @@
   "XPL-038": 1,
   "XPL-039": 1,
   "XPL-040": 1
+ },
+ "IOS-004/vulnerable_libraries": {
+  "IOS-004": 8
  },
  "IOS-005/clean": {},
  "IOS-005/clean_tofu": {},
@@ -3559,6 +3665,10 @@
  "IOS-047/vulnerable": {
   "IOS-047": 2
  },
+ "IOS-048/clean": {},
+ "IOS-048/vulnerable": {
+  "IOS-048": 5
+ },
  "KMP-001/clean": {},
  "KMP-001/nearmiss_intent_named_api": {},
  "KMP-001/vulnerable": {
@@ -3711,8 +3821,12 @@
   "RN-008": 1
  },
  "RN-009/clean": {},
+ "RN-009/nearmiss_dotted_host": {},
  "RN-009/vulnerable": {
   "RN-009": 5
+ },
+ "RN-009/vulnerable_weak_host": {
+  "RN-009": 2
  },
  "RN-010/clean": {},
  "RN-010/vulnerable": {
@@ -3864,6 +3978,17 @@
   "RN-020": 4,
   "XPL-042": 1
  },
+ "XPL-001/bundled_config": {
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1,
+  "XPL-001": 9
+ },
+ "XPL-001/bundled_config_clean": {
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
+ },
  "XPL-001/clean": {},
  "XPL-001/res_values": {
   "XPL-001": 2
@@ -3907,6 +4032,9 @@
  "XPL-003/clean": {},
  "XPL-003/debug": {
   "XPL-003": 1
+ },
+ "XPL-003/gradle": {
+  "XPL-003": 3
  },
  "XPL-003/passwords": {
   "XPL-003": 3
@@ -4049,6 +4177,14 @@
   "XPL-010": 13
  },
  "XPL-011/clean": {},
+ "XPL-011/more_calls": {
+  "XPL-011": 12
+ },
+ "XPL-011/more_calls_clean": {
+  "AND-045": 1,
+  "AND-046": 1,
+  "AND-048": 1
+ },
  "XPL-011/rn_clean": {},
  "XPL-011/rn_vulnerable": {
   "RN-013": 1,
@@ -4143,6 +4279,7 @@
   "XPL-001": 1
  },
  "XPL-019/vulnerable": {
+  "XPL-001": 1,
   "XPL-019": 4
  },
  "XPL-020/clean": {},
@@ -4750,5 +4887,40 @@
  "XPL-051/clean": {},
  "XPL-051/vulnerable": {
   "XPL-051": 4
+ },
+ "XPL-052/clean": {},
+ "XPL-052/signed_in": {
+  "XPL-052": 4
+ },
+ "XPL-052/vulnerable": {
+  "XPL-052": 3
+ },
+ "XPL-052/vulnerable_variants": {
+  "XPL-052": 5
+ },
+ "XPL-053/clean": {},
+ "XPL-053/vulnerable": {
+  "XPL-053": 14
+ },
+ "XPL-054/clean": {},
+ "XPL-054/own_pages_only": {
+  "XPL-054": 1
+ },
+ "XPL-054/vulnerable": {
+  "XPL-054": 9
+ },
+ "XPL-055/clean": {},
+ "XPL-055/vulnerable": {
+  "CI-007": 1,
+  "CI-008": 2,
+  "XPL-055": 9
+ },
+ "XPL-056/clean": {},
+ "XPL-056/clean_rn": {},
+ "XPL-056/vulnerable": {
+  "XPL-056": 4
+ },
+ "XPL-056/vulnerable_rn": {
+  "XPL-056": 1
  }
 }

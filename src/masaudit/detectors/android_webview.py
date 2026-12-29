@@ -16,6 +16,7 @@ from masaudit.detectors.android_code import (
 from masaudit.detectors.android_project import (
     _class_index, _code_files, _debug_flags, _debug_only, _exposed, _hit, _manifests, _sdk_value,
 )
+from masaudit.detectors.cross_code import WeakHostTest, lets_matching_host_through, weak_host_tests
 from masaudit.model import Rule
 from masaudit.parsers import manifest
 from masaudit.textscan import text_memo
@@ -115,15 +116,14 @@ _URL_SOURCE = re.compile(
     r"|getExtras\(\)\s*\.\s*getString\s*\("
 )
 _LOAD_URL = re.compile(r"\.loadUrl\s*\(")
-_STRING_ASSIGN = re.compile(r"(?:\bval|\bvar|\bString)\s+(\w+)\s*(?::\s*String\??\s*)?=\s*([^;\n]*)")
+_STRING_ASSIGN = re.compile(r"(?:\bval|\bvar|\bString|\bUri)\s+(\w+)\s*(?::\s*(?:String|Uri)\??\s*)?=\s*([^;\n]*)")
 _URL_CHECK = re.compile(r"\bsanitize\w*\s*\(|\b\w*[Aa]llow\w*\s*\(|\bisSafe\w*\s*\(|\bisTrusted\w*\s*\(")
 
 
 @detector("android_webview_untrusted_url")
 def webview_untrusted_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path, _code, blank in _code_files(ctx, "loadUrl"):
-        if re.search(r"\.host\b|getHost\s*\(", blank):
-            continue          # the file inspects the host: assume an allowlist check
+    for path, code, blank in _code_files(ctx, "loadUrl"):
+        inspects_host = bool(re.search(r"\.host\b|getHost\s*\(", blank))
         tainted = {m.group(1) for m in _STRING_ASSIGN.finditer(blank)
                    if _URL_SOURCE.search(m.group(2)) and not _URL_CHECK.search(m.group(2))}
         for m in _sites(_LOAD_URL.finditer(blank)):
@@ -133,11 +133,21 @@ def webview_untrusted_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
             first = blank[spans[0][0]:spans[0][1]]
             name = re.fullmatch(r"\s*(\w+)\s*(?:!!|\.toString\(\))?\s*", first)
             if (_URL_SOURCE.search(first) and not _URL_CHECK.search(first)) or (name and name.group(1) in tainted):
+                lo, _hi, _fn = _function_at(blank, m.start())
+                weak = weak_host_tests(code, blank, lo, m.start())
+                if inspects_host and not weak:
+                    continue          # the file inspects the host: assume an allowlist check
                 if not _exposed(ctx, path, blank, m.start(), "a WebView loads an intent URL"):
                     continue
                 line = ctx.line_of(blank, m.start())
-                yield _hit(ctx, path, line,
+                yield _hit(ctx, path, line, _weak_host_message(ctx, blank, weak[0], "The WebView loads a URL that came "
+                                                               "from an intent or deep link") if weak else
                            "The WebView loads a URL that came from an intent or deep link, with no host check.")
+
+
+def _weak_host_message(ctx: Context, blank: str, weak: WeakHostTest, what: str) -> str:
+    return (f"{what}, and the check on line {ctx.line_of(blank, weak.start)} also accepts look-alike domains such as "
+            f"{weak.example}.")
 
 
 _LOAD_CALL = re.compile(r"(?<![\w$])(?P<fn>loadUrl|loadDataWithBaseURL)\s*\(")
@@ -264,7 +274,7 @@ def _js_files(ctx: Context) -> List[str]:
 
 @detector("android_webview_no_url_check")
 def webview_no_url_check(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path, _code, blank in _code_files(ctx, "shouldOverrideUrlLoading"):
+    for path, code, blank in _code_files(ctx, "shouldOverrideUrlLoading"):
         reported: Set[str] = set()          # one finding per class (the two overloads are one client)
         for m in _sites(_OVERRIDE_URL.finditer(blank)):
             head = blank[max(0, m.start() - 60):m.start()]
@@ -282,16 +292,21 @@ def webview_no_url_check(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 if not body.strip() and end >= 0:            # `=` ends the line; the value is on the next one
                     nxt = blank.find("\n", end + 1)
                     body = blank[end + 1:nxt if nxt >= 0 else len(blank)]
+                    start = end + 1
                 returns = [body]
             else:
                 start = close + 1 + after.end() - 1
-                body = blank[start:_match(blank, start, "{", "}") + 1]
+                close = _match(blank, start, "{", "}")
+                body = blank[start:close + 1]
                 returns = [r.group(1) for r in _RETURN.finditer(body)]
-            if not returns or _URL_INSPECT.search(body):
+            if not returns:
+                continue
+            weak = _lets_look_alikes_in(code, blank, start, start + len(body), returns)
+            if weak is None and _URL_INSPECT.search(body):
                 continue
             values = {re.sub(r"\s+", "", r) for r in returns}
             loads_itself = bool(re.search(r"\.\s*loadUrl\s*\(", body))
-            if not (values <= {"false"} or re.fullmatch(r"super\.shouldOverrideUrlLoading\(.*\)", "".join(values))
+            if weak is None and not (values <= {"false"} or re.fullmatch(r"super\.shouldOverrideUrlLoading\(.*\)", "".join(values))
                     or (values <= {"true"} and loads_itself)):
                 continue
             cls = _class_at(blank, m.start())
@@ -302,9 +317,29 @@ def webview_no_url_check(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if not js:
                 continue          # without JavaScript, a page the WebView navigates to can do much less
             reported.add(cls)
+            if weak is not None:
+                yield _hit(ctx, path, ctx.line_of(blank, weak.start), _weak_host_message(
+                    ctx, blank, weak, "shouldOverrideUrlLoading decides which pages this WebView may open"))
+                continue
             yield _hit(ctx, path, ctx.line_of(blank, m.start()),
                        "shouldOverrideUrlLoading lets the WebView open every URL without checking its host or scheme, "
                        "so a link or redirect can load any site into a WebView that runs JavaScript.")
+
+
+_STAYS, _LEAVES = re.compile(r"\breturn\s+false\b|^\s*false\b"), re.compile(r"\breturn\s+true\b|^\s*true\b")
+# `return !host.endsWith("bank.com")`, `return !(url.scheme == "https" && host.endsWith("bank.com"))`.
+_RETURNS_TEST = re.compile(r"(?:\breturn|^\s*=?)\s*!\s*(?:\([^;{}|]{0,300})?$")
+
+
+def _lets_look_alikes_in(code: str, blank: str, start: int, end: int, returns: List[str]) -> Optional[WeakHostTest]:
+    """The host test through which shouldOverrideUrlLoading keeps a look-alike domain in the WebView (it returns
+    false for the hosts that pass, and true for the rest)."""
+    for w in weak_host_tests(code, blank, start, end):
+        before = blank[max(start, w.start - 400):w.start]
+        if (len(returns) == 1 and _RETURNS_TEST.search(before)
+                or lets_matching_host_through(blank, w, start, end, _STAYS, _LEAVES)):
+            return w
+    return None
 
 
 _SAFE_BROWSING_OFF = re.compile(r"\bsetSafeBrowsingEnabled\s*\(\s*(?:[\w.]+\s*,\s*)?false\s*\)"
@@ -419,3 +454,88 @@ def _default_file_access(ctx: Context) -> Iterator[Hit]:
                            "This WebView runs JavaScript and loads whatever URL the user types, and file access is on "
                            f"by default (targetSdk {target}), so a file:// URL can open the app's private files.",
                            severity="medium")
+
+
+# ---------------------------------------------------------------------------- intent: links
+
+_PARSE_URI = re.compile(r"\bIntent\s*\.\s*parseUri\s*\(")
+_START_ACTIVITY = re.compile(r"\bstartActivit(?:y|yForResult|yIfNeeded|ies)\s*\(|\.\s*launch\s*\(")
+_STARTED_HERE = re.compile(r"(?:\bstartActivit(?:y|yForResult|yIfNeeded)|\.\s*launch)\s*\(\s*(?:\w+\s*,\s*)?$")
+_ASSIGNED_TO = re.compile(r"(\w+)\s*(?::\s*Intent\??\s*)?=\s*(?:try\s*\{\s*)?$")
+_BROWSABLE = re.compile(r"\bCATEGORY_BROWSABLE\b")
+_NO_COMPONENT = re.compile(r"\bsetComponent\s*\(\s*null\s*\)|\bcomponent\s*=\s*null\b")
+_NO_SELECTOR = re.compile(r"\bsetSelector\s*\(\s*null\s*\)|\bselector\s*=\s*null\b")
+# The code picks the target itself: a sanitizer, a fixed or listed package, or a component it sets.
+_TARGET_CHECKED = re.compile(r"\bIntentSanitizer\b|\b\w*(?:[sS]aniti[sz]e|[hH]arden|[aA]llowed|[aA]llow[lL]ist|[wW]hitelist"
+                             r"|[tT]rusted)\w*|(?:`package`|\.\s*package\b|\bgetPackage\s*\(\s*\))\s*(?:[!=]=(?!\s*null)|!?in\b|\.\s*equals)"
+                             r"|\b(?:equals|contains)\s*\(\s*\w+\s*\.\s*(?:getPackage\s*\(|`?package`?\s*\))"
+                             r"|\bsetClass(?:Name)?\s*\(|\bsetComponent\s*\((?!\s*null)|\bcomponent\s*=(?![=\s]*null)")
+# Where a web page's link reaches app code.
+_WEB_LINK_CALLBACK = {"shouldOverrideUrlLoading", "onCreateWindow", "shouldInterceptRequest", "onPageStarted"}
+
+
+@detector("android_webview_intent_uri")
+def webview_intent_uri(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, _code, blank in _code_files(ctx, "parseUri", "Intent"):
+        tainted = {m.group(1) for m in _STRING_ASSIGN.finditer(blank) if _URL_SOURCE.search(m.group(2))}
+        for m in _sites(_PARSE_URI.finditer(blank)):
+            spans = _args(blank, m.end() - 1)
+            if not spans:
+                continue
+            lo, hi, fn = _function_at(blank, m.start())
+            if hi - lo > _MAX_FUNCTION or not _starts_parsed(blank, m, lo, hi):
+                continue
+            missing = text_memo(blank, ("intent_uri_checks", lo), lambda b=blank[lo:hi]: _missing_checks(b))
+            if not missing or _debug_only(ctx, blank, m.start()):
+                continue
+            first = blank[spans[0][0]:spans[0][1]]
+            name = re.fullmatch(r"\s*(\w+)\s*(?:!!|\.\s*toString\s*\(\s*\))?\s*", first)
+            if fn in _WEB_LINK_CALLBACK or (fn and _called_from_link(blank, fn)):
+                source = "a link in the web page"
+            elif _URL_SOURCE.search(first) or (name and name.group(1) in tainted):
+                if not _exposed(ctx, path, blank, m.start(), "an Intent parsed from another app's text is started"):
+                    continue
+                source = "text another app sent"
+            else:
+                continue
+            yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                       f"The app starts an Intent that {source} describes, and {', '.join(missing)}, so the sender picks "
+                       "which screen opens and with what data, including screens you don't export.")
+
+
+_MAX_FUNCTION = 20_000
+
+
+def _missing_checks(body: str) -> List[str]:
+    """What the function leaves out before it starts a parsed Intent; nothing when it checks the target some other way."""
+    if _TARGET_CHECKED.search(body):
+        return []
+    return [what for what, rx in (("CATEGORY_BROWSABLE isn't added", _BROWSABLE),
+                                  ("the component isn't cleared", _NO_COMPONENT),
+                                  ("the selector isn't cleared", _NO_SELECTOR)) if not rx.search(body)]
+
+
+def _starts_parsed(blank: str, m: "re.Match[str]", lo: int, hi: int) -> bool:
+    """The Intent parsed at `m` is started in this function: inside the call, chained, or through its variable."""
+    if _STARTED_HERE.search(blank, max(lo, m.start() - 200), m.start()):
+        return True
+    held = _ASSIGNED_TO.search(blank, max(lo, m.start() - 200), m.start())
+    close = _match(blank, m.end() - 1, "(", ")")
+    if not held:                                  # Intent.parseUri(url, 0).also { startActivity(it) }
+        chained = re.compile(r"\s*\??\.\s*(?:let|also|run|apply)\s*(\{)").match(blank, close + 1)
+        return bool(chained and _START_ACTIVITY.search(
+            blank, chained.end(), min(hi, _match(blank, chained.start(1), "{", "}"))))
+    name = re.compile(r"\s*" + re.escape(held.group(1)) + r"\s*(?:!!)?\s*[,)]")
+    return any(name.match(blank, s.end()) for s in _START_ACTIVITY.finditer(blank, close, hi))
+
+
+def _called_from_link(blank: str, fn: str) -> bool:
+    """shouldOverrideUrlLoading, in this file, calls the function that parses the link."""
+    def callers() -> Set[str]:
+        out: Set[str] = set()
+        for o in _sites(_OVERRIDE_URL.finditer(blank)):
+            brace = blank.find("{", o.end(), o.end() + 400)
+            if brace >= 0:
+                out |= set(re.findall(r"(\w+)\s*\(", blank[brace:min(_match(blank, brace, "{", "}"), brace + _MAX_FUNCTION)]))
+        return out
+    return fn in text_memo(blank, ("called_from_link",), callers)

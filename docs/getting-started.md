@@ -83,7 +83,7 @@ Top fixes:
      android/app/build.gradle.kts:17 (AND-002)
   2. [critical] WebView ignores TLS certificate errors
      .../WalletApi.kt:40 (AND-004)
-  3. [critical] pull_request_target workflow checks out the pull request's code
+  3. [critical] Workflow with secrets checks out the pull request's code
      .github/workflows/release.yml:10 (CI-003)
 
 Couldn't decide 1 thing; see Residual risk in the report.

@@ -23,6 +23,7 @@ from masaudit.detectors.android_project import (
 )
 from masaudit.model import Rule
 from masaudit.parsers import gradle, manifest, proguard, xmlsafe
+from masaudit.textscan import matches_in
 
 
 # ---------------------------------------------------------------------------- build
@@ -497,6 +498,60 @@ def v1_signing_only(ctx: Context, rule: Rule) -> Iterable[Hit]:
                         yield _hit(ctx, path, ctx.line_of(code, idx),
                                    f"The {cfg.name} signing config turns off APK Signature Scheme v2 and doesn't "
                                    "turn on v3, so the APK relies on the v1 (JAR) scheme.")
+
+
+# What a `signingConfig` is set to: `signingConfigs.debug`, `signingConfigs.getByName("release")`,
+# `signingConfigs["debug"]`.
+_SIGNING_CONFIG = re.compile(r"\bsigningConfigs\s{0,20}(?:\.\s{0,20}(?:getByName|findByName|named|maybeCreate|getAt)\s{0,20}\(\s{0,20}"
+                             r"[\"'](?P<a>\w+)[\"']|\.\s{0,20}(?P<b>\w+)|\[\s{0,20}[\"'](?P<c>\w+)[\"'])")
+_SIGNING_SET = re.compile(r"(?<![\w.])(?:signingConfig\b(?!\s{0,20}\.)|setSigningConfig\s{0,20}\()")
+# The release build type's signing set from outside its block: `buildTypes.release.signingConfig = ...`.
+_RELEASE_SIGNED_ELSEWHERE = re.compile(
+    r"\b(?:release|getByName\(\s{0,20}[\"']release[\"']\s{0,20}\)|\[\s{0,20}[\"']release[\"']\s{0,20}\])\s{0,20}\.\s{0,20}signingConfig\b"
+    r"(?!\s{0,20}=?\s{0,20}(?:android\s{0,20}\.\s{0,20})?signingConfigs\s{0,20}\.\s{0,20}debug\b)")
+
+
+def _release_signed_elsewhere(ctx: Context) -> bool:
+    """A line outside the release block, or a script or convention plugin, picks a config other than debug."""
+    def find() -> bool:
+        for path in ctx.files(".gradle", ".kts", ".kt"):
+            if "signingConfig" not in (ctx.text(path) or ""):
+                continue
+            code = ctx.code(path) or ""
+            if _RELEASE_SIGNED_ELSEWHERE.search(code):
+                return True
+            if path.rsplit("/", 1)[-1] not in BUILD_FILES and _SIGNING_SET.search(code) and any(
+                    (m.group("a") or m.group("b") or m.group("c")) != "debug" for m in _SIGNING_CONFIG.finditer(code)):
+                return True
+        return False
+    return ctx.memo("release_signed_elsewhere", find)
+
+
+@detector("android_release_debug_signed")
+def release_debug_signed(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, code, blank in _build_files(ctx):
+        if "signingConfigs" not in blank:
+            continue
+        reach = -1
+        for block in gradle.blocks_named_within(code, blank, "buildTypes", "release"):
+            if block.start < reach:
+                continue                      # inside a release block already read
+            reach = block.body_end
+            sets = matches_in(code, _SIGNING_SET, block.body_start, block.body_end)
+            picks = [(m.start(), m.group("a") or m.group("b") or m.group("c"))
+                     for m in matches_in(code, _SIGNING_CONFIG, block.body_start, block.body_end)]
+            # Another config, or a value from somewhere else, in the same block: the debug key is the fallback for a
+            # computer without the keystore.
+            if not picks or any(name != "debug" for _at, name in picks) or len(sets) != 1:
+                continue
+            before = blank[block.body_start:sets[0].start()]
+            if before.count("{") > before.count("}") or re.search(r"\bif\b[^\n]{0,300}$", before[-320:]):
+                continue                      # only under a condition, such as "no keystore on this computer"
+            value = code[sets[0].end():picks[0][0]]
+            if re.fullmatch(r"\s{0,40}[=(]?\s{0,40}(?:android\s{0,20}\.\s{0,20})?", value) and not _release_signed_elsewhere(ctx):
+                yield _hit(ctx, path, ctx.line_of(code, sets[0].start()),
+                           "The release build type is signed with the debug key, unless your build server signs the app "
+                           "again.")
 
 
 _DEBUG_TREE = re.compile(r"\bplant\s*\(\s*(?:new\s+)?(?:Timber\s*\.\s*)?(?P<cls>\w*DebugTree|\w+)\s*\(")

@@ -425,6 +425,8 @@ class Job:
     uses: Optional[Scalar] = None        # reusable workflow call
     steps: List[Step] = field(default_factory=list)
     if_: Optional[Scalar] = None         # the job's `if:` condition
+    needs: List[str] = field(default_factory=list)      # the jobs it waits for
+    body: Map = field(default_factory=Map)              # everything written under the job
 
 
 @dataclass
@@ -473,6 +475,8 @@ def parse_workflow(text: str) -> Optional[Workflow]:
                 job.uses = _scalar(body.get("uses"))
                 job.if_ = _scalar(body.get("if"))
                 job.steps = _steps(body.get("steps"))
+                job.needs = _names(body.get("needs"))
+                job.body = body
             jobs.append(job)
     return Workflow(doc=doc, triggers=triggers, permissions=perms, permissions_line=perms_line,
                     jobs=jobs, jobs_line=jobs_line, input_types=_input_types(on))
@@ -480,6 +484,19 @@ def parse_workflow(text: str) -> Optional[Workflow]:
 
 def _scalar(node: Optional[Node]) -> Optional[Scalar]:
     return node if isinstance(node, Scalar) and node.strip() else None
+
+
+def _names(node: Optional[Node]) -> List[str]:
+    """`needs: build` or `needs: [build, test]` as a list."""
+    items = node if isinstance(node, Seq) else [node]
+    return [str(item).strip() for item in items if isinstance(item, Scalar) and item.strip()]
+
+
+def started_by(wf: Workflow) -> List[str]:
+    """The workflow names listed under `on: workflow_run: workflows:`."""
+    on, _ = _get(wf.doc, "on", "true", "True")
+    spec = on.get("workflow_run") if isinstance(on, Map) else None
+    return _names(spec.get("workflows")) if isinstance(spec, Map) else []
 
 
 def _input_types(on: Optional[Node]) -> Dict[str, List[str]]:

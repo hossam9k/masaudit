@@ -81,7 +81,7 @@ Open findings (fix before release or fix soon) in shipping code and CI. "Apps" i
 | AND-072 | App requests fraud-relevant permissions | 6 | 6 | 100% |
 | CI-001 | Action is pinned to a tag or branch, not a commit SHA | 440 | 12 | 100% of 62 sampled |
 | CI-002 | Workflow token permissions are not restricted | 76 | 11 | 100% of 24 sampled |
-| CI-003 | pull_request_target workflow checks out the pull request's code | 2 | 2 | 100% |
+| CI-003 | Workflow with secrets checks out the pull request's code | 2 | 2 | 100% |
 | CI-004 | Untrusted event text is pasted into a run script | 6 | 1 | 100% |
 | CI-005 | actions/checkout leaves the job token on disk | 159 | 15 | 100% of 42 sampled |
 | CI-006 | Signing key or signing password is committed to the repository | 2 | 2 | 100% |

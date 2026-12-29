@@ -14,13 +14,14 @@ from __future__ import annotations
 import os
 import re
 import stat
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from masaudit import safety
 from masaudit.context import Context, Hit, detector
 from masaudit.model import SEVERITY_RANK, Rule
-from masaudit.parsers import workflows
+from masaudit.parsers import gradle, workflows
 from masaudit.parsers.workflows import Job, Scalar, Step, Workflow
+from masaudit.textscan import enclosed
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 
@@ -332,9 +333,201 @@ def _stops_forks(step: Step) -> bool:
     return bool(step.if_ and FORK_TEST.search(step.if_) and step.run is not None and FAILS_JOB.search(step.run))
 
 
+# `workflow_run` and `issue_comment` run on the default branch, with its secrets, whoever opened the pull request.
+# What names the pull request's code there: a commit (a fork's too), or a branch, which is looked up in this repository.
+RUN_COMMIT = re.compile(r"github\.event\.workflow_run\.(?:head_sha|head_commit\.id|head_repository\.)|refs/pull/")
+RUN_BRANCH = re.compile(r"github\.event\.workflow_run\.(?:head_branch|pull_requests\b)")
+COMMENT_COMMIT = re.compile(r"refs/pull/|\bsteps\.[\w-]{1,100}\.outputs\.(?:pr_)?head_(?:sha|ref)\b")
+FETCHES_PR = re.compile(r"\bgh\s+pr\s+checkout\b|\bgit\s+(?:fetch|pull)\b[^\n]{0,300}?\bpull/[^/\n]{1,200}/(?:head|merge)\b")
+RUN_REPO = r"github\.event\.workflow_run\.head_repository\."
+RUN_SAME_REPO = re.compile(
+    RUN_REPO + r"(?:full_name\s*==\s*(?:github\.repository\b|'[^'\n]+')|fork\s*==\s*false|"
+    r"id\s*==\s*github\.repository_id|owner\.login\s*==\s*(?:github\.repository_owner|'[^'\n]+'))|"
+    r"(?:github\.repository|'[^'\n]{1,200}')\s*==\s*" + RUN_REPO + r"full_name|!\s*" + RUN_REPO + r"fork\b")
+RUN_EVENT = re.compile(r"github\.event\.workflow_run\.event\s*(==|!=)\s*'(\w+)'")
+EVENT_NAME = re.compile(r"github\.event_name\s*==\s*'(\w+)'")
+PR_EVENTS = {"pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment"}
+# A check on who commented: the author's role, a named person, or a lookup of their permission or team.
+PERSON = r"github\.(?:actor|triggering_actor|event\.(?:comment\.user|sender)\.login)"
+CHECKS_PERSON = re.compile(
+    PERSON + r"\s*==(?!\s*github\.event\.issue\b)|'\s*==\s*" + PERSON + r"|\bcontains\([^\n]{0,300}?,\s*" + PERSON + r"\s*\)|"
+    r"getCollaboratorPermissionLevel|getMembershipForUserInOrg|checkMembershipForUser|checkCollaborator\b|"
+    r"collaborators/[^\s]{1,200}/permission|(?:user|actor)s?-permissions?\b|(?:teams?|org)-member", re.IGNORECASE)
+TRUSTED_ROLE = re.compile(r"\b(?:OWNER|MEMBER|COLLABORATOR)\b")
+SECRET_USED = re.compile(r"\bsecrets\s*(?:\.\s*(?!GITHUB_TOKEN\b)\w|\[)|\(\s*secrets\s*\)", re.IGNORECASE)
+REFUSED = " This version of `actions/checkout` refuses a fork's code here, so only a branch of this repository gets in."
+MAX_LOOKUPS = 50                        # needed jobs followed, and folders told apart, for one job
+
+
+def _checks_person(text: str) -> bool:
+    return bool(CHECKS_PERSON.search(text) or ("author_association" in text and TRUSTED_ROLE.search(text)))
+
+
+def _step_checks_person(step: Step) -> bool:
+    script = step.with_.get("script")
+    parts = (step.if_, step.uses, step.run, script if isinstance(script, Scalar) else None)
+    return any(part is not None and _checks_person(str(part)) for part in parts)
+
+
+def _checking_jobs(wf: Workflow) -> Dict[str, Tuple[Job, bool]]:
+    """Job id -> the job, and whether its condition or a step checks who commented."""
+    return {j.id: (j, bool(j.if_ and _checks_person(j.if_)) or any(map(_step_checks_person, j.steps))) for j in wf.jobs}
+
+
+def _needed_job_checks_person(by_id: Dict[str, Tuple[Job, bool]], job: Job) -> bool:
+    """A job this one waits for checks who commented."""
+    todo = list(job.needs)
+    seen: Set[str] = set()
+    while todo and len(seen) < MAX_LOOKUPS:
+        needed, checks = by_id.get(todo.pop(), (None, False))
+        if needed is None or needed.id in seen:
+            continue
+        if checks:
+            return True
+        seen.add(needed.id)
+        todo.extend(needed.needs)
+    return False
+
+
+def _uses_secret(node: object, known: Dict[int, bool]) -> bool:
+    """Whether a value anywhere under `node` reads a secret other than the job token. `known` holds the answers for
+    the nodes of one file, as aliases make many jobs share a node."""
+    if id(node) not in known:
+        if isinstance(node, Scalar):
+            known[id(node)] = SECRET_USED.search(node) is not None
+        else:
+            inside = list(node.values()) if isinstance(node, dict) else node if isinstance(node, list) else []
+            known[id(node)] = any([_uses_secret(child, known) for child in inside])
+    return known[id(node)]
+
+
+def _can_write(permissions: object) -> bool:
+    """Whether `permissions:` leaves the job token a write scope. Absent, the repository's default may."""
+    if isinstance(permissions, dict):
+        return any(str(value).strip() == "write" for value in permissions.values())
+    return str(permissions).strip() != "read-all"
+
+
+def _worth_stealing(wf: Workflow, job: Job, known: Dict[int, bool]) -> bool:
+    permissions = job.permissions if job.permissions is not None else wf.permissions
+    return _can_write(permissions) or _uses_secret(job.body, known) or _uses_secret(wf.doc.get("env"), known)
+
+
+def _never_after_pull_request(ctx: Context, wf: Workflow) -> bool:
+    """Every workflow that starts this one is in the repository, and none of them runs for pull requests."""
+    def by_name() -> Dict[str, List[Workflow]]:
+        out: Dict[str, List[Workflow]] = {}
+        for path, other in _workflows(ctx):
+            name = other.doc.get("name")
+            out.setdefault(str(name).strip() if isinstance(name, Scalar) and name.strip() else path, []).append(other)
+        return out
+    names = workflows.started_by(wf)
+    known = ctx.memo("ci:workflows_by_name", by_name)
+    return bool(names) and all(n in known and not any(PR_EVENTS & set(w.triggers) for w in known[n]) for n in names)
+
+
+def _runs_for_pull_requests(condition: str, trigger: str) -> bool:
+    """False when an `if:` limits the job or step to other events than a pull request's."""
+    names = EVENT_NAME.findall(condition)
+    if names and trigger not in names:
+        return False
+    if trigger != "workflow_run":
+        return True
+    events = RUN_EVENT.findall(condition)
+    only = {event for op, event in events if op == "=="}
+    return not (("!=", "pull_request") in events or (only and not only & PR_EVENTS))
+
+
+def _refuses_forks(ctx: Context, path: str, step: Step) -> bool:
+    """`actions/checkout` v7, and the floating tags of older versions since July 2026, stop at a fork's commit in a
+    `pull_request_target`, or in a `workflow_run` that a pull request started, unless the step allows it."""
+    allowed = step.with_.get("allow-unsafe-pr-checkout")
+    if step.uses is None or (isinstance(allowed, Scalar) and allowed.strip().lower() != "false"):
+        return False
+    ref = str(step.uses).rpartition("@")[2].strip()
+    return bool(re.match(r"^v\d{1,4}$", ref)) or (_checkout_major(ctx, path, step.uses) or 0) >= 7
+
+
+def _pr_checkout(ctx: Context, path: str, step: Step, trigger: str) -> Optional[Tuple[int, str, str]]:
+    """(line, the script left after the checkout, why no fork's code arrives or "") when a step gets the pull
+    request's code."""
+    if _action_name(step.uses) == "actions/checkout":
+        for key in ("ref", "repository"):
+            value = step.with_.get(key)
+            if not isinstance(value, Scalar):
+                continue
+            line = step.with_.key_lines.get(key, step.line)
+            if trigger == "issue_comment":
+                if COMMENT_COMMIT.search(value):
+                    return line, "", ""
+            elif RUN_COMMIT.search(value) or RUN_COMMIT.search(str(step.with_.get("repository") or "")):
+                return line, "", REFUSED if _refuses_forks(ctx, path, step) else ""
+            elif RUN_BRANCH.search(value):
+                return line, "", (" The branch is looked up in this repository, so a fork's code isn't fetched, but a "
+                                  "collaborator's branch is.")
+    if step.run is not None:
+        script = str(step.run)
+        m = FETCHES_PR.search(script)
+        if m:
+            index = script.count("\n", 0, m.start())
+            return step.run.line_map[min(index, len(step.run.line_map) - 1)], script[m.end():], ""
+    return None
+
+
+def _privileged_checkouts(ctx: Context, path: str, wf: Workflow, trigger: str) -> Iterable[Hit]:
+    """A `workflow_run` or `issue_comment` job that checks out a pull request's code and then runs it."""
+    if trigger == "workflow_run" and _never_after_pull_request(ctx, wf):
+        return
+    known: Dict[int, bool] = {}
+    by_id = _checking_jobs(wf) if trigger == "issue_comment" else {}
+    for job in wf.jobs:
+        condition = str(job.if_ or "")
+        if not _runs_for_pull_requests(condition, trigger):
+            continue
+        checked: Optional[bool] = None        # who may start it: worked out at the first checkout
+        last_run: Dict[str, int] = {}         # folder of the checkout -> the last step that runs code from it
+        for i, step in enumerate(job.steps):
+            found = _pr_checkout(ctx, path, step, trigger)
+            if found is None or not _runs_for_pull_requests(str(step.if_ or ""), trigger):
+                continue
+            line, rest, own_code = found
+            folder = "" if rest else _own_folder(step)
+            if folder not in last_run:
+                if len(last_run) >= MAX_LOOKUPS:
+                    break
+                last_run[folder] = max((k for k, s in enumerate(job.steps) if k > i and _runs_checkout([s], folder)),
+                                       default=-1)
+            if last_run[folder] <= i and not _runs_checkout([Step(line, run=Scalar(rest))]):
+                continue
+            if checked is None:
+                if not _worth_stealing(wf, job, known):
+                    break                     # a read-only token and no secret: the code gains nothing
+                checked = (bool(RUN_SAME_REPO.search(condition)) if trigger == "workflow_run" else
+                           _checks_person(condition) or _needed_job_checks_person(by_id, job)
+                           or any(map(_step_checks_person, job.steps[:i])))
+            gate = str(step.if_ or "")
+            extra = own_code
+            if trigger == "workflow_run":
+                if checked or RUN_SAME_REPO.search(gate):
+                    extra = (" The job only runs for branches of this repository, so outsiders can't reach it; a "
+                             "collaborator's branch still runs with the secrets.")
+                message = ("This `workflow_run` job checks out the code of the pull request that started it, then runs "
+                           "it with your secrets or a write token.")
+            else:
+                if checked or _checks_person(gate):
+                    extra = (" The job checks who wrote the comment, so an outsider can't start it, but the code can "
+                             "change between the review and the checkout. Check out the commit that was reviewed.")
+                message = ("This `issue_comment` job checks out a pull request's code when somebody comments on it, "
+                           "then runs it with your secrets or a write token.")
+            yield _hit(ctx, path, line, message + extra, severity="medium" if extra else "")
+
+
 @detector("ci_prt_checkout")
 def prt_checkout(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, wf in _workflows(ctx):
+        for trigger in ("workflow_run", "issue_comment"):
+            if trigger in wf.triggers:
+                yield from _privileged_checkouts(ctx, path, wf, trigger)
         if "pull_request_target" not in wf.triggers:
             continue
         for job in wf.jobs:
@@ -353,6 +546,8 @@ def prt_checkout(ctx: Context, rule: Rule) -> Iterable[Hit]:
                         val = step.with_.get(key)
                         if isinstance(val, Scalar) and PR_HEAD.search(val):
                             line = step.with_.key_lines.get(key, step.line)
+                            if not gated and _refuses_forks(ctx, path, step):
+                                severity, extra = "medium", REFUSED
                             yield _hit(ctx, path, line,
                                        f"This `pull_request_target` job checks out the pull request's own code{then_runs}."
                                        + extra,
@@ -360,7 +555,7 @@ def prt_checkout(ctx: Context, rule: Rule) -> Iterable[Hit]:
                             break
                 if step.run is not None:
                     for idx, text in enumerate(str(step.run).split("\n")):
-                        if re.search(r"\bgh\s+pr\s+checkout\b", text) or (
+                        if FETCHES_PR.search(text) or (
                                 re.search(r"\bgit\s+(?:fetch|checkout|switch)\b", text) and PR_HEAD.search(text)):
                             line = step.run.line_map[min(idx, len(step.run.line_map) - 1)]
                             yield _hit(ctx, path, line,
@@ -370,7 +565,6 @@ def prt_checkout(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 # ---------------------------------------------------------------------------- CI-004
 
-EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 UNTRUSTED = re.compile(r"github\.event\.[A-Za-z0-9_.\-*\[\]'\"]+|github\.head_ref")
 # Fields an outsider can't fill with text: numbers, IDs, SHAs, timestamps, booleans, GitHub-built URLs.
 SAFE_TAIL = re.compile(
@@ -385,6 +579,12 @@ SAFE_LINK = re.compile(r"\._links\.[a-z_]+\.href$")
 STRUCTURED = re.compile(r"\.(?:full_name|login)$|\.repo\.name$")
 DISPATCH_INPUT = re.compile(r"^github\.event\.inputs(?:\.([A-Za-z0-9_-]+)|\[['\"]([A-Za-z0-9_-]+)['\"]\])$")
 FIXED_INPUT_TYPES = {"choice", "boolean", "number", "environment"}
+
+
+def _expressions(text: str) -> Iterator[Tuple[int, str]]:
+    """(offset, contents) of each `${{ ... }}`."""
+    for start, end in enclosed(text, "${{", "}}"):
+        yield start, text[start + 3:end - 2]
 
 
 def _classify(wf: Workflow, expr: str) -> Optional[Tuple[str, str]]:
@@ -404,27 +604,96 @@ def _classify(wf: Workflow, expr: str) -> Optional[Tuple[str, str]]:
     return ("", "text an outsider controls can become shell commands")
 
 
-@detector("ci_script_injection")
-def script_injection(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path, wf in _workflows(ctx):
+# `toJSON(...)` on its own is a complete JavaScript value; inside quotes or a template it isn't.
+AS_JSON = re.compile(r"\s*toJSON\(\s*[\w.*\[\]'-]+\s*\)\s*", re.IGNORECASE)
+INPUT = re.compile(r"(?<![\w.-])inputs(?:\.([A-Za-z0-9_-]+)|\[['\"]([A-Za-z0-9_-]+)['\"]\])")
+Tainted = Dict[str, Tuple[str, str]]              # an action's input -> (severity, the event text a workflow puts in it)
+
+
+def _worst(wf: Workflow, rule: Rule, expr: str) -> Optional[Tuple[int, str, str, str]]:
+    """(rank, severity, value, reason) of the most dangerous event text in one `${{ }}` expression."""
+    worst: Optional[Tuple[int, str, str, str]] = None
+    for m in UNTRUSTED.finditer(expr):
+        found = _classify(wf, m.group(0))
+        if found is not None:
+            rank = SEVERITY_RANK[found[0] or rule.severity]
+            if worst is None or rank < worst[0]:
+                worst = (rank, found[0], m.group(0), found[1])
+    return worst
+
+
+def _step_scripts(step: Step) -> Iterable[Tuple[Scalar, bool]]:
+    """(text, is JavaScript) of each script a step runs."""
+    if step.run is not None:
+        yield step.run, False
+    script = step.with_.get("script")
+    if _action_name(step.uses) == "actions/github-script" and isinstance(script, Scalar):
+        yield script, True
+
+
+def _injections(ctx: Context, rule: Rule, path: str, wf: Workflow, steps: Sequence[Step],
+                tainted: Optional[Tainted] = None) -> Iterable[Hit]:
+    for step in steps:
+        for script, js in _step_scripts(step):
+            for idx, text in enumerate(str(script).split("\n")):
+                worst: Optional[Tuple[int, str, str, str]] = None
+                for at, expr in _expressions(text):
+                    if js and AS_JSON.fullmatch(expr) and not _in_quotes(text, at):
+                        continue
+                    found = [_worst(wf, rule, expr)]
+                    for m in INPUT.finditer(expr) if tainted else ():
+                        source = tainted.get(m.group(1) or m.group(2)) if tainted else None
+                        if source:
+                            found.append((SEVERITY_RANK[source[0] or rule.severity], source[0], m.group(0),
+                                          f"a workflow in this repository fills it from `{source[1]}`"))
+                    for one in found:
+                        if one is not None and (worst is None or one[0] < worst[0]):
+                            worst = one
+                if worst:
+                    line = script.line_map[min(idx, len(script.line_map) - 1)]
+                    yield _hit(ctx, path, line, f"`{worst[2]}` is pasted into the script before it runs: "
+                                                f"{worst[3]}.", severity=worst[1])
+
+
+def _in_quotes(line: str, at: int) -> bool:
+    """Whether a quote or a template opened earlier on the line is still open at `at`."""
+    before = line[max(0, at - MAX_SCRIPT_LINE):at]
+    return any(before.count(quote) % 2 for quote in "'\"`")
+
+
+def _tainted_inputs(ctx: Context, rule: Rule) -> Dict[str, Tainted]:
+    """Folder of a local action -> its inputs that a workflow step fills with text an outsider writes."""
+    out: Dict[str, Tainted] = {}
+    for _path, wf in _workflows(ctx):
         for job in wf.jobs:
             for step in job.steps:
-                if step.run is None:
+                uses = str(step.uses or "").strip()
+                if not uses.startswith("./"):
                     continue
-                for idx, text in enumerate(str(step.run).split("\n")):
-                    worst: Optional[Tuple[int, str, str, str]] = None
-                    for expr in EXPR.finditer(text):
-                        for m in UNTRUSTED.finditer(expr.group(1)):
-                            found = _classify(wf, m.group(0))
-                            if found is None:
-                                continue
-                            rank = SEVERITY_RANK[found[0] or rule.severity]
-                            if worst is None or rank < worst[0]:
-                                worst = (rank, found[0], m.group(0), found[1])
-                    if worst:
-                        line = step.run.line_map[min(idx, len(step.run.line_map) - 1)]
-                        yield _hit(ctx, path, line, f"`{worst[2]}` is pasted into the script before it runs: "
-                                                    f"{worst[3]}.", severity=worst[1])
+                for name, value in step.with_.items():
+                    exprs = _expressions(value) if isinstance(value, Scalar) else ()
+                    for worst in (_worst(wf, rule, expr) for _at, expr in exprs):
+                        if worst and worst[1] != "info":
+                            out.setdefault(uses[2:].rstrip("/"), {}).setdefault(name, (worst[1], worst[2]))
+    return out
+
+
+@detector("ci_script_injection")
+def script_injection(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    input_types: Dict[str, List[str]] = {}
+    for path, wf in _workflows(ctx):
+        for name, types in wf.input_types.items():
+            input_types.setdefault(name, []).extend(types)
+        for job in wf.jobs:
+            yield from _injections(ctx, rule, path, wf, job.steps)
+    # A composite action's scripts run inside the workflow that calls it, with that workflow's event and token.
+    actions = [(path, workflows.parse_action(ctx.text(path) or "")) for path in _action_files(ctx)]
+    composite = [(path, action) for path, action in actions if action is not None and action.using == "composite"]
+    if composite:
+        tainted = _tainted_inputs(ctx, rule)
+        caller = Workflow(workflows.Map(), {}, None, 0, [], 0, input_types)
+        for path, action in composite:
+            yield from _injections(ctx, rule, path, caller, action.steps, tainted.get(path.rpartition("/")[0]))
 
 
 # ---------------------------------------------------------------------------- CI-005
@@ -507,7 +776,7 @@ def _checkout_major(ctx: Context, path: str, uses: Scalar) -> Optional[int]:
     """The checkout's major version: from the tag, or from a SHA pin's `# vN` comment (unverified)."""
     ref = str(uses).rpartition("@")[2].strip()
     if SHA40.match(ref):
-        lines = (ctx.text(path) or "").split("\n")
+        lines = ctx.memo(("ci:lines", path), lambda: (ctx.text(path) or "").split("\n"))   # once per file, not per step
         raw = lines[uses.line - 1] if 0 < uses.line <= len(lines) else ""
         m = VERSION_COMMENT.search(raw)
     else:
@@ -638,7 +907,8 @@ def _same_block(lines: List[str], n: int) -> List[str]:
 
 def _keystore_password(ctx: Context, base: str) -> str:
     """"literal" when a build file or workflow that names the keystore holds its password in the clear,
-    "external" when the password comes from the environment or CI secrets, "" when masaudit can't tell."""
+    "external" when the password comes from the environment or CI secrets, "" when masaudit can't tell or finds
+    only a template's placeholder or a comment."""
     found = set()
     for p in ctx.files(".gradle", ".kts", ".yml", ".yaml", ".sh", ".properties"):
         text = ctx.text(p) or ""
@@ -658,10 +928,13 @@ def _keystore_password(ctx: Context, base: str) -> str:
                     if EXTERNAL_VALUE.search(value):
                         found.add("external")
                     elif LITERAL_VALUE.match(value) and value.strip("\"'").lower() not in ("null", "none", ""):
-                        found.add("literal")
+                        text_value = value.strip("\"'")
+                        template = NOT_A_PASSWORD.fullmatch(text_value) and text_value != "android"
+                        in_comment = near.lstrip().startswith(("#", "//", "*"))
+                        found.add("unclear" if template or in_comment else "literal")
     if "literal" in found:
         return "literal"
-    return "external" if found else ""
+    return "external" if found == {"external"} else ""
 
 
 def _debug_keystore(ctx: Context, base: str) -> bool:
@@ -676,6 +949,73 @@ def _debug_keystore(ctx: Context, base: str) -> bool:
         if base in text and ANDROID_PASSWORD.search(text):
             return True
     return False
+
+
+# `storePassword = "x"`, `storePassword "x"`, `setStorePassword("x")`: the whole value is one literal.
+GRADLE_PASSWORD = re.compile(
+    r"(?<!\w)(?P<key>(?:set)?[sS]torePassword|(?:set)?[kK]eyPassword)(?:[ \t]*=\s{0,40}|[ \t]*\([ \t]*|[ \t]+)"
+    r"(?P<q>[\"'])(?P<value>[^\"'\n]{1,200})(?P=q)[ \t]*\)?[ \t]*(?=[;}\n]|$)")
+# `signingConfigs.release.` or `signingConfigs.getByName("release").` before the setting.
+CONFIG_PATH = re.compile(r"\bsigningConfigs\s?(?:\.\s?(\w{1,60})|\.\s?\w{1,30}\(\s?[\"'](\w{1,60})[\"']\s?\)|"
+                         r"\[\s?[\"'](\w{1,60})[\"']\s?\])\s?\.\s?$")
+# Android's public debug password, and what templates write where the password goes.
+NOT_A_PASSWORD = re.compile(r"(?:android|password|secret|change.?(?:me|it)|(?:your|my|the|enter|insert|replace|add)[\W_].*|"
+                            r"your\w*|my(?:store|key|pass)\w*|<.*|x+|\*+|\.+|todo.*|fixme.*|none|null|empty|dummy.*|example.*|"
+                            r"sample.*|fake.*|placeholder.*|(?:store|key)_?pass(?:word)?)", re.IGNORECASE)
+STORE_FILE = re.compile(r"\bstoreFile\b[^\n]{0,100}?[\"']([^\"'\n]{1,200})[\"']")
+SIGNING_BODY = 4000
+
+
+def _signing_config_of(code: str, blank: str, at: Sequence[int]) -> Iterator[Optional[Tuple[str, int, int]]]:
+    """(name, body start, body end) of the signing config that holds each offset, in one pass over the blocks."""
+    stack: List[Tuple[gradle.Block, Optional[gradle.Block]]] = []     # open blocks, each with the config it is in
+    blocks = gradle.blocks(code, blank)
+    k = 0
+    for offset in at:
+        while k < len(blocks) and blocks[k].start < offset:
+            block = blocks[k]
+            while stack and stack[-1][0].body_end <= block.start:
+                stack.pop()
+            parent, config = stack[-1] if stack else (None, None)
+            stack.append((block, config or (block if parent is not None and parent.name == "signingConfigs" else None)))
+            k += 1
+        while stack and stack[-1][0].body_end <= offset:
+            stack.pop()
+        inside = stack[-1][1] if stack else None
+        if inside is not None:
+            yield inside.name, inside.body_start, inside.body_end
+            continue
+        path = CONFIG_PATH.search(code, max(0, offset - 160), offset)
+        yield (path.group(1) or path.group(2) or path.group(3), offset, offset) if path else None
+
+
+def _gradle_passwords(ctx: Context) -> Iterable[Hit]:
+    """A signing password written as text in a Gradle file, one level below the rule's severity as the keystore isn't
+    there: one finding per signing config."""
+    committed = {name.rsplit("/", 1)[-1] for name in _all_names(ctx) if name.lower().endswith(KEY_FILE_SUFFIXES)}
+    for path in ctx.files(".gradle", ".kts"):
+        if "Password" not in (ctx.text(path) or ""):
+            continue
+        code, blank = ctx.code(path) or "", ctx.code(path, keep_strings=False) or ""
+        found = [m for m in GRADLE_PASSWORD.finditer(code)
+                 if blank.startswith(m.group("key"), m.start())             # not inside a string
+                 and not (m.group("q") == '"' and "$" in m.group("value"))    # not "$variable"
+                 and not NOT_A_PASSWORD.fullmatch(m.group("value").strip())]
+        reported = set()
+        for m, config in zip(found, _signing_config_of(code, blank, [m.start() for m in found])):
+            if config is None or DEBUG_WORD.search(config[0]) or config[:2] in reported:
+                continue
+            name, start, end = config
+            reported.add((name, start) if start < end else (name, m.start()))
+            store = STORE_FILE.search(code, start, min(end, start + SIGNING_BODY))
+            if store is not None and store.group(1).rsplit("/", 1)[-1] in committed:
+                continue                      # the finding for the keystore covers both
+            testers = NON_RELEASE_WORD.search(name) or TEST_WORD.search(name)
+            yield Hit(path, ctx.line_of(code, m.start()), f"{m.group('key')} …[masked]",
+                      f"The `{name}` signing config has its password written in the build file, so everyone who can read "
+                      "the repository has it. masaudit found no keystore for it in the repository, so a thief still "
+                      "needs that file." + (" By its name, it signs builds for testers." if testers else ""),
+                      severity="medium" if testers else "high")
 
 
 @detector("ci_signing_material")
@@ -698,17 +1038,18 @@ def signing_material(ctx: Context, rule: Rule) -> Iterable[Hit]:
         password = _keystore_password(ctx, base)
         kept_out = (" Its password is kept out of the repository (environment or CI secrets), but the keystore can "
                     "still be brute-forced offline.")
+        in_clear = " Its password is in the repository too." if password == "literal" else ""
         if NON_RELEASE_WORD.search(base.rsplit(".", 1)[0]):
             yield Hit(path, 0, base, f"`{base}` looks like a signing key for a non-release build (nightly, QA, "
                                      "beta). Anyone who has it can sign builds your testers install as you."
-                                     + (kept_out if password == "external" else ""),
+                                     + (kept_out if password == "external" else in_clear),
                       severity="medium" if password == "external" else "high")
             continue
         if password == "external":
             yield Hit(path, 0, base, f"`{base}` looks like a signing key or certificate with its private key."
                                      + kept_out, severity="high")
             continue
-        yield Hit(path, 0, base, f"`{base}` looks like a signing key or certificate with its private key.")
+        yield Hit(path, 0, base, f"`{base}` looks like a signing key or certificate with its private key." + in_clear)
     for path in ctx.files(".properties"):
         base = path.rsplit("/", 1)[-1]
         if base not in ("key.properties", "keystore.properties", "signing.properties", "gradle.properties"):
@@ -722,6 +1063,7 @@ def signing_material(ctx: Context, rule: Rule) -> Iterable[Hit]:
             # Short passwords escape the generic masker, so build the snippet ourselves.
             yield Hit(path, line, f"{m.group(1)}=…[masked]",
                       f"`{base}` holds a signing password in source control.")
+    yield from _gradle_passwords(ctx)
 
 
 # ---------------------------------------------------------------------------- CI-007

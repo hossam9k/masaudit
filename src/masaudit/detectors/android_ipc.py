@@ -163,6 +163,15 @@ _LINT_EXPORTED = {"service": "ExportedService", "receiver": "ExportedReceiver", 
                   "activity": "ExportedActivity", "activity-alias": "ExportedActivity"}
 
 
+def _never_declared(ctx: Context, perm: str, declared: Dict[str, str]) -> bool:
+    """A permission in the app's own namespace that no manifest declares, such as one with a typo: another app can
+    declare it and hold it. One from a library or another company may be declared there."""
+    own = next((i for i in ["${applicationId}", "${packageName}"] + _app_id_prefixes(ctx) if perm.startswith(i + ".")), "")
+    name = perm[len(own):]
+    return bool(own) and "${" not in name and name != ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" \
+        and not any(d.endswith(name) for d in declared)
+
+
 @detector("android_exported")
 def exported_components(ctx: Context, rule: Rule) -> Iterable[Hit]:
     declared = _declared_permissions(ctx)
@@ -221,13 +230,19 @@ def exported_components(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if perm_attrs:
                 strengths = set()
                 for perm in perm_attrs:
-                    if manifest.is_placeholder(perm):
+                    if _never_declared(ctx, (perm or "").strip(), declared):
+                        strengths.add("undeclared")
+                    elif manifest.is_placeholder(perm):
                         strengths.add("unknown")
                     else:
                         strengths.add(_permission_strength((perm or "").strip(), declared))
-                if strengths != {"weak"}:
+                if not strengths <= {"weak", "undeclared"}:
                     continue
                 msg = f"{name} is exported and protected only by a permission any app can request."
+                if "undeclared" in strengths:
+                    severity = "medium"       # the other app has to declare the permission first
+                    msg = (f"{name} is exported, and no manifest declares the permission that protects it "
+                           f"({perm_attrs[0]}). Another app can declare that name itself, and then use {name}.")
             elif sms:
                 msg = (f"The receiver {name} handles SMS_RECEIVED without android:permission="
                        "\"android.permission.BROADCAST_SMS\", so any app can send it fake text messages.")

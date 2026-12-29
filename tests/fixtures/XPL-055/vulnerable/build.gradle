@@ -1,0 +1,9 @@
+allprojects {
+    repositories {
+        maven { url "http://repo.acme-libs.com/releases" }
+        maven {
+            allowInsecureProtocol = true
+            url = uri("http://nexus.acme-libs.com/public")
+        }
+    }
+}

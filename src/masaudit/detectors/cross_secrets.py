@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import base64
 import itertools
 import os
 import re
-from typing import Iterable, Iterator, List, Optional, Pattern, Set, Tuple
+from collections import Counter
+from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Set, Tuple
 
 from masaudit import lexer, safety
 from masaudit.context import Context, Hit, detector
@@ -15,8 +17,9 @@ from masaudit.detectors import reactnative as rn
 from masaudit.detectors.cross_code import (
     APPLE, CODE, DART, JS, JVM, _DART_LITERAL_BYTES, _JS_ENC_PARSE, _LITERAL_BYTES, _args_of, _enclosing_function,
     _files_with, _hit_at, _hit_scope, _identifier_words, _js_crypto_sources, _js_hits, _js_test_path,
-    _literal_arg_callers, _mask_literals, _rn_js_set, _scan, _string_constant, _test_file, _var_is_literal, _words_of,
+    _literal_arg_callers, _mask_literals, _param_index, _rn_js_set, _scan, _string_constant, _test_file, _var_is_literal, _words_of,
 )
+from masaudit.detectors.secret_formats import looks_secret, secret_name
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, holds_any, text_memo
 
@@ -51,7 +54,73 @@ RESTRICTED: List[Tuple[Pattern[str], str]] = [
      "A GitHub token; it can read or change your repositories."),
     (re.compile(r"(?<![\w])xox[baprs]-[A-Za-z0-9-]{10,}"),
      "A Slack token; it can read or post to your workspace."),
+    (re.compile(r"(?<![\w])glpat-(?=[A-Za-z_\-]*\d)[A-Za-z0-9_\-]{20,100}"),
+     "A GitLab token; it can read or change your repositories."),
+    (re.compile(r"(?<![\w.])SG\.[A-Za-z0-9_\-]{16,64}\.[A-Za-z0-9_\-]{16,100}"),
+     "A SendGrid key; it can send email as you."),
+    (re.compile(r"(?<![\w])sb_secret_[A-Za-z0-9_\-]{20,100}"),
+     "A Supabase secret key; it passes every row-level security rule, so it can read and change all your data."),
+    (re.compile(r"(?<![\w])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])"), "An npm token; it can publish or read your packages."),
+    (re.compile(r"(?<![\w])shp(?:at|ss|ca)_[a-fA-F0-9]{32}(?![A-Za-z0-9])"),
+     "A Shopify token; it can read or change your store."),
 ]
+# A JSON Web Token; Supabase's own say in the payload which role they give.
+_JWT = re.compile(r"(?<![\w.-])eyJ[A-Za-z0-9_\-]{10,200}\.(eyJ[A-Za-z0-9_\-]{10,1000})\.[A-Za-z0-9_\-]{20,200}")
+_DATABASE_URL = re.compile(r"\b(mongodb(?:\+srv)?|postgres(?:ql)?|mysql|mariadb|rediss?|amqps?)://"
+                           r"([^\s:/@'\"`${}<>]{0,64}):([^\s:/@'\"`${}<>]{6,128})@([\w.-]{1,253})")
+_SECRET_WORDS = ("PRIVATE KEY", "AKIA", "ASIA", "sk-", "k_live_", "sq0csp-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_",
+                 "github_pat_", "xox", "glpat-", "SG.", "sb_secret_", "npm_", "shpat_", "shpss_", "shpca_", "eyJ",
+                 "mongodb", "postgres", "mysql://", "mariadb://", "redis", "amqp")
+
+
+def _service_role(token: str) -> bool:
+    """Does this Supabase JWT carry the service_role? Its sibling, the anon key, is meant to ship."""
+    try:
+        payload = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+    except ValueError:
+        return False
+    return re.search(rb'"role"\s*:\s*"service_role"', payload) is not None
+
+
+def _more_secrets(code: str) -> Iterator[Tuple[int, str, str]]:
+    """(offset, value, message) for the secrets a format alone doesn't show."""
+    for m in _JWT.finditer(code) if "eyJ" in code else ():
+        if _service_role(m.group(1)):
+            yield m.start(), m.group(0), ("A Supabase service_role key; it passes every row-level security rule, so it can "
+                                          "read and change all your data.")
+    for m in _DATABASE_URL.finditer(code) if "://" in code else ():
+        password, host = m.group(3), m.group(4).lower()
+        local = host in ("localhost", "host", "db") or re.match(r"(?:127|10|192\.168)\.", host)
+        if not local and "example" not in host and not _FAKE_VALUE.match(password) \
+                and not re.fullmatch(r"(?i)(?:my|the|db)?_?pass(?:word)?\d{0,3}|\*+|x+", password):
+            yield m.start(), password, "A database address with its password; anyone with the app can open the database."
+
+
+# Files that ship as they are: an iOS property list, and what sits in an app's assets, raw, or resources folder.
+_BUNDLED_TEXT = (".json", ".xml", ".properties", ".yml", ".yaml", ".toml")
+_PUBSPEC_ENV = re.compile(r"(?m)^[ \t]*-[ \t]*[\"']?([\w./-]{0,200}\.env[\w.-]{0,40})[\"']?[ \t]*(?:#.*)?$")
+
+
+def _bundled_config(ctx: Context) -> List[str]:
+    """Configuration that ends up inside the app: Info.plist and other property lists, JSON and the like in assets or
+    res/raw, an .xcconfig whose values a property list pulls in, and a dotenv file a Flutter pubspec lists as an asset."""
+    out = [p for p in ctx.files(".plist") if not p.endswith("GoogleService-Info.plist")]
+    out += [p for p in ctx.files(*_BUNDLED_TEXT) if _SHIPPED_DIR.search("/" + p) and not _LOTTIE.search(p)]
+    configs = ctx.files(".xcconfig")
+    if configs:
+        used = {name for p in ctx.files(".plist") for name in re.findall(r"\$\((\w{1,80})\)", ctx.text(p) or "")}
+        out += [p for p in configs if used and any(name in used for name in re.findall(r"(?m)^\s*(\w{1,80})", ctx.text(p) or ""))]
+    names = set(ctx.project.files)
+    for spec in ctx.files(name="pubspec.yaml"):
+        folder = spec.rpartition("/")[0]
+        for m in _PUBSPEC_ENV.finditer(ctx.text(spec) or ""):
+            path = f"{folder}/{m.group(1)}" if folder else m.group(1)
+            if path in names and not re.search(r"(?i)example|sample|template", path):
+                out.append(path)
+    return out
+
+
+_LOTTIE = re.compile(r"(?i)/(?:lottie|animations?)/")
 
 
 def _android_value_resources(ctx: Context) -> List[str]:
@@ -61,12 +130,19 @@ def _android_value_resources(ctx: Context) -> List[str]:
 
 @detector("xpl_restricted_secret")
 def restricted_secret(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path in ctx.files(*CODE) + _android_value_resources(ctx) + _rn_secret_files(ctx, config=True):
-        if not holds_any(ctx, path, ("PRIVATE KEY", "AKIA", "ASIA", "sk-", "k_live_", "sq0csp-", "ghp_", "gho_", "ghu_", "ghs_",
-                                     "ghr_", "github_pat_", "xox")):
+    paths = ctx.files(*CODE) + _android_value_resources(ctx) + _rn_secret_files(ctx, config=True) + _bundled_config(ctx)
+    for path in dict.fromkeys(paths):
+        if not holds_any(ctx, path, _SECRET_WORDS):
             continue
         code = ctx.code(path, keep_strings=True) or ""
+        if path.endswith(".xcconfig"):
+            code = re.sub(r"//[^\n]*", "", code)
         seen: Set[int] = set()
+        for at, value, message in _more_secrets(code):
+            line = ctx.line_of(code, at)
+            if line not in seen and not _placeholder(value):
+                seen.add(line)
+                yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value), message, _hit_scope(ctx, path, at))
         for regex, message in RESTRICTED:
             for m in regex.finditer(code):
                 if _placeholder(m.group(0)[-32:] if m.group(0).startswith("-----") else m.group(0)):
@@ -169,7 +245,33 @@ def secret_assignment(ctx: Context, rule: Rule) -> Iterable[Hit]:
                       f"`{m.group(1)}` is set to a literal value, so it ships inside the app.",
                       _hit_scope(ctx, path, m.start()))
     yield from _c_define_secrets(ctx)
+    yield from _gradle_secrets(ctx)
     yield from _js_secret_assignment(ctx)
+
+
+# `buildConfigField("String", "CLIENT_SECRET", "\"q8Zt…\"")` (Kotlin), `buildConfigField 'String', 'X', '"q8Zt…"'`
+# (Groovy), and `resValue("string", "client_secret", "q8Zt…")`: the value is compiled into the app.
+_GRADLE_VALUE = re.compile(r"\b(?:buildConfigField\s*\(?\s*[\"']String[\"']|resValue\s*\(?\s*[\"']string[\"'])\s*,\s*"
+                           r"[\"'](\w{1,80})[\"']\s*,\s*(?:\"\\\"([^\"\\\n]{1,400})\\\"\"|'\"([^\"'\n]{1,400})\"'"
+                           r"|[\"']([^\"'\\\n]{1,400})[\"'])")
+
+
+def _gradle_values(ctx: Context) -> Iterator[Tuple[str, str, int, str, str]]:
+    """(path, code, offset, name, value) for each literal a Gradle file compiles into the app."""
+    for path in ctx.files(".gradle", ".kts"):
+        if not holds_any(ctx, path, ("buildConfigField", "resValue")):
+            continue
+        code = ctx.code(path, keep_strings=True) or ""
+        for m in _GRADLE_VALUE.finditer(code):
+            yield path, code, m.start(), m.group(1), m.group(2) or m.group(3) or m.group(4)
+
+
+def _gradle_secrets(ctx: Context) -> Iterable[Hit]:
+    for path, code, at, name, value in _gradle_values(ctx):
+        if secret_name(name) and looks_secret(value) and _real_secret_value(value, name):
+            line = ctx.line_of(code, at)
+            yield Hit(path, line, safety.mask_value(ctx.snippet(path, line), value),
+                      f"`{name}` is set to a literal value and compiled into the app.", _hit_scope(ctx, path, at))
 
 
 # C and Objective-C: `#define VENDORKEY "olsdfgad;lh"`.
@@ -250,8 +352,130 @@ def _swift_literal_bytes(code: str, blank: str, name: Optional[str], idx: int, p
     return inner is not None and _swift_literal_bytes(code, blank, inner.group(1), m.start(), path, depth + 1)
 
 
+# Calls that take a key or a database password, and which argument it is. Two shapes of the same call that mean
+# something else are told apart by the literal: android.database's openOrCreateDatabase takes a factory there.
+_KEY_ARGUMENTS: List[Tuple[Pattern[str], Tuple[str, ...], int, str]] = [
+    (re.compile(r"\bSecretKeySpec\s*(?=\()"), JVM, 0, _KEY_MSG),
+    (re.compile(r"\b(?:SupportOpenHelperFactory|SupportFactory)\s*(?=\()"), JVM, 0,
+     "The SQLCipher database password is written in the code, so anyone who unpacks the app can open the database."),
+    (re.compile(r"\bSQLiteDatabase\s*\.\s*(?:openOrCreateDatabase|openDatabase)\s*(?=\()"), JVM, 1,
+     "The SQLCipher database password is written in the code, so anyone who unpacks the app can open the database."),
+    (re.compile(r"\bmmkvWithID\s*(?=\()"), JVM, 2,
+     "The MMKV encryption key is written in the code, so anyone who unpacks the app can decrypt the store."),
+    (re.compile(r"\bAlgorithm\s*\.\s*HMAC(?:256|384|512)\s*(?=\()|\bKeys\s*\.\s*hmacShaKeyFor\s*(?=\()"), JVM, 0,
+     "A JWT signing secret is written in the code; anyone who unpacks the app can forge tokens."),
+    (re.compile(r"\bCCCrypt\s*(?=\()"), APPLE, 3, _KEY_MSG),
+    (re.compile(r"\bCCHmac\s*(?=\()"), APPLE, 1, _KEY_MSG),
+    (re.compile(r"\bSymmetricKey\s*(?=\()"), APPLE, 0, _KEY_MSG),
+    (re.compile(r"\bKey\s*\.\s*from(?:Utf8|Base64|Base16)\s*(?=\()|\bHiveAesCipher\s*(?=\()"), DART, 0, _KEY_MSG),
+]
+_KEY_CALL_WORDS = ("SecretKeySpec", "SupportOpenHelperFactory", "SupportFactory", "openOrCreateDatabase", "openDatabase",
+                   "mmkvWithID", "HMAC", "hmacShaKeyFor", "CCCrypt", "CCHmac", "SymmetricKey", "Key.from", "HiveAesCipher",
+                   "encryptionKey")
+_LITERAL_AT = re.compile(r"@?r?(?:\"([^\"\n]{4,200})\"|'([^'\n]{4,200})')")
+# Words that wrap the key without changing whose it is: `"…".toByteArray(…)`, `Data("…".utf8)`, `[key UTF8String]`.
+_KEY_WRAPPER = re.compile(r"^(?:[\s(\[&*]|data:|\b(?:char|void|const|unsigned|uint8_t|NSString)\b|\*|Data\s*\(|Array\s*\(|"
+                          r"String\s*\(|utf8\s*\.\s*encode\s*\(|(?:net\.\w+\.\w+\.)?SQLiteDatabase\s*\.\s*getBytes\s*\()*")
+_KEY_NAME = re.compile(r"((?:[A-Za-z_]\w{0,60}\s*\.\s*){0,3})([A-Za-z_]\w{0,80})\s*(\(?)")
+_CONST_DECL = re.compile(r"\b(?:const\s+val|val|static\s+let|let|final|String|const)\s+(?:String\s+)?([A-Za-z_]\w{0,80})\s*"
+                         r"(?::\s*String\s*)?=\s*@?r?(?:\"([^\"\n]{1,200})\"|'([^'\n]{1,200})')\s*(?:;|,|$)", re.MULTILINE)
+_BYTES_AFTER = {"toByteArray", "getBytes", "encodeToByteArray", "utf8", "data", "toCharArray", "UTF8String", "bytes"}
+
+
+def _project_constants(ctx: Context) -> Dict[str, Optional[str]]:
+    """The text of each string constant declared once in the shipped code, or None when several files declare the name.
+    Only a file that declares a name with "key", "secret", "pass", or "salt" in it is read."""
+    def build() -> Dict[str, Optional[str]]:
+        table: Dict[str, Optional[str]] = {}
+        for path in ctx.files(".kt", ".java", ".swift", ".dart"):
+            low = ctx.lower(path) or ""
+            if _test_file(ctx, path) or not any(w in low for w in ("key", "secret", "pass")):
+                continue
+            for m in _CONST_DECL.finditer(ctx.code(path) or ""):
+                name = m.group(1)
+                table[name] = None if name in table else m.group(2) or m.group(3)
+        for _path, _code, _at, name, value in _gradle_values(ctx):
+            table[name] = value if table.get(name, value) == value else None
+        return table
+    return ctx.memo("xpl011:constants", build)
+
+
+_EXPRESSION_BODY = re.compile(r"\bfun\s[^\n{}]{0,300}\)\s*(?::\s*[\w.<>?]{1,80}\s*)?=(?!=)")
+
+
+def _is_parameter(blank: str, idx: int, path: str, name: str) -> bool:
+    """Is `name` a parameter of the function around `idx`, so the caller decides its value?"""
+    if _param_index(_enclosing_function(blank, idx, path)[2], name) >= 0:
+        return True
+    line = blank.rfind("\n", 0, blank.rfind("\n", 0, idx) if blank.rfind("\n", 0, idx) > 0 else 0) + 1
+    heads = list(_EXPRESSION_BODY.finditer(blank, max(line, idx - 600), idx))
+    return bool(heads) and _param_index(heads[-1].group(0).rstrip("= \n"), name) >= 0
+
+
+def _made_up(value: Optional[str], shortest: int = 4) -> bool:
+    """A value that could be a real key: long enough, not interpolated, and not a sample."""
+    return bool(value) and len(value or "") >= shortest and "$" not in (value or "") and "\\(" not in (value or "") \
+        and not _FAKE_VALUE.match(value or "") and not _placeholder(value or "")
+
+
+def _literal_key(ctx: Context, path: str, code: str, blank: str, start: int, end: int) -> bool:
+    """Is the argument at [start, end) a string written in the code: a literal, a constant of this file, or a
+    constant of another one (`Constants.AES_KEY`)?"""
+    text = code[start:min(end, start + 400)].strip()
+    text = text[_KEY_WRAPPER.match(text).end():]                       # type: ignore[union-attr]
+    literal = _LITERAL_AT.match(text)
+    if literal:
+        return _made_up(literal.group(1) or literal.group(2))
+    m = _KEY_NAME.match(text)
+    if not m:
+        return False
+    names = [w for w in re.split(r"[\s.]+", m.group(1)) if w] + [m.group(2)]
+    if m.group(3) and names[-1] not in _BYTES_AFTER:
+        return False                                                  # some other call makes the key
+    while len(names) > 1 and names[-1] in _BYTES_AFTER:
+        names.pop()
+    if len(names) > 1 and not names[-2][:1].isupper():
+        return False                                                  # a field of an object: `config.key`
+    here = text_memo(code, ("xpl011:decls",), lambda: Counter(d.group(1) for d in _CONST_DECL.finditer(code)))
+    if len(names) == 1:
+        if here[names[0]] != 1 or _is_parameter(blank, start, path, names[0]):
+            return False                                              # reassigned, or the caller's value
+        return _made_up(text_memo(code, ("xpl011:values",), lambda: {d.group(1): d.group(2) or d.group(3)
+                                                                  for d in _CONST_DECL.finditer(code)}).get(names[0]), 8)
+    return _made_up(_project_constants(ctx).get(names[-1]), 8)
+
+
+# A named argument: sqflite_sqlcipher's `openDatabase(…, password: '…')`, Realm's `encryptionKey: …`.
+_KEY_NAMED = re.compile(r"\bopenDatabase\s*\([^;]{0,400}?\bpassword\s*:\s*|\bencryptionKey\s*:\s*")
+
+
+def _keys_in_arguments(ctx: Context) -> Iterator[Hit]:
+    for path, code, blank in _files_with(ctx, CODE, _KEY_CALL_WORDS):
+        if _test_file(ctx, path):
+            continue
+        for call, suffixes, index, message in _KEY_ARGUMENTS:
+            if not path.endswith(suffixes):
+                continue
+            for m in call.finditer(blank):
+                args = _args_of(blank, m.end())
+                if len(args) > index and _literal_key(ctx, path, code, blank, *args[index]):
+                    yield _hit_at(ctx, path, code, m.start(), message, blank, mask=True)
+        for m in _KEY_NAMED.finditer(blank) if path.endswith((".dart", ".swift", ".m", ".mm")) else ():
+            if _literal_key(ctx, path, code, blank, m.end(), m.end() + 300):
+                yield _hit_at(ctx, path, code, m.start(), "The database's encryption key is written in the code, so anyone "
+                                                          "who unpacks the app can open it.", blank, mask=True)
+
+
 @detector("xpl_hardcoded_key")
 def hardcoded_key(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    seen: Set[Tuple[str, int]] = set()
+    for hit in itertools.chain(_known_key_calls(ctx), _keys_in_arguments(ctx)):
+        if (hit.path, hit.line) not in seen:
+            seen.add((hit.path, hit.line))
+            yield hit
+
+
+def _known_key_calls(ctx: Context) -> Iterable[Hit]:
     for path in ctx.files(*JVM):
         raw = ctx.text(path) or ""
         if "SecretKeySpec" not in raw:
@@ -264,6 +488,8 @@ def hardcoded_key(ctx: Context, rule: Rule) -> Iterable[Hit]:
             for m in regex.finditer(code):
                 line = ctx.line_of(code, m.start())
                 if line in seen or (check is not None and not check(code, m.group(1), m.start(), path, blank)):
+                    continue
+                if check is _string_constant and _is_parameter(blank, m.start(), path, m.group(1)):
                     continue
                 seen.add(line)
                 yield Hit(path, line, _mask_literals(ctx.snippet(path, line)), _KEY_MSG,
@@ -761,13 +987,14 @@ JS_KEY_DECL = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$]*(?:[Kk]ey|KEY|[Ss]e
                          r"(?::\s*[\w.]+\s*)?=\s*" + _JS_ENC_PARSE + _JS_LIT + r"\2")
 JS_CIPHERIV_LITERAL_KEY = re.compile(r"\bcreate(?:De)?[Cc]ipheriv\s*\(\s*[^,()]+,\s*(?:Buffer\s*\.\s*from\s*\(\s*)?"
                                      + _JS_LIT + r"\1")
+JS_HMAC_KEY = re.compile(r"\bHmac(?:SHA\d{1,3}|MD5|RIPEMD160)\s*\(\s*[^,;]{1,200},\s*" + _JS_LIT + r"\1")
 JS_MMKV_KEY = re.compile(r"\bencryptionKey\s*:\s*" + _JS_LIT + r"\1")
 
 
 def _js_hardcoded_key(ctx: Context) -> Iterable[Hit]:
     def items():
         for p, c, b in _js_crypto_sources(ctx):
-            for rx in (JS_KEY_LITERAL_CALL, JS_KEY_DECL, JS_CIPHERIV_LITERAL_KEY):
+            for rx in (JS_KEY_LITERAL_CALL, JS_KEY_DECL, JS_CIPHERIV_LITERAL_KEY, JS_HMAC_KEY):
                 for m in rx.finditer(c):
                     if not _FAKE_VALUE.match(m.group(rx.groups)):
                         yield p, c, b, m.start(), _KEY_MSG

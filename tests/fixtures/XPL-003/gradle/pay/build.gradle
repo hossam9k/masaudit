@@ -1,0 +1,7 @@
+android {
+    defaultConfig {
+        buildConfigField 'String', 'PAY_PASSWORD', '"q8Zt5vLp2XwRk9Nd"'
+        resValue "string", "partner_secret", "Vt6Yx1Nc4Bm7Ka9W"
+        resValue "string", "facebook_app_id", "123456789012345"
+    }
+}

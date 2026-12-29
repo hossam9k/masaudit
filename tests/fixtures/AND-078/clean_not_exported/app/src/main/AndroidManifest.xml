@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.bank">
+    <application>
+        <provider
+            android:name=".StatementProvider"
+            android:authorities="com.example.bank.statements"
+            android:exported="false" />
+        <provider
+            android:name=".PartnerProvider"
+            android:authorities="com.example.bank.partner"
+            android:exported="true"
+            android:permission="com.example.bank.permission.PARTNER" />
+    </application>
+    <permission
+        android:name="com.example.bank.permission.PARTNER"
+        android:protectionLevel="signature" />
+</manifest>

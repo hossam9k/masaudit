@@ -48,6 +48,7 @@ SCANNED_SUFFIXES = {
     ".xcprivacy",
     ".sq", ".sqm",    # SQLDelight tables and migrations
     ".c", ".cc", ".cpp", ".mk", ".podspec", ".storyboard", ".xib", ".sh",
+    ".rules",         # Firebase Security Rules (firestore.rules, storage.rules)
     ".html", ".htm",  # pages bundled with the app and shown in a WebView
 }
 SCANNED_NAMES = {"Podfile", "Package.swift", "Cartfile", "gradlew", "CODEOWNERS", "Fastfile",

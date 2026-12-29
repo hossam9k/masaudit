@@ -1,0 +1,7 @@
+name: app
+dependencies:
+  flutter:
+    sdk: flutter
+  acme:
+    git:
+      url: http://git.acme-libs.com/acme.git

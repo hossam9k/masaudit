@@ -341,6 +341,28 @@ def _component_reach(ctx: Context) -> Tuple[Set[str], Set[str]]:
     return ctx.memo("component_reach", compute)
 
 
+def _open_providers(ctx: Context) -> Set[str]:
+    """Simple class names of content providers any app can query: exported, with no read permission (or only
+    one any app can request) and no path permissions."""
+    def compute() -> Set[str]:
+        declared = _declared_permissions(ctx)
+        out: Set[str] = set()
+        for path, root in _manifests(ctx):
+            if scope_of(path) == "test":
+                continue
+            for c in manifest.components(root, ("provider",)):
+                if not xmlsafe.is_true(c.get("android:exported")) or \
+                        any(ch.tag == "path-permission" for ch in c.children):
+                    continue
+                perms = [c.get(a) for a in ("android:readPermission", "android:permission") if c.get(a)]
+                if any(manifest.is_placeholder(p) or _permission_strength((p or "").strip(), declared) != "weak"
+                       for p in perms):
+                    continue
+                out.add(_simple(c.get("android:name") or ""))
+        return out
+    return ctx.memo("open_providers", compute)
+
+
 _KT_SUPER = re.compile(r"\bclass\s+(?P<name>[A-Z]\w*)(?:\s*<[^>{}]*>)?[^{:\n]*?(?:\([^{}]*?\))?\s*:\s*(?P<sup>(?:[a-z]\w*\.)*[A-Z][\w.]*)")
 _JAVA_SUPER = re.compile(r"\bclass\s+(?P<name>[A-Z]\w*)(?:\s*<[^>{}]*>)?\s+extends\s+(?P<sup>[A-Z][\w.]*)")
 

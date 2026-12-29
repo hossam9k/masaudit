@@ -1,0 +1,2 @@
+{ "rules": { ".read": false, ".write": "auth != null && auth.token.admin === true", "news": { ".read": true },
+  "chats": { "$room": { ".read": "auth != null", ".write": true } } } }

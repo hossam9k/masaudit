@@ -1,0 +1,7 @@
+{
+  // Comments are allowed here.
+  "rules": {
+    ".read": true,
+    ".write": "true"
+  }
+}

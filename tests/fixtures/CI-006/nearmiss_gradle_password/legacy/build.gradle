@@ -1,0 +1,10 @@
+plugins { id 'com.android.application' }
+android {
+    signingConfigs {
+        release {
+            storePassword keystoreProperties['storePassword']
+            keyPassword System.getenv('KEY_PASSWORD')
+            storePassword project.property("STORE_PASSWORD")
+        }
+    }
+}

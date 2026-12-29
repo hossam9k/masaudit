@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import bisect
 import re
-from typing import Callable, Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Set, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Match, Optional, Pattern, Sequence, Set, Tuple
 
 from masaudit import safety
 from masaudit.context import Context, Hit
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
 from masaudit.guards import debug_guarded
-from masaudit.textscan import _raw_index, bracket_match, finditer_lit, holds_any, text_memo
+from masaudit.textscan import _raw_index, bracket_match, finditer_lit, holds_any, match_end, matches_in, text_memo
 
 
 CODE = (".kt", ".java", ".swift", ".m", ".mm", ".h", ".dart")
@@ -324,18 +324,26 @@ def _filled(text: str, name: str) -> bool:
         text))
 
 
+_BYTES_DECL = re.compile(r"\b([A-Za-z_]\w*)\b(?:\s*:\s*ByteArray)?\s*=\s*(" + _LITERAL_BYTES + r"|\{)")
+_JAVA_BYTES_DECL = re.compile(r"byte\s*\[\s*\]\s*([A-Za-z_]\w*)\s*=\s*(\{|" + _LITERAL_BYTES + ")")
+
+
+def _by_name(regex: Pattern[str], code: str) -> Dict[str, List[Match[str]]]:
+    """Every match, by the name its first group holds: one pass for all names, not one per name."""
+    out: Dict[str, List[Match[str]]] = {}
+    for m in regex.finditer(code):
+        out.setdefault(m.group(1), []).append(m)
+    return out
+
+
 def _var_is_literal(code: str, name: str, idx: int = -1, path: str = ".kt", blank: Optional[str] = None) -> bool:
     """Is `name`, used at `idx`, a literal byte array or string in its function (or a class constant)?
 
     A sized zero buffer counts only when nothing in the function fills it."""
     blank = blank if blank is not None else code
     start, end, _head = _enclosing_function(blank, idx, path) if idx >= 0 else (0, len(code), "")
-    pats = (
-        r"\b" + re.escape(name) + r"\b(?:\s*:\s*ByteArray)?\s*=\s*(" + _LITERAL_BYTES + r"|\{)",
-        r"byte\s*\[\s*\]\s*" + re.escape(name) + r"\s*=\s*(\{|" + _LITERAL_BYTES + ")",
-    )
-    for pat in pats:
-        for decl in text_memo(code, ("decls", pat), lambda pat=pat: list(re.finditer(pat, code))):
+    for pat in (_BYTES_DECL, _JAVA_BYTES_DECL):
+        for decl in text_memo(code, ("decls", pat.pattern), lambda pat=pat: _by_name(pat, code)).get(name, ()):
             in_function = start <= decl.start() < end
             if not in_function:
                 if idx < 0:
@@ -343,7 +351,7 @@ def _var_is_literal(code: str, name: str, idx: int = -1, path: str = ".kt", blan
                 elif _enclosing_function(blank, decl.start(), path)[2]:
                     continue                 # declared inside another function
             local = in_function and idx >= 0          # the function is the scope; else the whole file
-            init = decl.group(1)
+            init = decl.group(2)
             if re.match(r"ByteArray\(|new\s+byte\s*\[\s*\d", init):
                 stmt_end = code.find("\n", decl.end())
                 stmt = code[decl.end():stmt_end if stmt_end >= 0 else len(code)]
@@ -376,10 +384,11 @@ def _mask_literals(snippet: str) -> str:
                   snippet)
 
 
+_STRING_DECL = re.compile(r"\b([A-Za-z_]\w*)\s*(?::\s*String)?\s*=\s*\"[^\"\n]+\"")
+
+
 def _string_constant(code: str, name: str, *_args) -> bool:
-    return text_memo(code, ("string_constant", name), lambda: bool(re.search(
-        r"\b(?:val|var|let|String|final\s+String|static\s+final\s+String)?\s*\b" + re.escape(name)
-        + r"\s*(?::\s*String)?\s*=\s*\"[^\"\n]+\"", code)))
+    return name in text_memo(code, ("string_constants",), lambda: {m.group(1) for m in _STRING_DECL.finditer(code)})
 
 
 def _param_index(head: str, name: str) -> int:
@@ -740,3 +749,201 @@ def _js_module_file(ctx: Context, path: str, module: str) -> Optional[str]:
         if cand in _rn_js_set(ctx):
             return cand
     return None
+
+
+# ---------------------------------------------------------------------------- SQL text
+
+_DDL_START = re.compile(r"^\s*(?:CREATE|DROP|ALTER|PRAGMA|ANALYZE|REINDEX|VACUUM)\b", re.IGNORECASE)
+_VALUE_CTX = re.compile(r"(?:[=<>]|\bLIKE|\bGLOB|\bMATCH|\bIS|\bDEFAULT|\bLIMIT|\bOFFSET|\bBETWEEN)\s*$", re.IGNORECASE)
+_NUMERIC_TOKENS = {"id", "ids", "index", "count", "size", "limit", "offset", "timestamp", "time", "millis", "ms",
+                   "version", "position", "year", "month", "day", "days", "length", "rank", "num", "number", "total",
+                   "max", "min", "age", "hours", "seconds", "minutes", "pos", "idx", "level", "type", "flags", "code",
+                   "date", "sent", "received", "expiration", "expires", "duration", "ttl", "timeout", "delay", "i",
+                   "j", "k", "n"}
+
+
+def _quote_open(sql: str) -> bool:
+    """Does the SQL text so far end inside a quoted string?"""
+    q = ""
+    for ch in sql:
+        if q:
+            if ch == q:
+                q = ""
+        elif ch in ("'", '"'):
+            q = ch
+    return bool(q)
+
+
+def _in_value_list(sql: str) -> bool:
+    depth_stack = []
+    for m in re.finditer(r"\(|\)", sql):
+        if m.group(0) == "(":
+            depth_stack.append(m.start())
+        elif depth_stack:
+            depth_stack.pop()
+    if not depth_stack:
+        return False
+    before = sql[:depth_stack[-1]]
+    return bool(re.search(r"\b(?:VALUES|IN)\s*$", before, re.IGNORECASE))
+
+
+# ---------------------------------------------------------------------------- host checks that look-alike domains pass
+
+_DOMAIN = r"(?:[A-Za-z0-9-]{1,63}\.){1,6}[A-Za-z]{2,24}"
+# `host.endsWith("bank.com")`, `host.contains("bank.com")`, `[host hasSuffix:@"bank.com"]`.
+_DOMAIN_TEST = re.compile(r"(?:\.\s*(?P<call>endsWith|hasSuffix|contains|includes|indexOf)\s*\(\s*|"
+                          r"\b(?P<message>hasSuffix|containsString)\s*:\s*@)(?P<q>[\"'])(?P<domain>" + _DOMAIN + r")(?P=q)")
+_SUFFIX_TESTS = ("endsWith", "hasSuffix")
+# What is tested: a host or a whole URL, through the calls that only change its case or its nullability.
+_TESTED = re.compile(r"(?<![\w$])(?:\w*(?:[hH]ost(?:[nN]ame)?|HOST|[aA]uthority|[dD]omain)|(?P<url>\w*(?:[uU]r[il]|URL|URI|[lL]ink)"
+                     r"|absoluteString|dataString))(?:\s*\(\s*\))?(?:\s*(?:\?:|\?\?|\|\|)\s*[\"'][^\"'\n]{0,40}[\"']\s*\))?"
+                     r"(?:\s*(?:\?|!!|!)?\s*\.\s*(?:orEmpty|lowercase|toLowerCase|lowercased|toString|trim)\s*"
+                     r"\([^()]{0,40}\)|\s*(?:\?|!!|!)?\s*\.\s*(?:absoluteString|lowercaseString)){0,4}\s*(?:\?|!!|!)?\s*\]?\s*$")
+# The objects the tested value is read from: `request.url?.`, `new URL(link).`.
+_RECEIVER = re.compile(r"(?<![\w$])(?:new\s+)?(?:[\w$]+(?:\([^()]{0,60}\))?(?:\?|!!|!)?\s*\.\s*)*$")
+_FILE_ENDING = re.compile(r"\.(?:php|html?|js|css|png|jpe?g|gif|svg|webp|pdf|json|xml|txt|mp[34]|apk|zip|aspx?|jsp|do)$", re.I)
+_SHARED_SECOND_LEVEL = {"co", "com", "net", "org", "gov", "edu", "ac", "gob", "or", "ne", "go"}
+_DOTTED_DOMAIN = re.compile(r"[\"']\.(" + _DOMAIN + r")[\"']")
+_MAX_DOMAIN_TESTS = 2000
+# A function whose name says it decides whether an address is allowed.
+_CHECK_HELPER = re.compile(r"(?:\b(?:fun|func|function|boolean|Boolean|Bool|bool)\s+(?:\w+\.)?|\b(?:const|let|val|var)\s+|\(\s*BOOL\s*\)\s*)"
+                           r"(\w*(?:[aA]llow|[tT]rust|[vV]alid|[sS]afe|[wW]hitelist|[iI]nternal|[oO]wn(?=[A-Z_])|[kK]nown)\w*)\s*[(:=]")
+# A list of hosts, a lookup of the host in one, or a helper that decides.
+_LISTED_HOST = re.compile(r"\b(\w*(?:[aA]llow(?:ed|[lL]ist|_)|[sS]houldAllow|ALLOW(?:ED|_)|[tT]rusted|isTrust|TRUSTED|"
+                          r"[wW]hitelist|WHITELIST|[pP]ermitted|[iI]sValid|[vV]alidat|[iI]sSafe)\w*)|\bin\s+\w*(?:[hH]osts|HOSTS|[dD]omains|DOMAINS|[oO]rigins|ORIGINS)\b|"
+                          r"\.\s*(?:contains|has|includes|some|any)\s*\(\s*[\w.?!()]{0,60}(?:[hH]ost(?:[nN]ame)?|[aA]uthority)\b|"
+                          r"\.\s*(?:any|some|none|firstOrNull|contains|first)\s*\{[^{}]{0,200}?[hH]ost\b|"
+                          r"\bcontainsObject\s*:\s*[\w.\[\] ]{0,60}[hH]ost\b|"
+                          r"\b(?:when|switch)\s*\(?[^(){}\n]{0,80}[hH]ost(?:[nN]ame)?\b")
+
+
+class WeakHostTest:
+    """One test that a domain the attacker registers passes: where the test (or a call to the helper that holds it)
+    starts and ends, and the domain it names."""
+    __slots__ = ("start", "end", "domain", "suffix")
+
+    def __init__(self, start: int, end: int, domain: str, suffix: bool):
+        self.start, self.end, self.domain, self.suffix = start, end, domain, suffix
+
+    @property
+    def example(self) -> str:
+        return "evil" + self.domain if self.suffix else self.domain + ".evil.example"
+
+
+def _registrable(domain: str) -> bool:
+    """Someone else can register a name that ends in `domain`: bank.com (evilbank.com) and bank.co.uk, but not
+    www.bank.com, whose look-alikes are all inside bank.com."""
+    labels = domain.lower().split(".")
+    return len(labels) == 2 or (len(labels) == 3 and len(labels[2]) == 2 and labels[1] in _SHARED_SECOND_LEVEL)
+
+
+def _weak_tests(code: str, blank: str) -> Tuple[List[int], List[WeakHostTest], Set[str]]:
+    """Every weak host test in the file and every call to a helper that holds one, in order (with where each
+    starts), and the names of those helpers."""
+    def build() -> Tuple[List[int], List[WeakHostTest], Set[str]]:
+        dotted = {d.lower() for d in _DOTTED_DOMAIN.findall(code)}
+        out: List[WeakHostTest] = []
+        for m in _DOMAIN_TEST.finditer(code):
+            call, domain = m.group("call") or m.group("message"), m.group("domain")
+            named = m.start("call") if m.group("call") else m.start("message")
+            if blank[named] != code[named] or domain.lower() in dotted:
+                continue                          # text in a string, or a check that also names `.bank.com`
+            suffix = call in _SUFFIX_TESTS
+            if suffix and not _registrable(domain):
+                continue
+            before = code[max(0, m.start() - 160):m.start()]
+            tested = _TESTED.search(before)
+            if not tested or (tested.group("url") and _FILE_ENDING.search(domain)):
+                continue
+            head = _RECEIVER.search(before, 0, tested.start())
+            start = m.start() - len(before) + (head.start() if head else tested.start())
+            close = code.find(")" if m.group("call") else "]", m.end(), m.end() + 60)
+            out.append(WeakHostTest(start, close + 1 if close >= 0 else m.end(), domain, suffix))
+            if len(out) >= _MAX_DOMAIN_TESTS:
+                break
+        helpers = _check_helpers(blank, out) if out else {}
+        out = sorted(out + _helper_calls(blank, helpers), key=lambda w: w.start)
+        return [w.start for w in out], out, set(helpers)
+    return text_memo(code, ("weak_host_tests",), build)
+
+
+def _check_helpers(blank: str, tests: List[WeakHostTest]) -> Dict[str, WeakHostTest]:
+    """The functions and variables of this file, named as a check, that hold one of the tests."""
+    declared = [(m.start(1), m.group(1)) for m in _CHECK_HELPER.finditer(blank)]
+    starts = [at for at, _name in declared]
+    helpers: Dict[str, WeakHostTest] = {}
+    for w in tests:
+        k = bisect.bisect_right(starts, w.start) - 1
+        if k < 0 or w.start - starts[k] > 600 or re.search(r"\b(?:fun|func|function)\b", blank[starts[k]:w.start]):
+            continue
+        brace = blank.find("{", starts[k], w.start)
+        if brace < 0 or bracket_match(blank, brace, "{", "}") > w.start:
+            helpers.setdefault(declared[k][1], w)
+    return helpers
+
+
+def _helper_calls(blank: str, helpers: Dict[str, WeakHostTest]) -> List[WeakHostTest]:
+    out: List[WeakHostTest] = []
+    if not helpers:
+        return out
+    declared = {m.start(1) for m in _CHECK_HELPER.finditer(blank)}
+    for c in re.finditer(r"(?<![\w$])(\w+)\s*[(:]", blank):
+        held = helpers.get(c.group(1))
+        if held is not None and c.start() not in declared and len(out) < _MAX_DOMAIN_TESTS:
+            close = bracket_match(blank, c.end() - 1, "(", ")") if blank[c.end() - 1] == "(" else c.end()
+            out.append(WeakHostTest(c.start(), min(close + 1, len(blank)), held.domain, held.suffix))
+    return out
+
+
+def weak_host_tests(code: str, blank: str, start: int, end: int) -> List[WeakHostTest]:
+    """The weak host tests between start and end, when nothing there compares the host with a list of exact hosts."""
+    starts, tests, helpers = _weak_tests(code, blank)
+    found = tests[bisect.bisect_left(starts, start):bisect.bisect_left(starts, end)][:20]
+    if found and any(m.group(1) not in helpers for m in matches_in(blank, _LISTED_HOST, start, end)):
+        return []
+    return found
+
+
+_NEGATED = re.compile(r"!\s*(?:[(\[]\s*)*$")
+_COMPARED_TO = re.compile(r"\s*\)*\s*(==|!=)=?\s*(true|false|YES|NO)\b")
+_UNWRAPPED = re.compile(r"(?:\s*\)|\s*(?:\?:|\?\?)\s*false|\s*==\s*(?:true|YES)|\s*!=\s*(?:false|NO))*")
+_TERNARY = re.compile(r"\s*\?(?![?.:])\s*([^:;\n{}]{1,120}?)\s*:\s*([^;\n{}]{1,120})")
+_BRANCH = re.compile(r"\b(if|guard)\b")
+_MAX_BRANCH = 4000
+
+
+def lets_matching_host_through(blank: str, w: WeakHostTest, start: int, end: int, allow: Pattern[str],
+                               deny: Pattern[str]) -> bool:
+    """The function body in blank[start:end] allows an address because the test passes, and refuses one that fails
+    it: `test ? .allow : .cancel`, `if (test) return false; … return true`, `guard test else { cancel }`."""
+    head = blank[max(start, w.start - 400):w.start]
+    negated = bool(_NEGATED.search(head))
+    compared = _COMPARED_TO.match(blank, w.end)
+    if compared and (compared.group(1) == "==") != (compared.group(2) in ("true", "YES")):
+        negated = not negated
+    choice = _TERNARY.match(blank, match_end(_UNWRAPPED, blank, w.end), min(end, w.end + 400))
+    if choice:
+        passed, failed = choice.groups()
+    else:
+        branch = _last_match(_BRANCH, blank, max(start, w.start - 400), w.start)
+        if branch is None or re.search(r"[{};]", blank[branch.end():w.start]):
+            return False
+        limit = min(end, w.end + 600)
+        brace = blank.find("{", w.end, limit)
+        semicolon = blank.find(";", w.end, limit)
+        if brace >= 0 and (semicolon < 0 or brace < semicolon):
+            after = min(bracket_match(blank, brace, "{", "}"), end)
+            passed, failed = blank[brace:min(after, brace + _MAX_BRANCH)], blank[after:min(end, after + _MAX_BRANCH)]
+        elif semicolon >= 0:                      # `if (test) return false;`
+            passed, failed = blank[w.end:semicolon + 1], blank[semicolon + 1:min(end, semicolon + _MAX_BRANCH)]
+        else:
+            line = blank.find("\n", w.end, limit)
+            line = limit if line < 0 else line
+            passed, failed = blank[w.end:line], blank[line:min(end, line + _MAX_BRANCH)]
+        if branch.group(1) == "guard":
+            negated = not negated
+    if negated:
+        passed, failed = failed, passed
+        # What follows a refusal may refuse other addresses too; it only has to allow some.
+        return bool(allow.search(passed) and deny.search(failed) and not allow.search(failed))
+    return bool(allow.search(passed) and not deny.search(passed) and deny.search(failed))

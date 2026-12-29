@@ -99,7 +99,7 @@ Top fixes:
      android/app/build.gradle.kts:17 (AND-002)
   2. [critical] WebView ignores TLS certificate errors
      .../WalletApi.kt:40 (AND-004)
-  3. [critical] pull_request_target workflow checks out the pull request's code
+  3. [critical] Workflow with secrets checks out the pull request's code
      .github/workflows/release.yml:10 (CI-003)
 ```
 
@@ -135,7 +135,7 @@ MCP server's own code, or skills installed only on your computer.
 
 ## What it checks
 
-219 rules: 70 Android, 47 iOS, 20 React Native, 51 cross-platform code, 8 Flutter, 17 CI and supply
+228 rules: 73 Android, 48 iOS, 20 React Native, 56 cross-platform code, 8 Flutter, 17 CI and supply
 chain, 6 Kotlin Multiplatform. They cover 52 of the 78 weaknesses in OWASP's MASWE catalog and
 cite 140 OWASP MASTG tests.
 

@@ -44,9 +44,9 @@ Verify: Point a test build at a server limited to TLS 1.1 (for example `openssl 
 
 Book: [§7.1](https://github.com/hossam9k/mobile-app-security/blob/main/book/03-data-in-transit.md#71-the-baseline)
 
-## IOS-004: A server-trust handler accepts certificates without validating them
+## IOS-004: The app accepts server certificates without validating them
 
-Validate the chain with SecTrustEvaluateWithError before anything else, cancel the challenge when it fails, and only then compare pins. If you don't pin, return .performDefaultHandling.
+Validate the chain with SecTrustEvaluateWithError before anything else, cancel the challenge when it fails, and only then compare pins. Remove library settings that turn the check off. If you don't pin, return .performDefaultHandling.
 
 ```swift
 // Or delete this delegate method entirely: the default handling validates for you.
@@ -775,3 +775,38 @@ try fileURL.setResourceValues(values)
 Verify: Make an unencrypted computer backup of a test device and confirm the file isn't in it.
 
 Book: [§6.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption)
+
+## IOS-048: Web view host check accepts look-alike domains
+
+Compare the parsed host with a list of exact hosts. To accept every subdomain, test `host == "bank.com" || host.hasSuffix(".bank.com")`, with the leading dot.
+
+```swift
+let allowedHosts: Set<String> = ["www.example.com", "help.example.com"]
+
+func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    let url = action.request.url
+    let trusted = url?.scheme == "https" && allowedHosts.contains(url?.host?.lowercased() ?? "")
+    decisionHandler(trusted ? .allow : .cancel)
+}
+```
+
+Verify: Call the check with `https://evilbank.com/` and `https://bank.com.evil.example/`, using your own domain, and confirm both are refused.
+
+Book: [§16.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content)
+
+## XPL-053: SQL query built by joining strings (Swift, Objective-C, Dart)
+
+Write `?` in the SQL and pass the values separately: `arguments:` in GRDB, `values:` in FMDB, `sqlite3_bind_text` in the C API, `whereArgs` or the argument list in sqflite. Allowlist column names and sort orders.
+
+```swift
+// GRDB. The value is bound, never part of the SQL text.
+let rows = try Row.fetchAll(db, sql: "SELECT * FROM orders WHERE name = ?", arguments: [name])
+
+// sqflite (Dart)
+// db.query('orders', where: 'name = ?', whereArgs: [name]);
+```
+
+Verify: Pass `' OR '1'='1` into the code path and confirm it's treated as plain text.
+
+Book: [§19.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug)
