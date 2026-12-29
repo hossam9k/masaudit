@@ -5,8 +5,16 @@ their own version (`rules_version`), shown in every report.
 
 ## Unreleased
 
-- A certificate handler that asks another function in the project is read when the condition spans several lines too
-  (IOS-004).
+**Ratings that fit the app.** In benchmark rounds 6 to 8, reviewers agreed with most findings but called many rated too high.
+
+- **User-installed CAs and web view debugging** (AND-003, AND-013, IOS-014) are high for an app that handles sensitive
+  data and medium for one that doesn't. An attack needs the user's unlocked phone, or a certificate the user installs.
+- **An action pinned to a tag or branch** (CI-001) rates one level lower in a job with a read-only token and no secret.
+- **The job token that checkout leaves on disk** (CI-005) is low when `permissions:` makes the token read-only.
+- **JavaScript with content access on** (AND-059) is low for HTML loaded with a null base URL.
+
+**Fewer false alarms:** a certificate handler that asks another function in the project is read when the condition spans
+several lines too (IOS-004).
 
 ## 0.13.1 — 2026-12-29
 

@@ -51,6 +51,8 @@ def load_rules() -> List[Rule]:
                 raise ValueError(f"duplicate rule id {rule.id} in {name}")
             if rule.severity not in SEVERITIES:
                 raise ValueError(f"{rule.id}: unknown severity {rule.severity}")
+            if rule.severity_l1 is not None and rule.severity_l1 not in SEVERITIES:
+                raise ValueError(f"{rule.id}: unknown severity_l1 {rule.severity_l1}")
             seen.add(rule.id)
             rules.append(rule)
     return rules
@@ -286,7 +288,8 @@ def calibrate(findings: List[Finding], profile: Profile) -> List[Finding]:
                 f"This belongs to {wanted}, which {a_type(profile.app_type)} app doesn't need."
             )
             continue
-        base = f.severity if f.severity in SEVERITY_RANK else rule.severity
+        by_app = rule.severity_l1 if rule.severity_l1 and "L2" not in profile.mas_profiles else rule.severity
+        base = f.severity if f.severity in SEVERITY_RANK else by_app
         testers_only = f.scope == "debug" and _TESTERS_ONLY.search("/" + f.location.path)
         lower = SCOPE_DOWNGRADE["test"] if testers_only else SCOPE_DOWNGRADE.get(f.scope, 0)
         rank = SEVERITY_RANK[base] + lower + (1 if f.acknowledged else 0)
@@ -315,6 +318,9 @@ def calibrate(findings: List[Finding], profile: Profile) -> List[Finding]:
         elif f.acknowledged:
             f.bucket_reason = (f"Lowered one level: the source marks this as intentional ({f.acknowledged}). "
                                "Confirm the reason is written down.")
+        elif f.severity not in SEVERITY_RANK and by_app != rule.severity:
+            f.bucket_reason = (f"Rated {by_app} for {a_type(profile.app_type)} app ({rule.severity} for one that handles "
+                               "sensitive data): an attack needs the user's unlocked phone or their help.")
         elif base != rule.severity:
             higher = SEVERITY_RANK[base] < SEVERITY_RANK[rule.severity]
             f.bucket_reason = (f"Rated {base} for this case ({'above' if higher else 'below'} the rule's usual "

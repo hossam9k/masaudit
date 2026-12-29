@@ -157,7 +157,8 @@ def _policy_for(name: str, policies: Dict[str, str]) -> Optional[Tuple[str, str]
     return None
 
 
-def _uses_hits(ctx: Context, path: str, refs: Sequence[Scalar]) -> Iterable[Hit]:
+def _uses_hits(ctx: Context, path: str, refs: Sequence[Scalar], nothing_to_steal: bool = False) -> Iterable[Hit]:
+    """`nothing_to_steal`: the job has a read-only token and no secret, so moved code gains a build machine, no more."""
     me = _self_repo(ctx)
     policies = _zizmor_policies(ctx)
     for uses in refs:
@@ -188,7 +189,7 @@ def _uses_hits(ctx: Context, path: str, refs: Sequence[Scalar]) -> Iterable[Hit]
         if not ref:
             message = f"`{value}` has no version at all, so it runs whatever is newest."
         elif me is not None and owner == me[0]:
-            severity = "medium"
+            severity = "low" if nothing_to_steal else "medium"
             message = (f"`{name}` comes from your own organization but is pinned to the {kind} `{ref}`: whoever "
                        "can push there can change what this workflow runs.")
         elif owner in GITHUB_OWNED:
@@ -197,6 +198,9 @@ def _uses_hits(ctx: Context, path: str, refs: Sequence[Scalar]) -> Iterable[Hit]
                        "risk than a third-party action, but pin it too.")
         else:
             message = f"`{name}` is pinned to `{ref}`, a {kind} its owner can move to different code."
+            if nothing_to_steal:
+                severity = "medium"
+                message += " This job has a read-only token and no secret, so there is less to steal."
         acknowledged = ""
         policy = _policy_for(name, policies)
         if policy and (policy[1] == "any" or (policy[1] == "ref-pin" and ref)):
@@ -213,8 +217,11 @@ def _action_files(ctx: Context) -> List[str]:
 @detector("ci_unpinned_action")
 def unpinned_action(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, wf in _workflows(ctx):
-        refs = [j.uses for j in wf.jobs if j.uses] + [s.uses for j in wf.jobs for s in j.steps if s.uses]
-        yield from _uses_hits(ctx, path, refs)
+        known: Dict[int, bool] = {}
+        for job in wf.jobs:
+            refs = ([job.uses] if job.uses else []) + [s.uses for s in job.steps if s.uses]
+            if refs:
+                yield from _uses_hits(ctx, path, refs, nothing_to_steal=not _worth_stealing(wf, job, known))
     # Composite actions run their own `uses:` steps inside every workflow that calls them.
     for path in _action_files(ctx):
         text = ctx.text(path)
@@ -833,6 +840,10 @@ def persist_credentials(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 elif (_checkout_major(ctx, path, step.uses) or 0) >= 6 and not _uploads_workspace(later):
                     yield _hit(ctx, path, line, "`actions/checkout` v6+ keeps the job token in a file under "
                                                 "$RUNNER_TEMP that every later step can read.", severity="low")
+                elif not _can_write(job.permissions if job.permissions is not None else wf.permissions):
+                    yield _hit(ctx, path, line, "`actions/checkout` leaves the job token in .git/config for every later "
+                                                "step. `permissions:` makes that token read-only, so it gives little.",
+                               severity="low")
                 else:
                     yield _hit(ctx, path, line,
                                "`actions/checkout` leaves the job token in .git/config for every later step.")

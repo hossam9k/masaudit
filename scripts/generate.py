@@ -54,7 +54,7 @@ def rule_block(r, heading: str = "###") -> str:
     lines = [
         f"{heading} {r.id}: {r.title}",
         "",
-        f"**Severity:** {r.severity} · **Profiles:** {', '.join('MAS-' + p for p in r.profiles)}"
+        f"**Severity:** {r.severity_text()} · **Profiles:** {', '.join('MAS-' + p for p in r.profiles)}"
         f" · **Confidence:** {r.confidence} · **Effort:** {r.effort}"
         + (f" · **Only for:** {', '.join(r.app_types)}" if r.app_types else "")
         + (" · **Reported in:** Hardening checklist" if r.kind == "hardening" else ""),
@@ -94,7 +94,7 @@ def catalog(rules) -> str:
     ]
     for platform in PLATFORM_NAMES:
         for r in by_platform.get(platform, []):
-            out.append(f"| [{r.id}](#{r.id.lower()}-{_slug(r.title)}) | {r.title} | {r.severity} | "
+            out.append(f"| [{r.id}](#{r.id.lower()}-{_slug(r.title)}) | {r.title} | {r.severity_text()} | "
                        f"{', '.join(r.profiles)} |")
     out.append("")
     for platform, name in PLATFORM_NAMES.items():

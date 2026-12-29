@@ -38,6 +38,7 @@ class Rule:
     mastg: List[str] = field(default_factory=list)
     app_types: Optional[List[str]] = None   # only these app types need it (e.g. pinning); None = all
     not_needed_reason: str = ""        # shown under "Not needed for your app"
+    severity_l1: Optional[str] = None  # for an app that needs L1 but not L2 (no sensitive data); None = `severity`
     fix_code: Optional[Dict[str, str]] = None   # {"lang": "xml", "code": "..."}; MIT-0
     confidence: str = "high"           # high | medium | manual (manual = needs a human or AI look)
     kind: str = "weakness"             # weakness | hardening (a protection the app has nowhere; a checklist item)
@@ -46,6 +47,10 @@ class Rule:
     pattern: Optional[Dict] = None     # declarative code pattern (see engine.run_pattern)
     retired: bool = False
     imported: bool = False             # made from another tool's SARIF: its text is untrusted, never Markdown
+
+    def severity_text(self) -> str:
+        """The severity as the docs show it: `high (medium without MAS-L2)`."""
+        return self.severity + (f" ({self.severity_l1} without MAS-L2)" if self.severity_l1 else "")
 
 
 @dataclass

@@ -59,6 +59,7 @@
       "title": "User-installed CAs are trusted in release",
       "platform": "android",
       "severity": "high",
+      "severity_l1": "medium",
       "profiles": [
         "L1"
       ],
@@ -334,6 +335,7 @@
       "title": "WebView debugging is on in release",
       "platform": "android",
       "severity": "high",
+      "severity_l1": "medium",
       "profiles": [
         "L1"
       ],
@@ -1501,7 +1503,7 @@
       "profiles": [
         "L1"
       ],
-      "why": "`allowContentAccess` is on by default on every Android version. A page script in a WebView with JavaScript on can then read `content://` URIs the app can open, including its own providers. A WebView that loads only web pages is reported as low, since a web page can't open `content://` URLs.",
+      "why": "`allowContentAccess` is on by default on every Android version. A page script in a WebView with JavaScript on can then read `content://` URIs the app can open, including its own providers. A WebView that loads only web pages or HTML with a null base URL is reported as low, since neither can read `content://` data.",
       "fix": "Set `settings.allowContentAccess = false`, and load local content through `WebViewAssetLoader` over https.",
       "verify": "Load a test page that fetches a `content://` URI of your app and confirm the request fails.",
       "effort": "minutes",
