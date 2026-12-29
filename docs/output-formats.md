@@ -61,7 +61,7 @@ Each finding has:
   `bucket`, `bucket_reason`, `confidence` (`high`, `medium`, or `manual` for *Check by hand*), `kind`
   (`weakness`, or `hardening` for a protection the app has nowhere), and
   `scope` (`main`, `build-script`, `ci`, `debug`, `test`, `unshipped`, `unused`, or `unknown`; `unshipped` is a Gradle
-  module no shipped mobile app uses, such as a demo app or a desktop app, or an iOS file no app or
+  module no shipped mobile app uses, such as a demo app or a desktop app, a multiplatform module's desktop or web code, or an iOS file no app or
   extension target builds, such as an orphan source or a sample Xcode project; `unused` is a function
   nothing in the project calls).
 - **Status:** `status` (`open`, `suppressed`, or `baselined`), `suppression_reason` (the inline
