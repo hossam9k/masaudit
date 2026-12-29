@@ -4,7 +4,7 @@ title: "masaudit: a mobile security scanner that scales its advice to your app's
 authors:
   - family-names: Atef
     given-names: Hossam
-version: 0.13.1
+version: 0.14.0
 date-released: 2026-12-29
 license:
   - Apache-2.0
