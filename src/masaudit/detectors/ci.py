@@ -20,7 +20,7 @@ from masaudit import safety
 from masaudit.context import Context, Hit, detector
 from masaudit.model import SEVERITY_RANK, Rule
 from masaudit.parsers import workflows
-from masaudit.parsers.workflows import Scalar, Step, Workflow
+from masaudit.parsers.workflows import Job, Scalar, Step, Workflow
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 
@@ -232,8 +232,16 @@ def _is_write_all(node) -> bool:
     return isinstance(node, Scalar) and str(node).strip() == "write-all"
 
 
+def _callee_sets_permissions(job: Job, by_path: Dict[str, Workflow]) -> bool:
+    """A job that calls this repository's own reusable workflow, which limits the token itself."""
+    called = by_path.get(str(job.uses).strip()[2:]) if job.uses and str(job.uses).strip().startswith("./") else None
+    return called is not None and (called.permissions is not None
+                                   or bool(called.jobs) and all(j.permissions is not None for j in called.jobs))
+
+
 @detector("ci_token_permissions")
 def token_permissions(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    by_path = dict(_workflows(ctx))
     for path, wf in _workflows(ctx):
         if _is_write_all(wf.permissions):
             yield _hit(ctx, path, wf.permissions_line,
@@ -244,13 +252,20 @@ def token_permissions(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 yield _hit(ctx, path, line, f"Job `{job.id}` grants `write-all` to its token.")
         if wf.permissions is None and wf.jobs:
             # Precision: if every job sets its own permissions, the token is already scoped.
-            if all(j.permissions is not None for j in wf.jobs):
+            open_jobs = [j for j in wf.jobs if j.permissions is None and not _callee_sets_permissions(j, by_path)]
+            if not open_jobs:
                 continue
             line = wf.jobs_line or 1
             if set(wf.triggers) == {"workflow_call"}:
                 yield _hit(ctx, path, line,
                            "This reusable workflow sets no `permissions:`, so it runs with whatever its callers "
                            "grant. Check the callers; `permissions: {}` here would cap it.", severity="info")
+                continue
+            if all(j.uses and not str(j.uses).strip().startswith("./") for j in open_jobs):
+                yield _hit(ctx, path, line,
+                           "No `permissions:` here, and the jobs call another repository's workflow. That workflow may "
+                           "limit the token itself, which masaudit can't see; `permissions:` here sets the most it can "
+                           "ever get.", severity="info")
                 continue
             yield _hit(ctx, path, line,
                        "No top-level `permissions:`, so jobs get the repository's default token, "
@@ -286,13 +301,31 @@ RUNS_CHECKOUT = re.compile(r"(?:^|[\s;&|(])(?:\./|bash\s+[\w./-]+\.sh|sh\s+[\w./
                            r"xcodebuild|flutter|dart|melos|rake|composer|node)\b")
 
 
-def _runs_checkout(steps: Sequence[Step]) -> bool:
+def _runs_checkout(steps: Sequence[Step], folder: str = "") -> bool:
+    """Whether a later step runs code from the checkout. `folder` is where the checkout went when it has a folder of
+    its own: a command then counts only when it works in that folder or names it."""
+    named = re.compile(r"(?<![\w.-])" + re.escape(folder) + r"(?![\w.-])") if folder else None
     for s in steps:
         if s.uses is not None and str(s.uses).strip().startswith("./"):
+            if named is None or named.search(str(s.uses)):
+                return True
+        if s.run is None or not RUNS_CHECKOUT.search(str(s.run)):
+            continue
+        if named is None or named.search(str(s.run)) or named.search(str(s.working_directory or "")):
             return True
-        if s.run is not None and RUNS_CHECKOUT.search(str(s.run)):
+        # `cd "$PR_DIR"` with PR_DIR set to the folder in the step's env.
+        if any(isinstance(value, Scalar) and named.search(str(value))
+               and re.search(r"\$\{?" + re.escape(key) + r"\b", str(s.run)) for key, value in s.env.items()):
             return True
     return False
+
+
+def _own_folder(step: Step) -> str:
+    """The folder a checkout step writes to (`path: pr`), or "" for the workspace itself."""
+    path = step.with_.get("path")
+    folder = str(path).strip().rstrip("/") if isinstance(path, Scalar) else ""
+    folder = folder[2:] if folder.startswith("./") else folder
+    return folder if re.fullmatch(r"[\w-][\w./-]{0,200}", folder) else ""
 
 
 def _stops_forks(step: Step) -> bool:
@@ -309,16 +342,20 @@ def prt_checkout(ctx: Context, rule: Rule) -> Iterable[Hit]:
             for i, step in enumerate(job.steps):
                 gated = gated or _stops_forks(step)
                 severity, extra = ("high", GATED) if gated else ("", "")
-                if gated and not _runs_checkout(job.steps[i + 1:]):
-                    severity, extra = "medium", GATED_IDLE
+                then_runs = ", which then runs with your secrets and a write token"
+                folder = _own_folder(step)
+                if gated and not _runs_checkout(job.steps[i + 1:], folder):
+                    severity, extra, then_runs = "medium", GATED_IDLE, ""
+                    if folder and str(step.with_.get("persist-credentials") or "").strip() == "false":
+                        severity = "info"
                 if _action_name(step.uses) == "actions/checkout":
                     for key in ("ref", "repository"):
                         val = step.with_.get(key)
                         if isinstance(val, Scalar) and PR_HEAD.search(val):
                             line = step.with_.key_lines.get(key, step.line)
                             yield _hit(ctx, path, line,
-                                       "This `pull_request_target` job checks out the pull request's own code, "
-                                       "which then runs with your secrets and a write token." + extra,
+                                       f"This `pull_request_target` job checks out the pull request's own code{then_runs}."
+                                       + extra,
                                        severity=severity)
                             break
                 if step.run is not None:

@@ -859,6 +859,9 @@
   "AND-024": 1
  },
  "AND-025/clean": {},
+ "AND-025/fallback": {
+  "AND-025": 2
+ },
  "AND-025/vulnerable": {
   "AND-025": 2
  },
@@ -1857,6 +1860,9 @@
   "CI-001": 4,
   "CI-005": 1
  },
+ "CI-002/calls_only": {
+  "CI-002": 1
+ },
  "CI-002/clean": {},
  "CI-002/mustfire": {
   "CI-002": 1
@@ -1874,6 +1880,10 @@
   "CI-005": 4
  },
  "CI-003/nearmiss": {},
+ "CI-003/own_folder": {
+  "CI-003": 4,
+  "CI-005": 2
+ },
  "CI-003/vulnerable": {
   "CI-003": 2
  },
@@ -2497,6 +2507,7 @@
  "IOS-009/clean": {},
  "IOS-009/clean_compare": {},
  "IOS-009/clean_rn": {},
+ "IOS-009/clean_search": {},
  "IOS-009/debug_rn": {
   "IOS-009": 1
  },
@@ -2508,6 +2519,9 @@
  },
  "IOS-009/vulnerable_rn": {
   "IOS-009": 5
+ },
+ "IOS-009/vulnerable_update": {
+  "IOS-009": 2
  },
  "IOS-010/clean": {},
  "IOS-010/clean_entitlement": {},
@@ -2563,11 +2577,15 @@
   "IOS-011": 1
  },
  "IOS-012/clean": {},
+ "IOS-012/clean_context_passed_on": {},
  "IOS-012/clean_delegate": {},
  "IOS-012/vulnerable": {
   "IOS-012": 1
  },
  "IOS-012/vulnerable_binds_elsewhere": {
+  "IOS-012": 1
+ },
+ "IOS-012/vulnerable_context_kept": {
   "IOS-012": 1
  },
  "IOS-012/vulnerable_multiline": {
@@ -3966,6 +3984,9 @@
  "XPL-009/rn_vulnerable": {
   "XPL-009": 5
  },
+ "XPL-009/unused_constant": {
+  "XPL-009": 3
+ },
  "XPL-009/vulnerable": {
   "XPL-009": 8
  },
@@ -4423,6 +4444,7 @@
  },
  "XPL-034/clean": {},
  "XPL-034/clean_names_only": {},
+ "XPL-034/clean_site_address": {},
  "XPL-034/nearmiss_event_names": {},
  "XPL-034/rn_clean": {},
  "XPL-034/rn_vulnerable": {
@@ -4430,6 +4452,9 @@
  },
  "XPL-034/vulnerable": {
   "XPL-034": 5
+ },
+ "XPL-034/vulnerable_address": {
+  "XPL-034": 1
  },
  "XPL-034/vulnerable_getters": {
   "XPL-034": 2

@@ -414,6 +414,7 @@ class Step:
     env: Map = field(default_factory=Map)
     name: str = ""
     if_: Optional[Scalar] = None         # the step's `if:` condition
+    working_directory: Optional[Scalar] = None
 
 
 @dataclass
@@ -506,6 +507,7 @@ def _step(raw: Map) -> Step:
     step = Step(line=raw.line)
     step.uses = _scalar(raw.get("uses"))
     step.if_ = _scalar(raw.get("if"))
+    step.working_directory = _scalar(raw.get("working-directory"))
     run = raw.get("run")
     if isinstance(run, Scalar):
         step.run = run

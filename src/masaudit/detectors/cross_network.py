@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import bisect
 import re
+from collections import Counter
 from typing import Iterable, List, Pattern, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
@@ -90,6 +91,21 @@ def _in_namespace_type(blank: str, pos: int) -> bool:
     return False
 
 
+# `private static final String STORE_URL =`, `private const val STORE_URL =`, `private let storeURL =`
+_PRIVATE_CONST = re.compile(r"\bprivate\s+(?:static\s+|final\s+|const\s+){0,3}(?:val\s+|let\s+|String\s+)"
+                            r"([A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*$")
+_WORD = re.compile(r"[A-Za-z_]\w*")
+
+
+def _unused_private(code: str, line_start: int, quote: int) -> bool:
+    """The URL is the value of a private constant that its own file never mentions again. `code` keeps its strings, so
+    a use in a template (`"$STORE_URL/x"`) counts as one."""
+    m = _PRIVATE_CONST.search(code, line_start, quote)
+    if not m:
+        return False
+    return text_memo(code, ("word_counts",), lambda: Counter(_WORD.findall(code)))[m.group(1)] == 1
+
+
 @detector("xpl_http_url")
 def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in ctx.files(*CODE):
@@ -122,6 +138,8 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 continue                     # a connectivity check, plain HTTP by design (generate_204)
             if _in_namespace_type(blank, m.start()):
                 continue                     # class XmpNamespaces { static const gImage = 'http://...' }
+            if not is_dart and _unused_private(code, line_start, code.rfind('"', line_start, m.start() + 1)):
+                continue                     # a constant nothing opens
             line = ctx.line_of(code, m.start())
             if line not in seen:
                 seen.add(line)

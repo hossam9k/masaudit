@@ -123,6 +123,19 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-010", {K: "fun f() {\nif (" + rep("!(") + "BuildConfig.DEBUG)\nLog.d(t, password)\n}\n"}, True, "new"),
     ("XPL-010", {K: "fun f() {\nif (a) b\n" + rep("else if (!BuildConfig.DEBUG) a\n") + "Log.d(t, password)\n}\n"}, True, "new"),
     ("XPL-003", {K: rep('val PASSWORD = "a')}, True, "new"),
+    ("IOS-009", {"App/A.swift": "func f() {\n" + rep("[kSecClass: a, kSecAttrAccessible: kSecAttrAccessibleWhenUnlocked]\n") + "}\n"}, False, "new"),
+    ("IOS-009", {"App/A.swift": "".join(f"func f{i}() {{ [kSecClass: a, kSecAttrAccessible: kSecAttrAccessibleWhenUnlocked] }}\n" for i in range(N // 90))},
+     False, "new"),
+    ("IOS-009", {"App/A.swift": rep("[") + "kSecAttrAccessibleWhenUnlocked\n" * 2000}, False, "new"),
+    ("IOS-012", {"App/A.swift": "let p = [.biometryCurrentSet]\n" + "".join(
+        f"c{i}.evaluatePolicy(.a, localizedReason: r)\nf(c{i} )\n" for i in range(N // 60)),
+        "App/B.swift": ".authenticationContext(c)"}, False, "new"),
+    ("XPL-009", {K: "".join(f'private const val A{i} = "http://a{i}.com/x"\n' for i in range(N // 45))}, True, "new"),
+    ("AND-025", {K: "import androidx.biometric.BiometricPrompt\n" + rep("p.authenticate(i, c) ?: p.authenticate(i)\n")},
+     True, "new"),
+    ("CI-003", {".github/workflows/a.yml": "on: pull_request_target\njobs:\n  a:\n    steps:\n" + rep(
+        "      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.head_ref }}\n          path: pr\n"
+        "      - run: npm ci\n")}, False, "new"),
     # AI coding-agent files: commands that nearly run a download, quotes that never close, and nested settings.
     ("CI-015", {".claude/skills/a/a.sh": rep("curl a ")}, True, "new"),
     ("CI-015", {".claude/skills/a/a.sh": rep("curl " + "x" * 250 + " | sudo -a -a -a -a ")}, True, "new"),

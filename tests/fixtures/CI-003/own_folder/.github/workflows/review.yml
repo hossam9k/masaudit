@@ -1,0 +1,49 @@
+on: pull_request_target
+permissions: {}
+jobs:
+  reads-only:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+      - working-directory: harness/reviewer
+        run: npm ci --ignore-scripts
+      - env:
+          CHECKOUT: ${{ github.workspace }}/pr
+        run: node harness/reviewer/review.mjs
+  runs-in-folder:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+      - working-directory: pr
+        run: npm ci
+  runs-through-env:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+      - env:
+          CHECKOUT: ${{ github.workspace }}/pr
+        run: |
+          cd "$CHECKOUT"
+          npm ci
+  outsiders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+      - run: npm ci --prefix pr
