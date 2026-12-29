@@ -35,6 +35,8 @@ CASES = [  # (rule, files)
     ("RN-009", {JS: "import { Linking } from 'react-native';\n"
                     + "".join(f"function handleDeepLink{i}(u) {{ h{i + 1}(u); }}\n" for i in range(N // 40))}),
     ("RN-009", {JS: "import { Linking } from 'react-native';\nconst url = Linking.useURL();\n" + rep("{")}),
+    ("RN-009", {JS: "import { Linking } from 'react-native';\nconst p = (r) => { " + rep("ok.host == r; ")
+                + "return null };\nconst u = Linking.useURL();\n" + rep("const a = p(u);\n")}),
     ("RN-009", {JS: "import { Linking } from 'react-native';\n" + rep("const a = await Linking.getInitialURL()\n")}),
     ("RN-010", {JS: rep("eval(x + ")}),
     ("RN-010", {JS: rep("new Function(a, b);\n")}),

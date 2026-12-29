@@ -19,6 +19,10 @@
       "mastg": [
         "MASTG-KNOW-0015"
       ],
+      "fix_code": {
+        "lang": "dart",
+        "code": "import 'dart:io';\nimport 'package:flutter/foundation.dart';\nimport 'package:flutter/services.dart';\n\nFuture<HttpClient> createClient() async {\n  final context = SecurityContext(withTrustedRoots: true);\n  if (kDebugMode) {\n    // The certificate of your local test server. The client still checks it, and the host name.\n    final cert = await rootBundle.load('assets/dev/local_ca.pem');\n    context.setTrustedCertificatesBytes(cert.buffer.asUint8List(cert.offsetInBytes, cert.lengthInBytes));\n  }\n  return HttpClient(context: context);\n}"
+      },
       "confidence": "high",
       "detector": "flutter_trust_all"
     },

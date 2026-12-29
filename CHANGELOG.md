@@ -11,10 +11,18 @@ their own version (`rules_version`), shown in every report.
   data and medium for one that doesn't. An attack needs the user's unlocked phone, or a certificate the user installs.
 - **An action pinned to a tag or branch** (CI-001) rates one level lower in a job with a read-only token and no secret.
 - **The job token that checkout leaves on disk** (CI-005) is low when `permissions:` makes the token read-only.
+- **A broken cipher such as DES** (XPL-013) is medium when the app's Java and Kotlin code only decrypts with it, to read
+  data an old version saved.
 - **JavaScript with content access on** (AND-059) is low for HTML loaded with a null base URL.
 
-**Fewer false alarms:** a certificate handler that asks another function in the project is read when the condition spans
-several lines too (IOS-004).
+**Fewer false alarms**
+
+- A certificate handler that asks another function in the project is read when the condition spans several lines too
+  (IOS-004).
+- A deep link that goes through a function that checks its host is no longer reported (RN-009). The rule's own suggested
+  fix used to set it off. A new test runs every rule on its own code example.
+
+**Six more rules have code to copy:** AND-061, AND-063, AND-065, IOS-016, IOS-024, and FLT-001.
 
 ## 0.13.1 — 2026-12-29
 

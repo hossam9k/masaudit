@@ -8,6 +8,7 @@ from typing import Dict, Iterable, List, Optional, Pattern, Set, Tuple
 
 from masaudit import safety
 from masaudit.context import Context, Hit, detector
+from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
 from masaudit.detectors.cross_code import (
     APPLE, CODE, DART, JVM, NATIVE, _DART_LITERAL_BYTES, _JS_ENC_PARSE, _JS_FUNC_HEAD, _LITERAL_BYTES, _STARTS,
@@ -355,10 +356,35 @@ _BROKEN_CIPHER_STARTS = [("Cipher", "KeyGenerator", "SecretKeyFactory"), ("KeyPr
                          ("Blowfish",), ("DES", "RC4", "RC2", "Blowfish"), ("EVP_",)]
 
 
+_CIPHER_NEEDLES = ("DES", "RC4", "RC2", "ARC", "Blowfish", "3DES", "des_", "rc4", "bf_", "rc2_", "CAST")
+_CIPHER_INIT = re.compile(r"\binit\s*\(\s*([^,()]*)")
+_OTHER_MODE = re.compile(r"\b(?:ENCRYPT|WRAP)_MODE\b")
+
+
+def _only_decrypts(blank: str, idx: int, path: str) -> bool:
+    """The function around `idx` starts its ciphers in DECRYPT_MODE and in no other mode."""
+    start, end, head = _enclosing_function(blank, idx, path)
+
+    def check() -> bool:
+        body = blank[start:end]
+        modes = _CIPHER_INIT.findall(body)
+        return (bool(modes) and all(mode.strip().endswith("DECRYPT_MODE") for mode in modes)
+                and not _OTHER_MODE.search(body))
+    return bool(head) and text_memo(blank, ("only_decrypts", str(start)), check)
+
+
+def _old_data_only(ctx: Context) -> bool:
+    """Every function in the app's Java and Kotlin code that uses a broken cipher only decrypts with it, so nothing new
+    is written that way. Test code may encrypt, to make the old data it reads."""
+    return all(_only_decrypts(blank, m.start(), path)
+               for path, code, blank in _files_with(ctx, JVM, _CIPHER_NEEDLES) if scope_of(path) != "test"
+               for (regex, _where), starts in zip(BROKEN_CIPHER, _BROKEN_CIPHER_STARTS)
+               for m in finditer_lit(regex, code, starts))
+
+
 @detector("xpl_broken_cipher")
 def broken_cipher(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path, code, blank in _files_with(ctx, CODE + NATIVE, ("DES", "RC4", "RC2", "ARC", "Blowfish", "3DES",
-                                                             "des_", "rc4", "bf_", "rc2_", "CAST")):
+    for path, code, blank in _files_with(ctx, CODE + NATIVE, _CIPHER_NEEDLES):
         seen: Set[int] = set()
         for (regex, where), starts in zip(BROKEN_CIPHER, _BROKEN_CIPHER_STARTS):
             for m in finditer_lit(regex, code, starts):
@@ -367,7 +393,13 @@ def broken_cipher(ctx: Context, rule: Rule) -> Iterable[Hit]:
                     continue
                 seen.add(line)
                 algo = m.group(1) if regex.groups else "3DES"
-                yield _hit_at(ctx, path, code, m.start(), f"{algo} ({where}) is a broken or retired cipher.", blank)
+                hit = _hit_at(ctx, path, code, m.start(), f"{algo} ({where}) is a broken or retired cipher.", blank)
+                if (path.endswith(JVM) and _only_decrypts(blank, m.start(), path)
+                        and ctx.memo("old_data_only", lambda: _old_data_only(ctx))):
+                    hit.severity = "medium"
+                    hit.message += (" The app only decrypts with it, as when it reads data an old version saved. Save "
+                                    "that data again with AES-GCM, then delete this code.")
+                yield hit
     yield from _js_broken_cipher(ctx)
 
 

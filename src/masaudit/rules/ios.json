@@ -420,6 +420,10 @@
       "mastg": [
         "MASTG-TEST-0331"
       ],
+      "fix_code": {
+        "lang": "swift",
+        "code": "import WebKit\n\nlet webView = WKWebView(frame: view.bounds)\nwebView.navigationDelegate = self   // decidePolicyFor replaces shouldStartLoadWith\nview.addSubview(webView)\nwebView.load(URLRequest(url: url))"
+      },
       "confidence": "high",
       "pattern": {
         "suffixes": [
@@ -633,6 +637,10 @@
       "mastg": [
         "MASTG-TEST-0261"
       ],
+      "fix_code": {
+        "lang": "xml",
+        "code": "<plist version=\"1.0\">\n<dict>\n    <!-- Only what the release build needs. Xcode adds the debugger entitlement when it signs a development build. -->\n    <key>com.apple.developer.associated-domains</key>\n    <array>\n        <string>applinks:example.com</string>\n    </array>\n</dict>\n</plist>"
+      },
       "confidence": "high",
       "detector": "ios_get_task_allow"
     },

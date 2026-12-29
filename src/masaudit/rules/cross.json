@@ -301,7 +301,7 @@
       "profiles": [
         "L1"
       ],
-      "why": "DES keys can be brute-forced, 3DES and Blowfish use 64-bit blocks that leak data after a few gigabytes (Sweet32), and RC4's output is biased. Data encrypted with them should be treated as readable.",
+      "why": "DES keys can be brute-forced, 3DES and Blowfish use 64-bit blocks that leak data after a few gigabytes (Sweet32), and RC4's output is biased. Data encrypted with them should be treated as readable. An app that only decrypts with one, to read data an old version saved, is reported as medium.",
       "fix": "Use AES-GCM through the Keystore, CryptoKit, or Tink. Re-encrypt stored legacy data with the new scheme the first time you read it.",
       "verify": "Search for `DES`, `RC4`, `RC2`, `Blowfish`, and `kCCAlgorithm`; only AES-GCM or ChaCha20-Poly1305 should remain.",
       "effort": "hours",

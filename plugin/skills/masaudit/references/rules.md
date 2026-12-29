@@ -2581,7 +2581,7 @@ Rules version 2.9.1, 228 rules. Severity applies when the app's profile includes
 
 **Severity:** high · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** hours
 
-**Why it matters:** DES keys can be brute-forced, 3DES and Blowfish use 64-bit blocks that leak data after a few gigabytes (Sweet32), and RC4's output is biased. Data encrypted with them should be treated as readable.
+**Why it matters:** DES keys can be brute-forced, 3DES and Blowfish use 64-bit blocks that leak data after a few gigabytes (Sweet32), and RC4's output is biased. Data encrypted with them should be treated as readable. An app that only decrypts with one, to read data an old version saved, is reported as medium.
 
 **Fix:** Use AES-GCM through the Keystore, CryptoKit, or Tink. Re-encrypt stored legacy data with the new scheme the first time you read it.
 

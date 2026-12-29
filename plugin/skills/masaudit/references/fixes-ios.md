@@ -368,6 +368,23 @@ Verify: Load a page from a different origin in the same web view, post a message
 
 Book: [§16.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#162-the-javascript-bridge-and-why-its-the-sharpest-edge)
 
+## IOS-016: UIWebView is still in the app
+
+Replace UIWebView with WKWebView. If the reference comes from a third-party SDK, update or remove that SDK.
+
+```swift
+import WebKit
+
+let webView = WKWebView(frame: view.bounds)
+webView.navigationDelegate = self   // decidePolicyFor replaces shouldStartLoadWith
+view.addSubview(webView)
+webView.load(URLRequest(url: url))
+```
+
+Verify: Run `grep -r UIWebView` on the source and `nm -u` on the release binary, and confirm neither finds it.
+
+Book: [§16.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#166-cleanup-and-hygiene)
+
 ## IOS-017: Sign-in callback uses a custom URL scheme
 
 Return to a verified https redirect: Universal Links (Associated Domains applinks:) and, on iOS 17.4+, ASWebAuthenticationSession with .https(host:path:). Keep PKCE and state either way.
@@ -507,6 +524,26 @@ webView.load(URLRequest(url: URL(string: "app-bundle://local/index.html")!))
 Verify: Load a bundled page that tries `fetch('file:///etc/hosts')` and confirm WebKit blocks it.
 
 Book: [§16.3](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#163-file-access-the-setting-nobody-remembers-changing)
+
+## IOS-024: Release entitlements let a debugger attach
+
+Delete get-task-allow from the entitlements file. Xcode adds it for development signing only.
+
+```xml
+<plist version="1.0">
+<dict>
+    <!-- Only what the release build needs. Xcode adds the debugger entitlement when it signs a development build. -->
+    <key>com.apple.developer.associated-domains</key>
+    <array>
+        <string>applinks:example.com</string>
+    </array>
+</dict>
+</plist>
+```
+
+Verify: Run `codesign -d --entitlements - MyApp.app` on the archived build and confirm get-task-allow is absent or false.
+
+Book: [§15.8](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#158-build-configuration-in-code)
 
 ## IOS-025: Release configuration compiles DEBUG-only code
 
