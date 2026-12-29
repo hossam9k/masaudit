@@ -354,6 +354,24 @@ class Cli(unittest.TestCase):
                 if busy:                          # and it's wiped before anything else is printed
                     self.assertIn(busy.group(0) + "\r" + " " * len(busy.group(0)) + "\r", stream.getvalue())
 
+    def test_the_text_format_wraps_only_in_a_terminal(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        def rules_line(stream, *more):
+            with mock.patch.dict(os.environ, {"COLUMNS": "42", "CI": "1"}), contextlib.redirect_stdout(stream), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                cli.main([VULN, "--app-type", "banking", "--format", "text", *more])
+            return next((x for x in stream.getvalue().splitlines() if x.startswith("Rules:")), "")
+
+        self.assertLess(len(rules_line(Terminal())), 42)
+        self.assertGreater(len(rules_line(io.StringIO())), 42)
+        out = os.path.join(self.dir, "r.txt")
+        rules_line(Terminal(), "--output", out)
+        with open(out, encoding="utf-8") as fh:
+            self.assertGreater(max(len(x) for x in fh.read().splitlines() if x.startswith("Rules:")), 42)
+
     def test_never_picks_a_type_from_clues(self):
         proj = os.path.join(self.dir, "p")
         shutil.copytree(VULN, proj)

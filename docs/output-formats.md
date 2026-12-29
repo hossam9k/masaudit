@@ -30,7 +30,7 @@ then these sections, in this order:
 | **Accepted earlier (not counted)** | Findings suppressed with a reason, or in a baseline | Review them before each release. |
 | **Checked, nothing found** | Checks that ran and passed | Nothing. |
 | **Residual risk** | What a source scanner can't see, and what it couldn't decide | Check these by hand. |
-| **Fix plan for your AI assistant** | The open findings, ready to paste into a chat assistant | Optional. |
+| **Fix plan for your AI assistant** | The findings to fix or confirm, ready to paste into a chat assistant | Optional. |
 
 *Check by hand*, *Hardening checklist*, and *Accepted earlier* appear only when they hold something.
 Only *Fix before release* and *Fix soon* count toward `--fail-on`. In the fix plan, code from
