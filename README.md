@@ -24,15 +24,22 @@ health, social, games, news, and **point of sale** (tills, card readers, and tap
 
 ## Quick start
 
-You need Python 3.9 or later. Open a terminal in your project's root folder and run one of these:
+You need Python 3.9 or later. Open a terminal in your project's root folder and run **one** of these.
+The first needs [uv](https://docs.astral.sh/uv/), the second needs [pipx](https://pipx.pypa.io/), and
+the third is a single file that works offline:
 
 ```bash
-uvx masaudit .                       # if you have uv: https://docs.astral.sh/uv/
-pipx run masaudit .                  # if you have pipx: https://pipx.pypa.io/
-python3 ~/Downloads/masaudit.pyz .   # no installer: one file, works offline
+# With uv
+uvx masaudit .
+
+# With pipx
+pipx run masaudit .
+
+# With the single file
+python3 ~/Downloads/masaudit.pyz .
 ```
 
-For the last one, first download `masaudit.pyz` from the
+For the single file, first download `masaudit.pyz` from the
 [latest release](https://github.com/hossam9k/masaudit/releases/latest). On Windows, run
 `py $HOME\Downloads\masaudit.pyz .` in PowerShell.
 
@@ -45,6 +52,22 @@ Then:
 
 [Getting started](https://github.com/hossam9k/masaudit/blob/main/docs/getting-started.md) walks you
 through your first scan and first fix, in about ten minutes.
+
+## Update masaudit
+
+uv and pipx can keep using an older copy, so ask for the newest one:
+
+| You use | To update |
+|---|---|
+| uv | `uvx masaudit@latest .` |
+| pipx | `pipx run --no-cache masaudit .` |
+| The single file | Download it again from the [latest release](https://github.com/hossam9k/masaudit/releases/latest) |
+| The Claude Code plugin | See [Update the plugin](https://github.com/hossam9k/masaudit/blob/main/docs/ai-assistants.md#update-the-plugin) |
+
+To see which version you have, add `--version` in place of the dot, as in `uvx masaudit --version`.
+[Install and upgrade](https://github.com/hossam9k/masaudit/blob/main/docs/install.md) covers pip and the
+other ways to run it, and the
+[changelog](https://github.com/hossam9k/masaudit/blob/main/CHANGELOG.md) says what changed.
 
 ## The same code, two kinds of app
 

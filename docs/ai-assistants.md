@@ -26,6 +26,15 @@ Then use a command, or ask in your own words, for example *"Is my app ready for 
 | `/masaudit:review [PR number, branch, or staged]` | Reviews a pull request, a branch, or staged changes. |
 | `/masaudit:explain <rule ID>` | Explains a rule or a finding in plain language, for example `AND-004`. |
 
+### Update the plugin
+
+Run these in a terminal, then restart Claude Code:
+
+```bash
+claude plugin marketplace update masaudit
+claude plugin update masaudit@masaudit
+```
+
 ## Codex, GitHub Copilot, Cursor, Gemini CLI, and other tools
 
 Any tool that reads [Agent Skills](https://agentskills.io) can use masaudit. Copy the
@@ -38,7 +47,7 @@ cp -R masaudit/plugin/skills/masaudit <your tool's skills folder>/
 ```
 
 The skill bundles the scanner (`scripts/masaudit.pyz`), so it works offline. It needs Python 3.9 or
-later.
+later. To update it, copy the folder again from a fresh clone.
 
 ## Any chat assistant
 
