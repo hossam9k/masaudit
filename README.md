@@ -84,7 +84,7 @@ insecure on purpose. Here is what masaudit says about it:
 $ uvx masaudit examples/acme-wallet --app-type news
 App type:   content (from --app-type)
 Platforms:  android, ios, ci
-Rules:      2.8.0, for OWASP MAS profiles L1+P
+Rules:      2.9.0, for OWASP MAS profiles L1+P
 Clue:       Found a payment SDK (Stripe) in android/app/build.gradle.kts - ecommerce may fit
 
 Not ready to release: fix 8 issues first.
@@ -161,7 +161,7 @@ and fix, and its OWASP IDs where they apply.
 [CI guide](https://github.com/hossam9k/masaudit/blob/main/docs/ci.md) has the complete workflow, and other CI systems:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.12.1
+- uses: hossam9k/masaudit@<commit-sha> # v0.13.0
   with:
     app-type: banking
     fail-on: high

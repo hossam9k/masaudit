@@ -3,11 +3,12 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.13.0 — 2026-12-29
 
-**Harder to stall, harder to fool, and fewer false alarms.** Measured on 18 apps masaudit had never seen: 26% of the
-app-code findings in the fix lists were false alarms, about the same as before. 21 of the 28 false alarms found are fixed
-here. See [the benchmark](docs/benchmark.md#round-6-0121-and-its-next-changes-on-18-more-apps).
+**Harder to stall, harder to fool, and fewer false alarms.** Rules 2.9.0, still 219 rules. Some findings appear, disappear,
+or change level; a baseline from 0.12.1 keeps matching. Measured on 18 apps masaudit had never seen, before the fixes
+here: 26% of the sampled app-code findings in the fix lists were false alarms, about the same as before. 21 of the 28
+false alarms found are fixed in this version. See [the benchmark](docs/benchmark.md#round-6-0121-and-its-next-changes-on-18-more-apps).
 
 - **No crafted file can hang the scan:** six rules could take minutes or hours on a file made for it (CI-012, IOS-009,
   AND-076, AND-020, IOS-022, XPL-031). CI now tries 48 such files on every rule.

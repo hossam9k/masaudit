@@ -306,8 +306,8 @@ Chosen by what they do, before masaudit had scanned any of them: DAVx5, simpleno
 EU Digital Identity wallet (Android); BookPlayer, WordPress, Loop, the EU Digital Identity wallet (iOS); Chatwoot,
 CoopCycle, Safe (React Native); Finamp, Yubico Authenticator, Zulip (Flutter); DroidKaigi, Mifos (Kotlin
 Multiplatform). Scope, draws, and judging are the same as in round 5. **Only masaudit ran this round**, so it says nothing
-new about the other tools. The code scanned was 0.12.1 plus the changes made for the next release, before the
-fixes listed below. Every verdict is in [benchmark-judgments-6.json](benchmark-judgments-6.json).
+new about the other tools. The code scanned was 0.12.1 plus the changes made for 0.13.0, before the
+fixes listed below, which are in 0.13.0 too. Every verdict is in [benchmark-judgments-6.json](benchmark-judgments-6.json).
 
 masaudit reported 623 findings in about 30 seconds: 372 CI, 150 in the app-code fix lists, and 101 in *Check by hand* or
 the *Hardening checklist*.
