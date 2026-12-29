@@ -44,6 +44,12 @@ CASES = [  # (rule, files, Android project, time before the fix)
      "0.9 s; 4.3 s on a CI runner"),
     ("AND-020", {"app/src/main/java/A.java": "class A{long getId(){" * (N // 40)
                     + 'db.rawQuery("SELECT * FROM t WHERE a=" + getKey(), null);' * 200}, True, "new"),
+    ("AND-020", {K: 'fun f() { db.rawQuery("SELECT ' + "${a" * (N // 3) + '", null) }\n'}, True, "new"),
+    ("AND-020", {K: 'fun f() { db.rawQuery("SELECT * FROM t WHERE a=\'${a.joinToString("\n' * (N // 60)}, True, "new"),
+    ("AND-020", {K: 'fun f(ids: List<UUID>) { db.rawQuery("SELECT * FROM ' + "a, " * (N // 3) + "'${ids.joinToString()}'"
+                    + '\", null) }\n'}, True, "new"),
+    ("AND-020", {K: 'fun f() { db.rawQuery("SELECT 1 ' + "".join(f"${{a{i}}}" for i in range(N // 10)) + '", null) }\n'},
+     True, "new"),
     ("AND-020", {K: "class A(" * (N // 40) + "{\n" + 'db.rawQuery("SELECT * FROM t WHERE a=" + getId(), null)\n' * 200},
      True, "new"),
     ("AND-074", {K: "val b = KeyGenParameterSpec.Builder(a, 1).setUserAuthenticationRequired(true)"

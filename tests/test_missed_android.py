@@ -124,6 +124,35 @@ Future<void> find(Database db, String name) async {
 }
 """), [])
 
+    ROOM = """import androidx.sqlite.db.SimpleSQLiteQuery
+enum class Sync { DONE, PENDING }
+abstract class Dao {
+    fun mark(ids: List<%s>, to: Sync, at: %s) = run(SimpleSQLiteQuery(
+        "UPDATE t SET sync = '$to', at = '$at' WHERE id IN (${ids.joinToString(prefix = "'", postfix = "'", separator = "','")})"))
+}
+"""
+
+    def test_ids_and_dates_hold_no_quote_and_text_may(self):
+        self.assertEqual(self.scan_one("AND-020", JAVA + "Dao.kt", self.ROOM % ("UUID", "Instant")), [])
+        for types, named in ((("String", "Instant"), "ids.joinToString"), (("UUID", "String"), "`at`")):
+            got = self.scan_one("AND-020", JAVA + "Dao.kt", self.ROOM % types)
+            self.assertEqual(len(got), 1, types)
+            self.assertIn(named, got[0].message)
+
+    def test_a_quoted_name_is_not_a_value(self):
+        tables = """fun SQLiteDatabase.f(table: String, column: String, other: String, standard: String, name: String) {
+    execSQL("DROP TABLE \\"$table\\"")
+    execSQL(\"\"\"ALTER TABLE "$table" ADD "$column" TEXT DEFAULT $standard\"\"\")
+    execSQL(\"\"\"CREATE INDEX "${table}_by_id" ON "$table" (id)\"\"\")
+    rawQuery(\"\"\"SELECT * FROM "$table" a, "$other" b WHERE a.id = b.id\"\"\", null)%s
+}
+"""
+        self.assertEqual(self.scan_one("AND-020", JAVA + "T.kt", tables % ""), [])
+        for value in ('SELECT * FROM t WHERE name = "$name"', """SELECT * FROM "$table" WHERE name = '$name'""",
+                      """INSERT INTO "$table" VALUES ('a', "$name")"""):
+            got = self.scan_one("AND-020", JAVA + "T.kt", tables % f'\n    rawQuery(\"\"\"{value}\"\"\", null)')
+            self.assertEqual([f.location.line for f in got], [6], value)
+
     def test_a_resolver_runs_the_query_in_the_other_app(self):
         self.assertEqual(self.scan_one("AND-020", JAVA + "S.kt", """class S(val resolver: ContentResolver, h: SQLiteOpenHelper) {
     fun f(key: String) = resolver.query(Contacts.CONTENT_URI, null, "lookup = '$key'", null, null, null, null)

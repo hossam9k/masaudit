@@ -164,6 +164,16 @@ def _sql_is_numeric(expr: str, code: str = "") -> bool:
     return bool(tokens) and tokens[-1] in _NUMERIC_TOKENS
 
 
+def _template_end(code: str, brace: int, b: int) -> int:
+    """Where the `${…}` whose `{` is at `brace` closes, or b."""
+    depth = 0
+    for m in _TEMPLATE_PART.finditer(code, brace, b):
+        depth += {"{": 1, "}": -1}.get(m.group(), 0)
+        if depth == 0:
+            return m.start()
+    return b
+
+
 def _sql_pieces(code: str, a: int, b: int, kotlin: bool) -> List[Tuple[str, str]]:
     """Split a SQL argument into literal text and interpolated expressions, in order."""
     out: List[Tuple[str, str]] = []
@@ -173,10 +183,15 @@ def _sql_pieces(code: str, a: int, b: int, kotlin: bool) -> List[Tuple[str, str]
         if code.startswith('"""', i):
             end = code.find('"""', i + 3)
             end = b if end == -1 or end > b else end
+            while kotlin and end + 3 < b and code[end + 3] == '"':
+                end += 1
             return i + 3, end, end + 3
         j = i + 1
         while j < b and code[j] != '"' and code[j] != "\n":
-            j += 2 if code[j] == "\\" else 1
+            if kotlin and code.startswith("${", j):     # "… ${ids.joinToString("','")} …" holds strings of its own
+                j = min(_template_end(code, j + 1, b), b - 1) + 1
+            else:
+                j += 2 if code[j] == "\\" else 1
         return i + 1, j, j + 1
 
     def flush(start: int, end: int) -> None:
@@ -248,6 +263,7 @@ def _template_pieces(lit: str, kotlin: bool) -> List[Tuple[str, str]]:
     return out
 
 
+_TEMPLATE_PART = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|[{}]")
 _FORMAT_SPEC = re.compile(r"%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?([sdfxXcb])")
 _MIGRATION_FUN = {"migrate", "onUpgrade", "onDowngrade"}
 _MIGRATION_PATH = re.compile(r"(?i)(?:^|/)(?:migrations?|DBUpgrader)[^/]*(?:/|\.(?:kt|java)$)")
@@ -294,8 +310,30 @@ def _enum_typed(ctx: Context, expr: str, code: str) -> bool:
 
 
 def _no_text(ctx: Context, expr: str, code: str) -> bool:
-    """A number, or an enum constant's name: judged once per file."""
-    return text_memo(code, ("sql_no_text", expr), lambda: _sql_is_numeric(expr, code) or _enum_typed(ctx, expr, code))
+    """A number, a UUID, a date, or an enum constant's name: judged once per file."""
+    return text_memo(code, ("sql_no_text", expr), lambda: _sql_is_numeric(expr, code) or _plain_typed(expr, code)
+                     or _enum_typed(ctx, expr, code))
+
+
+# Values whose text is digits, letters, and separators, never a quote.
+_PLAIN_TYPE = (r"(?:UUID|Uuid|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Int|Long|Short|"
+               r"Byte|Double|Float|Boolean|Integer|int|long|short|byte|double|float|boolean)")
+_QUOTES_EACH = re.compile(r"\bjoinToString\s*\([^{}]{0,200}\"[^\"\n]{0,20}'[^\"\n]{0,20}\"")      # joinToString(prefix = "'")
+_JOINED = re.compile(r"(\w+)\s*\.\s*joinToString\s*\(([^{}]*)\)")
+
+
+def _plain_typed(expr: str, code: str) -> bool:
+    """`id` declared as a UUID, a date, or a number, or `ids.joinToString(…)` over a list of them, wherever this
+    file declares the name."""
+    joined = _JOINED.fullmatch(expr)
+    if not joined and not re.fullmatch(r"\w+", expr):
+        return False
+    name = re.escape(joined.group(1) if joined else expr)
+    many = r"(?:\w*(?:List|Set|Collection|Iterable|Array)\s*<\s*)" if joined else ""
+    kotlin = re.findall(rf"(?<![\w.]){name}\s*:\s*([\w.]+(?:\s*<[^<>\n]{{0,80}}>)?)", code)
+    java = [] if joined else re.findall(rf"(?<![\w.])([A-Za-z]\w*)\s+{name}\s*[,;=)]", code)
+    java = [t for t in java if t not in ("return", "val", "var", "in", "new", "case", "else", "throw")]
+    return bool(kotlin or java) and all(re.fullmatch(rf"(?:[\w.]*\.)?{many}{_PLAIN_TYPE}\s*>?", t) for t in kotlin + java)
 
 
 _JAVA_NUMBER = r"(?:int|long|short|byte|double|float|boolean|Integer|Long|Short|Byte|Double|Float|Boolean)"
@@ -514,6 +552,9 @@ def _sql_argument(code: str, blank: str, m: "re.Match[str]") -> Optional[Tuple[i
     return None if at is None or re.search(r"[uU]ri\b|URI\b", first) else spans[at]
 
 
+# `FROM "$table"`, `ADD "$column"`, `FROM "a" x, "$b"`: double quotes around a name, not a value.
+_QUOTED_NAME = re.compile(r"(?:\b(?:FROM|JOIN|INTO|UPDATE|TABLE|INDEX|VIEW|TRIGGER|EXISTS|ON|ADD|COLUMN|TO|RENAME)\s*|"
+                          r"\bFROM\s[^;()'=]{0,200},\s*)\"\w*$", re.IGNORECASE)
 _URI_SEGMENT = re.compile(r"\b(?:getLastPathSegment|lastPathSegment|pathSegments|getPathSegments)\b")
 
 
@@ -571,7 +612,7 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
             sql = ""
             bad = None
             ddl = None
-            for kind, text in pieces[:400]:
+            for kind, text in pieces[:200]:
                 if kind == "lit":
                     sql += text
                     continue
@@ -587,12 +628,16 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
                         or _numeric_here(expr, blank, m.start()) \
                         or _numeric_getter(ctx, expr, code) or _own_numeric_getter(expr, blank, m.start()):
                     continue
-                if quoted:
+                if quoted and _QUOTED_NAME.search(sql_before):
+                    continue
+                if quoted or _QUOTES_EACH.search(expr):
                     bad = expr
                     break
                 if _matched_number(expr, code, blank):
                     continue
                 tail = sql_before.rstrip()
+                if ddl and tail.upper().endswith("DEFAULT"):
+                    continue          # a schema statement can't take bind arguments
                 if _VALUE_CTX.search(sql_before) or (tail.endswith(",") and _in_value_list(sql_before)):
                     bad = expr
                     break
