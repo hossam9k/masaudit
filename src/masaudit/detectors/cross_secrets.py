@@ -679,8 +679,15 @@ def _credential_compares(code: str, blank: str) -> Iterator[Tuple[int, str]]:
         if len(v) < 3 or v.lower() in _NOT_CRED_VALUE or "\\(" in v or re.search(r"\$[A-Za-z_{]", v):
             continue                          # empty, a type name, or an interpolated string
         cred = _credential_operand(expr)
-        if cred:
+        if cred and not _removed_when_equal(blank, at, cred):
             yield at, cred
+
+
+def _removed_when_equal(blank: str, at: int, cred: str) -> bool:
+    """`if ("OldMarker".equals(getPasscode())) { clearPasscode() }`: a leftover value is thrown away, not accepted."""
+    opened = re.match(r"[^{}\n;]{0,200}\)\s*\{\s*(?:if\s*\(\s*)?(?:\w+\s*\.\s*)?(?:clear|remove|delete|reset)(\w*)\s*\(",
+                      blank[at:at + 400])
+    return opened is not None and opened.group(1).lower().endswith(re.sub(r"^get|\W|_", "", cred.lower()))
 
 
 @detector("xpl_hardcoded_credential_check")

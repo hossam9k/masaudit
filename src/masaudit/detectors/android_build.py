@@ -527,6 +527,20 @@ def _release_signed_elsewhere(ctx: Context) -> bool:
     return ctx.memo("release_signed_elsewhere", find)
 
 
+def _eas_signs(ctx: Context, path: str) -> str:
+    """The eas.json of the Expo app this build script belongs to, when its store builds are signed by EAS: its
+    build server puts the project's own key in place of the script's."""
+    for eas in ctx.files(name="eas.json"):
+        if not path.startswith(posixpath.join(posixpath.dirname(eas), "android") + "/"):
+            continue
+        data = safety.parse_json(ctx.text(eas) or "")
+        build = data.get("build") if isinstance(data, dict) else None
+        store = build.get("production") if isinstance(build, dict) else None
+        if isinstance(store, dict) and store.get("withoutCredentials") is not True:
+            return eas
+    return ""
+
+
 @detector("android_release_debug_signed")
 def release_debug_signed(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, code, blank in _build_files(ctx):
@@ -549,6 +563,12 @@ def release_debug_signed(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 continue                      # only under a condition, such as "no keystore on this computer"
             value = code[sets[0].end():picks[0][0]]
             if re.fullmatch(r"\s{0,40}[=(]?\s{0,40}(?:android\s{0,20}\.\s{0,20})?", value) and not _release_signed_elsewhere(ctx):
+                eas = _eas_signs(ctx, path)
+                if eas:
+                    ctx.note_unknown(f"{path}:{ctx.line_of(code, sets[0].start())}: the release build uses the debug "
+                                     f"key, and {eas} has a production profile, which signs with the key EAS holds. "
+                                     "Confirm no release is built outside EAS.")
+                    continue
                 yield _hit(ctx, path, ctx.line_of(code, sets[0].start()),
                            "The release build type is signed with the debug key, unless your build server signs the app "
                            "again.")
@@ -589,12 +609,16 @@ def timber_debug_tree(ctx: Context, rule: Rule) -> Iterable[Hit]:
                        f"Timber plants {cls} in every build, so release builds write all log calls to logcat.")
 
 
+# `if (!BuildConfig.DEBUG && level > DEBUG) { return chain.proceed(...) }`: release builds leave before the logging
+# unless another setting is on too.
+_RELEASE_LEAVES = re.compile(r"\bif\s*\(\s*!\s*BuildConfig\s*\.\s*DEBUG\b[^{};\n]{0,200}\)\s*\{?\s*return\b")
 _LEVEL_BODY = re.compile(r"\bLevel\.BODY\b")
 
 
 @detector("android_http_logging_body")
 def http_logging_body(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, _code, blank in _code_files(ctx, "HttpLoggingInterceptor"):
+        leaves: Dict[int, int] = {}           # function start -> where a release build returns from it
         for m in _sites(_LEVEL_BODY.finditer(blank)):
             if _is_import(blank, m.start()):
                 continue
@@ -614,7 +638,11 @@ def http_logging_body(ctx: Context, rule: Rule) -> Iterable[Hit]:
                     ctx.note_unknown(f"{path}:{line}: HTTP body logging is chosen by a condition; confirm it's off "
                                      "in release.")
                 continue
-            if re.search(r"\bif\b", before) or re.match(r"\s*\.\s*take(?:If|Unless)\b|\s*\?:|\s*else\b", after) or \
+            body = _function_at(blank, m.start())[0]
+            if body not in leaves:
+                left = _RELEASE_LEAVES.search(blank, body)
+                leaves[body] = left.start() if left else len(blank)
+            if leaves[body] < m.start() or re.search(r"\bif\b", before) or re.match(r"\s*\.\s*take(?:If|Unless)\b|\s*\?:|\s*else\b", after) or \
                     re.search(r"\belse\b", before):
                 ctx.note_unknown(f"{path}:{line}: HTTP body logging is chosen by a condition; confirm it's off "
                                  "in release.")

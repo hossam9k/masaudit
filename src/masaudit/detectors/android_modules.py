@@ -591,7 +591,26 @@ def module_scope(ctx: Context, path: str) -> str:
     source_set = _source_set(path)
     if _NOT_MOBILE_SET.fullmatch(source_set) or (source_set == "jvmMain" and _has_android_set(ctx, _module_of(path))):
         return "unshipped"
+    if source_set == "main" and _module_of(path) in _desktop_apps(ctx):
+        return "unshipped"
     return _module_scope(ctx, path)
+
+
+_DESKTOP_APP = re.compile(r"\bcompose\s*\.\s*desktop\b|\bnativeDistributions\s*\{")
+_ANDROID_BUILD = re.compile(r"\bcom\.android\b|\bandroidTarget\b|\bandroid\w*\s*\{")
+
+
+def _desktop_apps(ctx: Context) -> Set[str]:
+    """Modules that build a Compose desktop app and nothing for Android: their src/main never reaches a phone."""
+    def compute() -> Set[str]:
+        out = set()
+        for p in ctx.files(*BUILD_FILES):
+            code = ctx.code(p, False) or ""
+            if p.rsplit("/", 1)[-1] in BUILD_FILES and "/" in p and _DESKTOP_APP.search(code) \
+                    and not _ANDROID_BUILD.search(ctx.code(p, True) or ""):
+                out.add(posixpath.dirname(p))
+        return out
+    return ctx.memo("desktop_apps", compute)
 
 
 # Kotlin Multiplatform source sets of desktop and web targets. `jvmMain` is one only next to an `androidMain`: an

@@ -24,7 +24,7 @@ PUBLISHED = sorted(glob.glob(os.path.join(ROOT, "docs", "benchmark-judgments*.js
 
 class PublishedJudgments(unittest.TestCase):
     def test_no_weakness_is_tied_to_an_app(self):
-        self.assertEqual(len(PUBLISHED), 7)
+        self.assertEqual(len(PUBLISHED), 8)
         for path in PUBLISHED:
             with self.subTest(file=os.path.basename(path)):
                 with open(path, encoding="utf-8") as fh:
@@ -37,7 +37,7 @@ class PublishedJudgments(unittest.TestCase):
                 keys = [[str(x.get(k, "")) for k in ("tool", "pool", "supplementary", "rule", "verdict")]
                         for x in data["withheld"]]
                 self.assertEqual(keys, sorted(keys))
-                self.assertNotRegex(text, r"/(?:Users|home|private)/")
+                self.assertNotRegex(text, r"(?<!\w)/(?:Users|home|private)/")
 
     def test_a_published_file_is_refused_for_review(self):
         with self.assertRaises(SystemExit) as stop:

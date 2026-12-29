@@ -420,7 +420,7 @@
       "profiles": [
         "L1"
       ],
-      "why": "`<root-path>` or `path=\".\"` in `file_paths.xml` lets a caller ask for files outside the folder you meant to share, including your databases and preferences. External storage paths are reported as medium: those files aren't private to the app anyway.",
+      "why": "`<root-path>` or `path=\".\"` in `file_paths.xml` lets a caller ask for files outside the folder you meant to share, including your databases and preferences. `<root-path>` is reported as high. A whole private folder is medium: another app reads a file there only with a link your app grants, so it takes a second mistake. External storage is low: those files aren't private to the app anyway.",
       "fix": "Scope each entry in `file_paths.xml` to the narrowest folder that works, such as `<cache-path name=\"shared_exports\" path=\"exports/\" />`. Remove `<root-path>`. Grant read, not write, unless the recipient must write.",
       "verify": "Ask the provider for a URI that points at `../databases/` and confirm it fails.",
       "effort": "minutes",

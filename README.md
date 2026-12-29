@@ -190,8 +190,8 @@ Gemini CLI, and other [Agent Skills](https://agentskills.io) tools can
 
 | Measured on | Result |
 |---|---|
-| 18 apps the rules had never seen (latest round, December 2026) | 41% of the sampled app-code findings in the fix lists were false alarms (likely range 31–53%). Another 34% were true but matter less than they sound. The round before, on 18 other apps: 26% and 37%. 33 of the 38 false alarms found in the latest round are fixed since. |
-| CI findings in the same apps | None of 30 was a false alarm; 2 of 30 in the round before |
+| 18 apps the rules had never seen (latest round, December 2026) | 19% of the sampled app-code findings in the fix lists were false alarms (likely range 11–29%). Another 53% were true but matter less than they sound. The round before, on 18 other apps: 41% and 34%. 18 of the 22 false alarms found in the latest round are fixed for the next version. |
+| CI findings in the same apps | None of 30 was a false alarm, and none of 30 in the round before |
 | Apps that are vulnerable on purpose, also used to improve the rules (measured on 0.5.0 and 0.6.0) | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
 
 AI reviewers judged the first two samples, not independent human experts. Every verdict is published so you

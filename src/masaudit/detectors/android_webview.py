@@ -226,6 +226,22 @@ _ORIGIN_CHECK = re.compile(r"allowed(?:Domains|Hosts|Origins|Urls)|isAllowed\w*\
                            re.IGNORECASE)
 
 
+_LOADS_PAGE = re.compile(r"\b(?:loadUrl|loadData|loadDataWithBaseURL|postUrl)\b")
+_LOCAL_WEBVIEW = re.compile(r"\b(?:val|WebView)\s+(\w{1,80})\s*(?::\s*WebView\s*)?=\s*(?:new\s+)?WebView\s*\(")
+# The WebView goes to other code: an argument, a return value, another variable, or a scope function.
+_HANDED_ON = re.compile(r"[(,]\s*(\w{1,80})\s*[,)]|\breturn\s+(\w{1,80})\b|=\s*(\w{1,80})\s*(?:[;\n]|$)|"
+                        r"(?<![\w.])(\w{1,80})\s*\.\s*(?:apply|also|run|let)\b")
+
+
+def _pageless_webviews(blank: str) -> Set[str]:
+    """Variables holding a WebView this file makes, loads no page in, and hands to no other code. It only runs the
+    app's own script, so no web page ever sees its bridge."""
+    if _LOADS_PAGE.search(blank):
+        return set()
+    made = set(_LOCAL_WEBVIEW.findall(blank))
+    return made - {name for m in _HANDED_ON.finditer(blank) for name in m.groups() if name} if made else made
+
+
 @detector("android_js_bridge")
 def js_bridge(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, _code, blank in _code_files(ctx, "addJavascriptInterface"):
@@ -236,6 +252,10 @@ def js_bridge(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 continue          # a declaration or an override, not a call
             spans = _args(blank, m.end() - 1)
             if not spans:
+                continue
+            owner = re.search(r"(?<![\w.])(\w{1,80})\s*$", blank[max(0, m.start() - 100):m.start()])
+            if owner and owner.group(1) in text_memo(blank, ("pageless_webviews",),
+                                                     lambda b=blank: _pageless_webviews(b)):
                 continue
             obj = blank[spans[0][0]:spans[0][1]].strip()
             cm = re.match(r"(?:new\s+)?([A-Z]\w*)\s*\(", obj)

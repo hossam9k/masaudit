@@ -146,7 +146,8 @@ ROOT_IOS = re.compile(r"/Applications/Cydia\.app|/var/jb\b|/Applications/Sileo\.
                       r"IOSSecuritySuite|amIJailbroken|DTTJailbreakDetection|\bisJailbroken\b|\bJailbreak\w*Detect\w*|"
                       r"DCAppAttestService|AppAttestProvider")
 ROOT_SHARED = re.compile(_RASP + r"|flutter_jailbreak_detection|\bsafe_device\b|jailbreak_root_detection|"
-                         r"\bfirebase_app_check\b[^\n]*|AndroidProvider\.playIntegrity|AppleProvider\.appAttest")
+                         r"\bfirebase_app_check\b[^\n]*|AndroidProvider\.playIntegrity|AppleProvider\.appAttest|"
+                         r"\bDeviceCheck\s*\.\s*generateAttestation\b")
 
 
 @detector("xpl_no_root_detection")
@@ -239,6 +240,7 @@ UPDATE_SHARED = re.compile(r"(?mi)^[ \t]+(?:upgrader|in_app_update|new_version_p
                            r"\bforce_?update_?(?:required|version|app)\b|\brequired_?app_?version\b|"
                            r"\bapp_?version_?(?:expired|unsupported|deprecated)\b|"
                            r"\bmin(?:imum)?[-_]?client[-_]?version\b|"
+                           r"(?i:\bmin(?:imum)?_?(?:supported|required|allowed)_?build(?:_?(?:number|code))?\b)|"
                            r"[Vv]ersion_?[Bb]lock(?:er|ed|Check)")
 
 
@@ -268,7 +270,7 @@ _NEEDLES.update({
                            "integritymanager", "integrity"),
     ROOT_IOS.pattern: ("cydia", "/var/jb", "sileo", "iossecuritysuite", "jailbr", "appattest"),
     ROOT_SHARED.pattern: _RASP_NEEDLES + ("jailbreak", "safe_device", "firebase_app_check", "playintegrity",
-                                          "appattest"),
+                                          "appattest", "generateattestation"),
     DEBUGGER_ANDROID.pattern: ("debugger", "tracerpid", "/proc/self/status", "ptrace"),
     DEBUGGER_IOS.pattern: ("pt_deny_attach", "ptrace", "p_traced", "kinfo_proc", "exception_ports", "getppid",
                            "amidebugged", "denydebugger"),
@@ -287,7 +289,8 @@ _NEEDLES.update({
                          "minappversion", "minimumappversion", "minimumversion", "minversion"),
     UPDATE_SHARED.pattern: ("upgrader", "in_app_update", "new_version", "force_update", "version_check",
                             "update_available", "appversion", "app_version", "forceupdate", "clientversion",
-                            "client-version", "client_version"),
+                            "client-version", "client_version", "supportedbuild", "requiredbuild", "allowedbuild",
+                            "supported_build", "required_build", "allowed_build"),
     LOCK_ANDROID.pattern: ("isdevicesecure", "iskeyguardsecure", "canauthenticate", "setuserauthenticationrequired",
                            "setunlockeddevicerequired"),
     LOCK_IOS.pattern: ("canevaluatepolicy", "whenpasscodeset", "secaccesscontrolcreatewithflags"),

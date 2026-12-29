@@ -416,7 +416,7 @@
       "id": "XPL-018",
       "title": "Biometric check falls back to the device passcode",
       "platform": "cross",
-      "severity": "medium",
+      "severity": "low",
       "profiles": [
         "L2"
       ],
@@ -839,7 +839,7 @@
       "id": "XPL-036",
       "title": "Staging, test, or private-network endpoint in release code",
       "platform": "cross",
-      "severity": "low",
+      "severity": "info",
       "profiles": [
         "R"
       ],

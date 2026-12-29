@@ -1,0 +1,900 @@
+{
+ "round": 8,
+ "seed": 8,
+ "masaudit": "0.13.0 as released, commit 4f0dd74 (each app's own type), before the fixes this round led to",
+ "draws": "masaudit: 70 from the fix lists in app code (--buckets fix --where app), 30 from Check by hand and the Hardening checklist (--buckets soft --where app), 30 from the fix lists in CI (--buckets fix --where ci). No other tool was run this round.",
+ "judged": [
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "tlon",
+   "rule": "AND-077",
+   "path": "android/app/build.gradle",
+   "line": 205,
+   "message": "Release build is signed with the debug key. The release build type is signed with the debug key, unless your build server signs the app again. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The Gradle file names the debug key, but shipped builds are made with EAS Build and auto-submitted to the stores, and its production profile uses managed credentials; only the e2e profile sets withoutCredentials."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "obtainium",
+   "rule": "XPL-007",
+   "path": "lib/app_sources/coolapk.dart",
+   "line": 196,
+   "message": "MD5 or SHA-1 used to protect a password, signature, or token. MD5 or SHA-1 from package:crypto, in code that handles `token`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "MD5 only mixes a timestamp and a random device string into the request token format that Coolapk's API expects. It protects no password, secret or user token."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "commons-android",
+   "rule": "XPL-009",
+   "path": "app/src/main/java/fr/free/nrw/commons/locationpicker/LocationPickerMapSetup.kt",
+   "line": 37,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `maps.wikimedia.org`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The string is only the value of the Referer request header; nothing is fetched from it. The tiles come from osmdroid's WIKIMEDIA tile source."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "commons-android",
+   "rule": "XPL-009",
+   "path": "app/src/main/java/fr/free/nrw/commons/nearby/Place.java",
+   "line": 270,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `www.wikidata.org`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The string is the Wikidata entity identifier prefix, only used in contains/substring to cut out the entity ID; nothing is ever requested from it."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "commons-android",
+   "rule": "XPL-009",
+   "path": "app/src/main/java/fr/free/nrw/commons/nearby/fragments/NearbyMapConfiguration.kt",
+   "line": 54,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `maps.wikimedia.org`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The string is only the value of the Referer header that the tile server requires; no request goes to that http URL."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "talk-android",
+   "rule": "XPL-010",
+   "path": "app/src/main/java/com/nextcloud/talk/call/TelecomManager.kt",
+   "line": 432,
+   "message": "Token, password, or secret written to the log. `roomToken` is written to the log. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "roomToken is Nextcloud Talk's conversation identifier (the ID in /call/<token> URLs), not an authentication token, password or secret."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "talk-android",
+   "rule": "XPL-010",
+   "path": "app/src/main/java/com/nextcloud/talk/jobs/ChatMessageCatchUpWorker.kt",
+   "line": 118,
+   "message": "Token, password, or secret written to the log. `roomToken` is written to the log. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "roomToken is Nextcloud Talk's conversation identifier, the same value that appears in /call/<token> links, not a login token or secret."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "multipaz-reader",
+   "rule": "XPL-021",
+   "path": "SwiftIdentityReader/SwiftIdentityReader.xcodeproj/project.pbxproj",
+   "line": 132,
+   "message": "No root or jailbreak detection found. No root or jailbreak detection (or attestation) found in the iOS app. A protection recommended for an identity app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "The Swift app calls ReaderBackendClient.getKey, whose registration step runs DeviceCheck.generateAttestation and sends the result to the backend for validation, so the attestation the claim says is missing is there."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "bitkit-ios",
+   "rule": "XPL-040",
+   "path": "Bitkit.xcodeproj/project.pbxproj",
+   "line": 429,
+   "message": "App has no way to force an update. No way to force an update found in the iOS app. A protection recommended for a banking app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "AppUpdateService compares the build with a remote minimumSupportedBuild, and AppScene replaces the whole app with AppUpdateScreen (no back button) when the update is required."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "tlon",
+   "rule": "AND-012",
+   "path": "android/app/src/main/java/io/tlon/landscape/notifications/ActivityEvent.kt",
+   "line": 48,
+   "message": "JavaScript bridge is reachable from every frame. addJavascriptInterface exposes native methods to every frame in this WebView.",
+   "verdict": "false",
+   "reason": "This off-screen WebView never loads a URL and only evaluates a script bundled in the app's assets, so there are no other frames; the bridge just returns the notification JSON."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "dhis2-capture",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/dhis2/usescases/development/DevelopmentActivity.kt",
+   "line": 77,
+   "message": "SQL query built by joining strings. This SQL puts `uidToInsert` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "uidToInsert is the UID of a file resource read from the app's own SDK database, not input, and DevelopmentActivity is a developer tool registered only in the debug and training manifests, not the main release."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-android",
+   "rule": "AND-030",
+   "path": "app/src/main/java/com/nextcloud/talk/api/LoggingHttpInterceptor.kt",
+   "line": 40,
+   "message": "HTTP bodies are logged in every build. HttpLoggingInterceptor logs full request and response bodies, including tokens, in every build.",
+   "verdict": "false",
+   "reason": "The interceptor returns early in release builds unless the user has lowered the log level to DEBUG; the default is WARNING. It also redacts the Authorization headers, so bodies are not logged in every build."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-ios",
+   "rule": "IOS-004",
+   "path": "NextcloudTalk/Login/AuthenticationViewController.swift",
+   "line": 138,
+   "message": "The app accepts server certificates without validating them. This handler returns .useCredential for any server trust without evaluating it.",
+   "verdict": "false",
+   "reason": ".useCredential is returned only when NCCertificate.checkTrustedChallenge finds the leaf certificate byte-identical to one the user accepted for that host; everything else goes to performDefaultHandling."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-ios",
+   "rule": "IOS-004",
+   "path": "NextcloudTalk/Network/NCAPIController.swift",
+   "line": 3918,
+   "message": "The app accepts server certificates without validating them. This handler returns .useCredential for any server trust without evaluating it.",
+   "verdict": "false",
+   "reason": "useCredential is returned only when NCCertificate.checkTrustedChallenge finds the leaf certificate byte-equal to one the user accepted for that host; every other challenge gets default handling."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-ios",
+   "rule": "IOS-004",
+   "path": "NextcloudTalk/Network/NCBaseSessionManager.swift",
+   "line": 155,
+   "message": "The app accepts server certificates without validating them. This handler returns .useCredential for any server trust without evaluating it.",
+   "verdict": "false",
+   "reason": ".useCredential is returned only when checkTrustedChallenge matches a certificate the user already accepted for that host; otherwise the system's default validation runs."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-ios",
+   "rule": "IOS-004",
+   "path": "NextcloudTalk/Network/NCWebImageDownloaderOperation.swift",
+   "line": 11,
+   "message": "The app accepts server certificates without validating them. This handler returns .useCredential for any server trust without evaluating it.",
+   "verdict": "false",
+   "reason": "The credential is accepted only when NCCertificate.checkTrustedChallenge finds that the server's leaf certificate matches one the user accepted for that host. Everything else gets default system validation."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-ios",
+   "rule": "IOS-004",
+   "path": "NextcloudTalk/WebRTC/NCExternalSignalingController.swift",
+   "line": 983,
+   "message": "The app accepts server certificates without validating them. This handler returns .useCredential for any server trust without evaluating it.",
+   "verdict": "false",
+   "reason": "useCredential is returned only when the leaf certificate equals one the user accepted earlier for that host (NCCertificate.checkTrustedChallenge); otherwise the system does its normal validation."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "keepassium",
+   "rule": "IOS-039",
+   "path": "KeePassium/KeePassiumOrg.entitlements",
+   "line": 33,
+   "message": "Entitlement has no matching feature in code. The NFC tag reading entitlement is granted, and no code uses NFC tag reading.",
+   "verdict": "false",
+   "reason": "ChallengeResponseManager.swift starts an NFC session through YubiKit for hardware-key challenge-response, which is what the NFC tag entitlement is for."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "multipaz-reader",
+   "rule": "IOS-039",
+   "path": "SwiftIdentityReader/SwiftIdentityReader/SwiftIdentityReader.entitlements",
+   "line": 5,
+   "message": "Entitlement has no matching feature in code. The NFC tag reading entitlement is granted, and no code uses NFC tag reading.",
+   "verdict": "false",
+   "reason": "ContentView.swift has a 'Scan with NFC' button that gets an NFC tag reader from the shared library and calls scanNfcMdocReaderMod1, so the entitlement is used."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "ooni-probe",
+   "rule": "IOS-044",
+   "path": "desktopApp/src/main/c/ResolverTypeFinder.m",
+   "line": 72,
+   "message": "Socket connection sends data without TLS. This connection uses plain TCP with no TLS. Socket and Network.framework connections are outside App Transport Security, so the data travels in cleartext.",
+   "verdict": "false",
+   "reason": "The connection is a macOS desktop probe that opens TCP to read the DNS establishment report and then cancels; no nw_connection_send exists, so no data travels in cleartext."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "money-manager-ex",
+   "rule": "XPL-043",
+   "path": "app/src/main/java/com/money/manager/ex/home/MainActivity.java",
+   "line": 284,
+   "message": "Password, PIN, or username is checked against a value in the code. The `passcode` is checked against a value written in the code; anyone who unpacks the app can read it.",
+   "verdict": "false",
+   "reason": "The literal is a marker an old version wrongly saved as the passcode; this branch finds that leftover value and clears it, and the real passcode is read from the database."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "talk-android",
+   "rule": "XPL-045",
+   "path": "app/src/gplay/java/com/nextcloud/talk/jobs/GetFirebasePushTokenWorker.kt",
+   "line": 46,
+   "message": "Token, nonce, or random value is taken from the clock. `pushTokenLatestFetch` comes from the clock, so anyone who knows roughly when it was made can guess it.",
+   "verdict": "false",
+   "reason": "pushTokenLatestFetch is only a timestamp of the last fetch. The token itself comes from FirebaseMessaging."
+  }
+ ],
+ "withheld": [
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "AND-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "AND-046",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "AND-046",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "AND-046",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-012",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-009",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-009",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-009",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-010",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-028",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-028",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-039",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-003",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-003",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-003",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-006",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-014",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-016",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-021",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-021",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-028",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-029",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-029",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-036",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-039",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-039",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-047",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-047",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-056",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-059",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-061",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-072",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-075",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-017",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-020",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-020",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "KMP-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-002",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-018",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  }
+ ]
+}
