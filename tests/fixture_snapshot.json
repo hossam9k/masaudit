@@ -3852,6 +3852,10 @@
  "XPL-003/debug": {
   "XPL-003": 1
  },
+ "XPL-003/passwords": {
+  "XPL-003": 3
+ },
+ "XPL-003/passwords_clean": {},
  "XPL-003/rn_clean": {
   "RN-002": 1
  },
@@ -3901,6 +3905,10 @@
   "XPL-007": 6
  },
  "XPL-008/clean": {},
+ "XPL-008/kotlin_pick": {
+  "XPL-008": 2
+ },
+ "XPL-008/kotlin_pick_clean": {},
  "XPL-008/rn_clean": {},
  "XPL-008/rn_vulnerable": {
   "XPL-008": 2
@@ -3924,6 +3932,10 @@
  "XPL-009/vulnerable_after_namespaces": {
   "XPL-009": 1
  },
+ "XPL-010/built_strings": {
+  "XPL-010": 2
+ },
+ "XPL-010/built_strings_clean": {},
  "XPL-010/card_data": {
   "XPL-010": 9
  },

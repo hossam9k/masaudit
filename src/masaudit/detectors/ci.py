@@ -689,9 +689,9 @@ def wrapper_checksum(ctx: Context, rule: Rule) -> Iterable[Hit]:
         text = ctx.text(path)
         if text is None:
             continue
-        if re.search(r"^\s*distributionSha256Sum\s*=\s*[0-9a-fA-F]{64}\s*$", text, re.MULTILINE):
+        if re.search(r"^[ \t]*distributionSha256Sum[ \t]*=[ \t]*[0-9a-fA-F]{64}[ \t]*$", text, re.MULTILINE):
             continue
-        m = re.search(r"^\s*distributionUrl\s*=", text, re.MULTILINE)
+        m = re.search(r"^[ \t]*distributionUrl[ \t]*=", text, re.MULTILINE)
         line = ctx.line_of(text, m.start()) if m else 1
         yield _hit(ctx, path, line, "The Gradle download isn't checked against a known SHA-256.")
 

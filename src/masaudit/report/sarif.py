@@ -139,7 +139,7 @@ def to_dict(result, include_not_needed: bool = False) -> dict:
         results.append(res)
 
     when = report_datetime().strftime("%Y-%m-%dT%H:%M:%SZ")
-    invocation: dict = {"executionSuccessful": True, "endTimeUtc": when}
+    invocation: dict = {"executionSuccessful": not result.project.failed, "endTimeUtc": when}
     config_notes = [{
         "descriptor": {"id": "masaudit/app-type"},
         "level": "warning",
@@ -156,13 +156,20 @@ def to_dict(result, include_not_needed: bool = False) -> dict:
     by_reason: "OrderedDict[str, List[str]]" = OrderedDict()
     for path, why in getattr(result.project, "skipped", []):
         by_reason.setdefault(why, []).append(path)
+    execution_notes: List[dict] = [{
+        "descriptor": {"id": "masaudit/rule-failed"},
+        "level": "error",
+        "message": {"text": f"{rule_id} stopped because of a bug in masaudit, so this check is incomplete: {why}."},
+    } for rule_id, why in sorted(result.project.failed.items())]
     if by_reason:
-        invocation["toolExecutionNotifications"] = [{
+        execution_notes += [{
             "descriptor": {"id": "masaudit/not-scanned"},
             "level": "warning",
             "message": {"text": _shown(f"Not scanned ({why}): {len(paths)} file{'s' if len(paths) != 1 else ''}, "
                                        f"such as {', '.join(paths[:3])}.")},
         } for why, paths in by_reason.items()]
+    if execution_notes:
+        invocation["toolExecutionNotifications"] = execution_notes
     run = {
         "tool": {
             "driver": {

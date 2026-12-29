@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 from masaudit import safety
 from masaudit.engine import Context, Hit, detector
+from masaudit.textscan import markup_comments
 from masaudit.model import Rule
 from masaudit.parsers import gradle, workflows
 
@@ -69,7 +70,7 @@ def settings_files(ctx: Context) -> List[str]:
 
 # ---------------------------------------------------------------------------- reading
 
-_JSONC_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.DOTALL)
+_JSONC_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?(?:\*/|\Z)|,(?=\s*[}\]])', re.DOTALL)
 
 
 def load_jsonc(text: Optional[str]) -> object:
@@ -503,7 +504,6 @@ def agent_hidden_text(ctx: Context, rule: Rule) -> Iterable[Hit]:
 # ---------------------------------------------------------------------------- CI-012 hidden instructions
 
 # Markdown that doesn't render: HTML comments and link-reference "comments" (`[//]: # (text)`).
-_HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.DOTALL)
 _REF_COMMENT = re.compile(r"(?m)^\[(?://|comment|_)\]:\s*#\s*(?:\((.{0,2000}?)\)|\"(.{0,2000}?)\")\s*$")
 _DIRECTIVE = re.compile(
     r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier|"
@@ -531,20 +531,18 @@ def agent_hidden_instructions(ctx: Context, rule: Rule) -> Iterable[Hit]:
         text = ctx.text(path)
         if not text or ("<!--" not in text and "]:" not in text):
             continue
-        for regex in (_HTML_COMMENT, _REF_COMMENT):
-            for m in regex.finditer(text):
-                group = next((i for i in range(1, (m.lastindex or 0) + 1) if m.group(i)), 0)
-                if not group:
-                    continue
-                d = hidden_directive(m.group(group))
-                if d is None:
-                    continue
-                at = m.start(group) + d.start()             # the line of the order, inside a long comment
-                line = text.count("\n", 0, at) + 1
-                said = re.sub(r"\s+", " ", m.group(group)[d.start():d.start() + 120].split("\n")[0]).strip()
-                yield Hit(path, line, ctx.snippet(path, line),
-                          f"A comment that GitHub and Markdown viewers don't show, but the agent reads, says "
-                          f"\"{safety.mask(said)}\". Check who added it and why.", scope=SCOPE)
+        comments = [(start + 4, end - 3) for start, end in markup_comments(text)]
+        comments += [m.span(m.lastindex) for m in _REF_COMMENT.finditer(text) if m.lastindex]
+        for start, end in comments:
+            d = hidden_directive(text[start:end])
+            if d is None:
+                continue
+            at = start + d.start()                          # the line of the order, inside a long comment
+            line = ctx.line_of(text, at)
+            said = re.sub(r"\s+", " ", text[at:min(end, at + 120)].split("\n")[0]).strip()
+            yield Hit(path, line, ctx.snippet(path, line),
+                      f"A comment that GitHub and Markdown viewers don't show, but the agent reads, says "
+                      f"\"{safety.mask(said)}\". Check who added it and why.", scope=SCOPE)
 
 
 # ---------------------------------------------------------------------------- CI-013 agent runs unchecked

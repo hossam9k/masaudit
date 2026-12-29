@@ -334,6 +334,36 @@ def holds_all(ctx: Context, path: str, needles: Sequence[str]) -> bool:
 MAX_TAG = 4000
 
 
+def enclosed(text: str, opener: str, closer: str) -> Iterator[Tuple[int, int]]:
+    """(start, end) of each `opener … closer`. The regex `<!--.*?-->` reads to the end of the file for every
+    `<!--` that never closes, so a file of them took minutes; here the first one ends the search."""
+    end = 0
+    while True:
+        start = text.find(opener, end)
+        close = text.find(closer, start + len(opener)) if start >= 0 else -1
+        if close < 0:
+            return
+        end = close + len(closer)
+        yield start, end
+
+
+def markup_comments(text: str) -> Iterator[Tuple[int, int]]:
+    """(start, end) of each `<!-- … -->` in XML, HTML or Markdown."""
+    return enclosed(text, "<!--", "-->")
+
+
+def without_comments(text: str, blank: bool = False) -> str:
+    """`text` without its `<!-- … -->` comments, or with them blanked in place, which keeps every offset and line."""
+    out, at = [], 0
+    for start, end in markup_comments(text):
+        out.append(text[at:start])
+        if blank:
+            out.append(re.sub(r"[^\n]", " ", text[start:end]))
+        at = end
+    out.append(text[at:])
+    return "".join(out)
+
+
 def xml_tags(text: str, start: "re.Pattern[str]") -> Iterator[Tuple[int, str]]:
     """(offset, whole tag) for each tag `start` finds, up to its `>`; a tag with no `>` within MAX_TAG
     characters is skipped. The `>` is found with str.find, and a stretch already known to have none is not

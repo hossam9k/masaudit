@@ -21,13 +21,12 @@ from typing import Dict, List, Optional, Tuple
 from masaudit import safety
 from masaudit.model import Finding
 from masaudit.parsers import xmlsafe
+from masaudit.textscan import enclosed, markup_comments
 
 DEBUGGABLE_RULE = "AND-002"
 SAFE_FIX_RULES = {DEBUGGABLE_RULE}
 
 _ATTR = re.compile(r"""android:debuggable\s*=\s*(["'])\s*true\s*\1""", re.IGNORECASE)
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_CDATA = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
 _APPLICATION = re.compile(r"<\s*application[\s/>]")
 
 
@@ -57,7 +56,7 @@ def _first_target(text: str) -> Optional[Tuple[int, int]]:
     first = next(matches, None)
     if first is None:
         return None
-    spans = sorted([m.span() for m in _COMMENT.finditer(text)] + [m.span() for m in _CDATA.finditer(text)])
+    spans = sorted([*markup_comments(text), *enclosed(text, "<![CDATA[", "]]>")])
     starts = [a for a, _b in spans]
     reach = list(itertools.accumulate((b for _a, b in spans), max))   # spans can overlap or nest
 

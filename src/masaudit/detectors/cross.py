@@ -455,6 +455,19 @@ def _real_secret_value(value: str, key: str = "") -> bool:
     return not _placeholder(v)
 
 
+# `const val DB_PASSWORD = "Sup3rS3cret!"`: a declaration whose name ends in the word, and a value that looks made
+# up to be hard to guess. A name alone isn't enough: most strings beside `password` are labels, keys and hints.
+PASSWORD_ASSIGN = re.compile(
+    r"\b(?:val|var|let|const|final|String|string)\s{1,8}(\w{0,60}(?:password|passwd|passphrase|PASSWORD|PASSWD|PASSPHRASE|"
+    r"Password|Passwd|Passphrase))\s{0,8}(?::\s{0,8}String\??\s{0,8})?=\s{0,8}@?(?:\"([^\"\s]{8,200})\"|'([^'\s]{8,200})')")
+
+
+def _strong_password(value: str) -> bool:
+    """At least three of: lower case, upper case, a digit, a symbol. And not a sample that says what it is."""
+    kinds = sum(bool(re.search(rx, value)) for rx in ("[a-z]", "[A-Z]", "[0-9]", r"[^\w]"))
+    return kinds >= 3 and not re.search(r"(?i)pass|test|demo|sample|qwerty|://|^[\w.+-]+@\w|^\W*[a-z]+(?:[-_.][a-z]+)+\W*$", value)
+
+
 def _inside_json_literal(code: str, blank: str, key_start: int) -> bool:
     """`"{\"clientSecret\": …}"` written inside a string literal: test data or a request body. The quote
     before the key is then itself string content, which the blanked copy hides."""
@@ -466,12 +479,14 @@ def _inside_json_literal(code: str, blank: str, key_start: int) -> bool:
 def secret_assignment(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in ctx.files(*CODE):
         raw = ctx.text(path)
-        if raw is None or "secret" not in raw.lower():
+        low = ctx.lower(path) or ""
+        if raw is None or not ("secret" in low or "passw" in low or "passphrase" in low):
             continue
         code = ctx.code(path, keep_strings=True) or ""
         blank = ctx.code(path, keep_strings=False) or ""
         seen: Set[int] = set()
-        for m in SECRET_ASSIGN.finditer(code):
+        found = [m for m in PASSWORD_ASSIGN.finditer(code) if _strong_password(m.group(2) or m.group(3))]
+        for m in itertools.chain(SECRET_ASSIGN.finditer(code), found):
             value = m.group(2) or m.group(3)
             if not _real_secret_value(value, m.group(1)) or _inside_json_literal(code, blank, m.start(1)):
                 continue
@@ -850,6 +865,8 @@ RNG_JVM: List[Tuple[Pattern[str], str]] = [
     (re.compile(r"\bMath\.random\s*\("), "`Math.random()` is predictable."),
     (re.compile(r"\bsetSeed\s*\("), "A generator seeded by the caller."),
 ]
+# Kotlin's `(100000..999999).random()` and `alphabet.random()`: with no argument they draw from Random.Default.
+RNG_KOTLIN_PICK = re.compile(r"\.random\s*\(\s*\)")
 # SecureRandom seeded by the caller is wrong whatever the value is used for.
 RNG_SEEDED_SECURE = re.compile(r"\bSecureRandom\s*\(\s*[A-Za-z_\"]")
 # Uses of an imported `Random` (an unused import is not a finding).
@@ -870,7 +887,7 @@ DART_RANDOM = re.compile(r"(?<![\w.])Random\s*\(")
 # The literals each generator pattern's matches start with, for finditer_lit ("rand" also starts "random").
 _RNG_STARTS = {
     RNG_JVM[0][0]: ("java.util.Random",), RNG_JVM[1][0]: ("kotlin.random.Random",), RNG_JVM[2][0]: ("Math.random",),
-    RNG_JVM[3][0]: ("setSeed",), RNG_IMPORTED_USE: ("Random", "new"), RNG_SEEDED_SECURE: ("SecureRandom",),
+    RNG_JVM[3][0]: ("setSeed",), RNG_KOTLIN_PICK: (".random",), RNG_IMPORTED_USE: ("Random", "new"), RNG_SEEDED_SECURE: ("SecureRandom",),
     RNG_APPLE[0][0]: ("rand", "drand48", "lrand48"), RNG_APPLE[1][0]: ("srand",), DART_RANDOM: ("Random",),
 }
 # A literal every match of each RNG_IMPORTS pattern contains.
@@ -967,6 +984,8 @@ def insecure_random(ctx: Context, rule: Rule) -> Iterable[Hit]:
             yield Hit(path, line, ctx.snippet(path, line), "A SecureRandom seeded by the caller.",
                       _hit_scope(ctx, path, m.start(), code))
         pats = list(RNG_JVM)
+        if path.endswith(".kt"):
+            pats.append((RNG_KOTLIN_PICK, "`.random()` uses `kotlin.random.Random`, which is not a secure generator."))
         followed: Set[tuple] = set()      # (variable, scope) pairs whose uses were judged
         for (imp, message), needle in zip(RNG_IMPORTS, _RNG_IMPORT_NEEDLES):
             if needle in code and imp.search(code):
@@ -974,6 +993,8 @@ def insecure_random(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 break
         for regex, message in pats:
             for m in finditer_lit(regex, code, _RNG_STARTS[regex]):
+                if regex is RNG_KOTLIN_PICK and code[:m.start()].endswith("Math"):
+                    continue                   # Math.random(), read by its own pattern
                 if regex.pattern.startswith(r"\bsetSeed") and "Random" not in code:
                     continue
                 s, _e = _line_span(code, m.start())
@@ -1272,9 +1293,25 @@ _SECRET_KEY = re.compile(r"password|passwd|token|secret")
 _SECRET_MEMBER = re.compile(r"[Pp]assword|[Tt]oken|[Ss]ecret")
 
 
+# `val message = "password=$password"`, then `Log.d(TAG, message)`: a string built around a secret. A call that takes
+# the secret (`hash("$password")`) isn't one.
+_BUILT_STRING = re.compile(r"\b(?:val|var|let|final|String|const)\s{1,8}(?:String\s{1,8})?([A-Za-z_]\w{0,60})\s{0,8}"
+                           r"(?::\s{0,8}String\??\s{0,8})?=\s{0,8}(\"[^\n]{0,300})")
+_JOINED = re.compile(r"\"\s{0,8}\+\s{0,8}([A-Za-z_][\w.]{0,80})")
+
+
+def _strings_holding_secrets(full: str, start: int, end: int) -> Iterator[str]:
+    for m in _BUILT_STRING.finditer(full, start, end):
+        value = m.group(2)
+        parts = [next(x for x in g.groups() if x is not None) for g in INTERP.finditer(value)]
+        parts += _JOINED.findall(value)
+        if any(SENSITIVE_WORD.search(p) and _secret_expr(p, "") for p in parts):
+            yield m.group(1)
+
+
 def _objects_holding_secrets(full: str, bare: str, open_at: int, close: int, path: str) -> List[str]:
     """Whole objects logged (`\\(user)`, `user.description`, `"$user"`) after the same function stored a
-    password or token in them."""
+    password or token in them, or strings it built around one."""
     exprs = [next(x for x in g.groups() if x is not None) for g in INTERP.finditer(full[open_at:close])]
     exprs += re.findall(r"(?<![\w.\"])([A-Za-z_]\w*(?:\.(?:description|debugDescription|toString\(\s*\)))?)\s*[,)]",
                         bare[open_at:close + 1])
@@ -1289,6 +1326,7 @@ def _objects_holding_secrets(full: str, bare: str, open_at: int, close: int, pat
             holders = {a.group(1) for a in _MEMBER_ASSIGN.finditer(full, start, open_at)
                        if (a.group(2) is not None and _SECRET_KEY.search(a.group(2)))
                        or (a.group(3) is not None and _SECRET_MEMBER.search(a.group(3)))}
+            holders.update(_strings_holding_secrets(full, start, open_at))
         if m.group(1) in holders:
             out.append(m.group(1))
     return out
@@ -1308,7 +1346,6 @@ _JAVA_STATIC = re.compile(r"\bstatic\b[^;{}()=\n]*?\b([A-Za-z_]\w*)\s*\(")
 _BODY_OPENS = re.compile(r"\s*(?::\s*[\w.<>?, ]+?|throws\s+[\w., ]+?)?\s*([{=])")
 _PLATFORM_LOG = re.compile(r"(?<![\w.])(?:android\.util\.)?Log\.(?:v|d|i|w|e|wtf|println)\s*\(|"
                            r"(?<![\w.])(?:System\.(?:out|err)\.print(?:ln|f)?|println|print)\s*\(")
-_RELEASE_RETURNS = re.compile(r"\{\s*if\s*\(\s*!\s*BuildConfig\.DEBUG\s*\)\s*return\b")
 # A logger is a small file of short functions; a larger one is not read, so its calls keep their scope.
 _LOGGER_FUNCTIONS, _LOGGER_BODY = 100, 4000
 _STATIC_CALL = re.compile(r"([A-Z]\w*)\s{0,4}\.\s{0,4}(\w+)\s{0,4}[({]")
@@ -1343,7 +1380,7 @@ def _debug_only_functions(path: str, bare: str) -> Set[str]:
             continue
         logs = [c.start() for c in _PLATFORM_LOG.finditer(bare, start, end)]
         if logs:
-            if _RELEASE_RETURNS.match(bare, start, end) or all(debug_guarded(path, bare, at) for at in logs):
+            if all(debug_guarded(path, bare, at) for at in logs):
                 gated.add(name)
             else:
                 open_.add(name)
@@ -3202,7 +3239,7 @@ def db_plain_credentials(ctx: Context, rule: Rule) -> Iterable[Hit]:
     if _found(ctx, _DB_ENCRYPTED):
         return
     for path, code, blank in _files_with(ctx, JVM, ("@Entity", "RealmObject")):
-        marks = [m.start() for m in re.finditer(r"@Entity\b|\bclass\s+\w+[^{\n]*\bRealmObject\b", blank)]
+        marks = [m.start() for m in re.finditer(r"@Entity\b|\bclass\s+\w+[^{\n]{0,400}?\bRealmObject\b", blank)]
         for i, start in enumerate(marks):
             end = marks[i + 1] if i + 1 < len(marks) else min(len(code), start + 4000)
             region = code[start:end]

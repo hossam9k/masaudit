@@ -24,7 +24,7 @@ from masaudit.detectors import reactnative as rn
 from masaudit.detectors.reactnative import JS, DevGuard, has_dep, js_files, memo
 from masaudit.engine import Context, Hit, detector
 from masaudit.model import Rule
-from masaudit.textscan import bracket_match
+from masaudit.textscan import bracket_match, without_comments
 
 
 # ---------------------------------------------------------------------------- shared: project layout
@@ -83,7 +83,7 @@ def _strip_hash_comments(text: str) -> str:
 
 
 def _strip_xml_comments(text: str) -> str:
-    return re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.DOTALL)
+    return without_comments(text, blank=True)
 
 
 # ---------------------------------------------------------------------------- shared: __DEV__ guards

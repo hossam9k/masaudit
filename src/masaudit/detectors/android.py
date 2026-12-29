@@ -17,8 +17,9 @@ from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Tupl
 from masaudit import guards
 from masaudit.detect import scope_of as _scope_of
 from masaudit.detectors import flutter, rn_expo
-from masaudit.guards import guarded_by
-from masaudit.textscan import bracket_match, finditer_lit, holds_all, holds_any, name_index, text_memo, xml_tags
+from masaudit.textscan import (
+    bracket_match, finditer_lit, holds_all, holds_any, name_index, text_memo, without_comments, xml_tags,
+)
 from masaudit.engine import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.parsers import gradle, manifest, proguard, xmlsafe
@@ -224,11 +225,6 @@ def _bracket_levels(blank: str) -> Tuple[Dict[int, int], Dict[int, List[int]]]:
     return level_at, commas
 
 
-def _debug_guarded(blank: str, idx: int) -> bool:
-    """True if idx sits under `if (BuildConfig.DEBUG)` or an `if (... FLAG_DEBUGGABLE ...)` check."""
-    return guarded_by(blank, idx, guards._jvm_debug)       # guards.jvm_debug_guarded, linear per file
-
-
 def _is_import(blank: str, idx: int) -> bool:
     line_start = blank.rfind("\n", 0, idx) + 1
     return blank[line_start:idx].lstrip().startswith(("import", "package"))
@@ -240,35 +236,54 @@ _NOT_METHODS = {"if", "for", "while", "switch", "catch", "synchronized", "when",
                 "super", "this"}
 
 
+def _open_braces(blank: str) -> Tuple[List[int], List[int], Dict[int, int]]:
+    """The offsets of every brace, the innermost `{` still open after each (-1 for none), and the `{` around each `{`."""
+    offsets, innermost, parent, stack = [], [], {}, []
+    for m in re.finditer(r"[{}]", blank):
+        if m.group() == "{":
+            parent[m.start()] = stack[-1] if stack else -1
+            stack.append(m.start())
+        elif stack:
+            stack.pop()
+        offsets.append(m.start())
+        innermost.append(stack[-1] if stack else -1)
+    return offsets, innermost, parent
+
+
+def _function_opened_at(blank: str, brace: int) -> str:
+    """The name of the function or method whose body the `{` at `brace` opens, or ""."""
+    window = max(0, brace - 400)
+    head = blank[window:brace].rstrip()
+    if ")" not in head:
+        return ""
+    heads = list(_FUN_HEAD.finditer(head))
+    if heads:
+        close = _match(blank, window + heads[-1].end() - 1, "(", ")")
+        if close < brace and re.fullmatch(r"\s*(?::\s*[\w.<>?,\s*]+)?\s*", blank[close + 1:brace]):
+            return heads[-1].group("name")
+    head_line = head[head.rfind("\n", 0, max(0, len(head) - 1)) + 1:]
+    jm = _JAVA_HEAD.search(head_line)
+    if jm and jm.group("name") not in _NOT_METHODS and not re.search(r"\b(?:new|class|interface)\s+\w*\s*$",
+                                                                     head_line[:jm.start()]):
+        return jm.group("name")
+    return ""
+
+
 def _function_at(blank: str, idx: int) -> Tuple[int, int, str]:
     """(body start, body end, name) of the innermost function or method around idx.
 
     Falls back to the whole file when no function encloses it. `blank` must have strings blanked.
     """
-    depth = 0
-    j = idx - 1
-    while j >= 0:
-        c = blank[j]
-        if c == "}":
-            depth += 1
-        elif c == "{":
-            if depth == 0:
-                head = blank[max(0, j - 400):j].rstrip()
-                head_line = head[head.rfind("\n", 0, max(0, len(head) - 1)) + 1:] if head else ""
-                heads = list(_FUN_HEAD.finditer(head))
-                fm = heads[-1] if heads else None
-                if fm is not None:
-                    close = _match(blank, max(0, j - 400) + fm.end() - 1, "(", ")")
-                    tail = blank[close + 1:j]
-                    if close < j and re.fullmatch(r"\s*(?::\s*[\w.<>?,\s*]+)?\s*", tail):
-                        return j + 1, _match(blank, j, "{", "}"), fm.group("name")
-                jm = _JAVA_HEAD.search(head_line)
-                if jm and jm.group("name") not in _NOT_METHODS and not re.search(r"\b(?:new|class|interface)\s+\w*\s*$",
-                                                                                 head_line[:jm.start()]):
-                    return j + 1, _match(blank, j, "{", "}"), jm.group("name")
-            else:
-                depth -= 1
-        j -= 1
+    offsets, innermost, parent = text_memo(blank, ("open_braces",), lambda: _open_braces(blank))  # type: ignore[misc]
+    names: Dict[int, str] = text_memo(blank, ("function_names",), dict)  # type: ignore[assignment]
+    k = bisect.bisect_left(offsets, idx) - 1
+    brace = innermost[k] if k >= 0 else -1
+    while brace >= 0:
+        if brace not in names:
+            names[brace] = _function_opened_at(blank, brace)
+        if names[brace]:
+            return brace + 1, _match(blank, brace, "{", "}"), names[brace]
+        brace = parent[brace]
     return 0, len(blank), ""
 
 
@@ -1398,12 +1413,12 @@ def webview_ssl_proceed(ctx: Context, rule: Rule) -> Iterable[Hit]:
             for p in _PROCEED.finditer(blank, brace, end):
                 line = ctx.line_of(blank, p.start())
                 conds = _conditions(blank, brace + 1, p.start())
-                if not conds:
-                    yield _hit(ctx, path, line,
-                               "The WebView continues past a TLS certificate error, so any certificate is accepted.")
-                elif any(re.search(r"(?<!!)BuildConfig\.DEBUG\b", c) for c in conds):
+                if _debug_only(ctx, blank, p.start()):
                     yield _hit(ctx, path, line, "Debug builds continue past TLS certificate errors in the WebView.",
                                scope="debug")
+                elif not conds or any("BuildConfig.DEBUG" in c for c in conds):
+                    yield _hit(ctx, path, line,
+                               "The WebView continues past a TLS certificate error, so any certificate is accepted.")
                 elif any(_BAD_PROCEED_COND.search(c) for c in conds):
                     yield _hit(ctx, path, line,
                                "The WebView continues past a TLS certificate error when a setting or the error "
@@ -1494,7 +1509,6 @@ def sslsocket_hostname(ctx: Context, rule: Rule) -> Iterable[Hit]:
 _PIN_CODE = re.compile(r"\bCertificatePinner\b|\bTrustKit\b|\w*[Pp]inning\w*|\w*Pinner\b")
 _PIN_VALUE = re.compile(r"sha256/[A-Za-z0-9+/]{43}=")
 _PIN_DEPS = re.compile(r"trustkit|ssl-?pinning", re.IGNORECASE)
-_XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 def _has_pinning_evidence(ctx: Context) -> bool:
@@ -1502,7 +1516,7 @@ def _has_pinning_evidence(ctx: Context) -> bool:
         if scope_of(path) == "test":
             continue
         if path.endswith(".xml"):
-            if "<pin-set" in _XML_COMMENT.sub("", ctx.text(path) or ""):
+            if "<pin-set" in without_comments(ctx.text(path) or ""):
                 return True
         elif path.endswith(".toml"):
             if _PIN_DEPS.search(re.sub(r"#[^\n]*", "", ctx.text(path) or "")):
@@ -1933,26 +1947,6 @@ def _exposed(ctx: Context, path: str, blank: str, idx: int, what: str) -> bool:
 
 
 _WV_DEBUG = re.compile(r"\bsetWebContentsDebuggingEnabled\s*\(\s*true\s*\)")
-_DEBUG_DECL = re.compile(
-    r"\b(?:val|var|fun|boolean|Boolean)\s+(?P<name>\w+)\s*(?:\(\s*\))?\s*(?::\s*Boolean\??\s*)?"
-    r"(?:=|\bget\s*\(\s*\)\s*=|\{\s*return)\s*(?P<rhs>[^\n;]{0,200})")
-
-
-def _debug_names(blank: str) -> Set[str]:
-    """Properties and functions in this file that only read the debug flag."""
-    out: Set[str] = set()
-    for m in _DEBUG_DECL.finditer(blank):
-        rhs = m.group("rhs")
-        if re.search(r"(?<!!)BuildConfig\.DEBUG\b", rhs) or ("FLAG_DEBUGGABLE" in rhs and "== 0" not in rhs
-                                                            and "==0" not in rhs):
-            out.add(m.group("name"))
-    tail = re.compile(r"\b(?:val|var)\s+(?P<name>\w+)\s*(?::\s*Boolean\s*)?\n\s*get\s*\(\s*\)\s*=\s*(?P<rhs>[^\n]+)")
-    for m in tail.finditer(blank):
-        if "FLAG_DEBUGGABLE" in m.group("rhs") or "BuildConfig.DEBUG" in m.group("rhs"):
-            out.add(m.group("name"))
-    return out
-
-
 def _debug_only_bools(ctx: Context) -> Set[str]:
     """`R.bool` names that are false in src/main/res and true only in debug or non-release source sets."""
     def compute() -> Set[str]:
@@ -1965,7 +1959,7 @@ def _debug_only_bools(ctx: Context) -> Set[str]:
             text = ctx.text(path) or ""
             if "<bool" not in text:
                 continue
-            for name, val in rx.findall(_XML_COMMENT.sub("", text)):
+            for name, val in rx.findall(without_comments(text)):
                 ss = _source_set(path)
                 if ss == "main" and val == "false":
                     main_false.add(name)
@@ -2009,51 +2003,30 @@ def _buildconfig_release(ctx: Context) -> Dict[str, Set[str]]:
     return _memo(ctx, "buildconfig", compute)
 
 
-def _cond_debug(cond: str, names: Set[str], bools: Set[str], fields: Optional[Dict[str, Set[str]]] = None) -> bool:
-    """Is this (whitespace-free) if condition true only in debug builds?"""
-    if not cond or cond in ("else", "inline") or cond.startswith("when"):
-        return False
-    for disjunct in cond.split("||"):
-        ok = False
-        for atom in disjunct.split("&&"):
-            a = atom.strip("()")
-            if a.startswith("!"):
-                continue
-            fm = re.fullmatch(r"BuildConfig\.(\w+)(?:==true)?", a)
-            if (fm and fm.group(1) == "DEBUG") or ("FLAG_DEBUGGABLE" in a and "==0" not in a):
-                ok = True
-            elif fm and fields and fields.get(fm.group(1)) == {"false"}:
-                ok = True              # a BuildConfig flag that every release variant sets to false
-            elif re.fullmatch(r"(?:this\.|\w+\.)?(\w+)(?:\(\))?", a) and \
-                    re.fullmatch(r"(?:this\.|\w+\.)?(\w+)(?:\(\))?", a).group(1) in names:
-                ok = True
-            else:
-                bm = re.search(r"getBoolean\(R\.bool\.(\w+)\)", a)
-                if bm and bm.group(1) in bools:
-                    ok = True
-        if not ok:
-            return False
-    return True
+_RES_BOOL = re.compile(r"getBoolean\(R\.bool\.(\w+)\)$")
+_BUILDCONFIG_NAME = re.compile(r"(?:\w+\.)*BuildConfig\.(\w+)")
 
 
-_EARLY_RETURN = re.compile(r"\bif\s*\(\s*!\s*(?P<cond>[^()\n]{1,80}?(?:\(\))?)\s*\)\s*\{?\s*return\b")
+def _debug_flags(ctx: Context, blank: str) -> guards.Classifier:
+    """The debug flags of an Android file: BuildConfig.DEBUG, FLAG_DEBUGGABLE and the file's names for them, a
+    BuildConfig field every release variant sets to false, and an `R.bool` that is true only in debug builds."""
+    flags = guards.named_flags(blank)
+    bools, fields = _debug_only_bools(ctx), _buildconfig_release(ctx)
+
+    def classify(atom: str) -> int:
+        says = flags(atom)
+        if says:
+            return says
+        field, res = _BUILDCONFIG_NAME.fullmatch(atom), _RES_BOOL.search(atom)
+        if field and fields.get(field.group(1)) == {"false"} or res and res.group(1) in bools:
+            return guards.DEBUG
+        return guards.UNKNOWN
+    return classify
 
 
 def _debug_only(ctx: Context, blank: str, idx: int) -> bool:
-    """idx runs only in debug builds: under BuildConfig.DEBUG, a FLAG_DEBUGGABLE check, a property that
-    wraps one, a release-false BuildConfig flag, or a debug-only R.bool."""
-    if _debug_guarded(blank, idx):
-        return True
-    lo, _hi, _fn = _function_at(blank, idx)
-    names = _debug_names(blank)
-    bools, fields = _debug_only_bools(ctx), _buildconfig_release(ctx)
-    # `if (!BuildConfig.DEBUG) return` earlier in the same function, at its top level
-    for m in _EARLY_RETURN.finditer(blank, lo, idx):
-        depth = blank.count("{", lo, m.start()) - blank.count("}", lo, m.start())
-        if depth == 0 and _cond_debug(re.sub(r"\s+", "", m.group("cond")), names, bools, fields):
-            return True
-    conds = _conditions(blank, lo, idx)
-    return any(_cond_debug(c, names, bools, fields) for c in conds)
+    """idx runs only in debug builds, by any of the flags _debug_flags knows."""
+    return guards.guarded_by(blank, idx, _debug_flags(ctx, blank), "android")
 
 
 _DEBUGGISH = re.compile(r"BuildConfig\.DEBUG|FLAG_DEBUGGABLE|R\.bool\.|[Dd]ebug")
@@ -2096,24 +2069,27 @@ def mixed_content(ctx: Context, rule: Rule) -> Iterable[Hit]:
                              "\"never\" in release builds.")
 
 
+_INTERNAL_BUILD = re.compile(r"(?i)debug|flavor|build_?type|internal|staging|\bqa\b|\bdev\b|isDev|beta|alpha|nightly")
+
+
+def _maybe_debug(cond: str, flags: guards.Classifier) -> bool:
+    """The condition mentions a debug flag, but whether a release build can meet it isn't clear. `!DEBUG` is clear
+    (release only), and so is `DEBUG || force`: `force` has nothing to do with the build."""
+    if not _DEBUGGISH.search(cond) or guards.implies(cond, flags)[1]:
+        return False
+    others = [c for c in guards.alternatives(cond) if not guards.implies(c, flags)[0]]
+    return any(_INTERNAL_BUILD.search(c) for c in others)
+
+
 @detector("android_webview_debugging")
 def webview_debugging(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, _code, blank in _code_files(ctx, "setWebContentsDebuggingEnabled"):
-        names = None
         for m in _sites(_WV_DEBUG.finditer(blank)):
-            if names is None:
-                names = _debug_names(blank)
-            lo, _hi, _fn = _function_at(blank, m.start())
-            conds = _conditions(blank, lo, m.start())
             if _debug_only(ctx, blank, m.start()):
                 continue
             line = ctx.line_of(blank, m.start())
-            # `if (!BuildConfig.DEBUG)` is a release-only branch: report it. Other mentions of a debug flag
-            # that masaudit can't resolve are noted, not reported.
-            negated = r"!\(?(?:BuildConfig\.DEBUG|" + "|".join([re.escape(n) for n in names] + [r"\0"]) + r")\b\)?"
-            unresolved = [re.sub(negated, "", c) for c in conds]
-            if any(_DEBUGGISH.search(c) or any(re.search(r"\b" + re.escape(n) + r"\b", c) for n in names)
-                   for c in unresolved):
+            lo, _hi, _fn = _function_at(blank, m.start())
+            if any(_maybe_debug(c, _debug_flags(ctx, blank)) for c in _conditions(blank, lo, m.start())):
                 ctx.note_unknown(f"{path}:{line}: WebView debugging depends on a condition that mentions a debug "
                                  "flag masaudit can't resolve; confirm it's false in release.")
                 continue
@@ -4999,7 +4975,7 @@ def keyboard_cache(ctx: Context, rule: Rule) -> Iterable[Hit]:
         text = ctx.text(path) or ""
         if "EditText" not in text:
             continue
-        clean = _XML_COMMENT.sub(lambda c: re.sub(r"[^\n]", " ", c.group(0)), text)
+        clean = without_comments(text, blank=True)
         for at, tag in xml_tags(clean, _XML_EDIT_TEXT):
             names = " ".join(re.findall(r"android:(?:id|hint|autofillHints)\s*=\s*\"([^\"]*)\"", tag))
             if _field_kind(names) != "sensitive" or "android:password=\"true\"" in tag or _NO_LEARN.search(tag):
@@ -5753,7 +5729,7 @@ def _evidence(ctx: Context, key: str, code_rx: "re.Pattern[str]", dep_rx: "re.Pa
             if not code_rx.search(raw):
                 continue
             if path.endswith(".xml"):
-                if code_rx.search(_XML_COMMENT.sub("", raw)):
+                if code_rx.search(without_comments(raw)):
                     return True
                 continue
             if code_rx.search(ctx.code(path, True) or ""):
@@ -5940,7 +5916,7 @@ def _unprotected_sensitive_buttons(ctx: Context) -> Iterator[Hit]:
         text = ctx.text(path) or ""
         if "Button" not in text:
             continue
-        clean = _XML_COMMENT.sub(lambda c: re.sub(r"[^\n]", " ", c.group(0)), text)
+        clean = without_comments(text, blank=True)
         if "filterTouchesWhenObscured=\"true\"" in clean and any(
                 "filterTouchesWhenObscured=\"true\"" in tag for _at, tag in xml_tags(clean, _XML_LAYOUT)):
             continue          # a container filters touches for everything inside it

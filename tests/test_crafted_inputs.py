@@ -109,6 +109,20 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-031", {"App/Model.xcdatamodeld/Model.xcdatamodel/contents":
                  '<entity name="User"><attribute ' + rep('name="a" ') + "</entity>",
                  "App/A.swift": "let u = User(context: c)\n"}, False, "2.5 s"),
+    # Found by the 0.12.1 audit and fuzz/slow_inputs.py: openers that never close, blank lines before an import.
+    ("CI-012", {"AGENTS.md": rep("<!--")}, True, "over 50 s"),
+    ("CI-012", {"AGENTS.md": rep("[//]: # (a\n")}, True, "new"),
+    ("AND-076", {"app/src/main/res/layout/a.xml": "<EditText/>" + rep("<!-- ")}, True, "over 30 s"),
+    ("AND-020", {K: rep("{") + 'fun f() { db.rawQuery("SELECT * FROM t WHERE a=" + a, null) }\n' * 20}, True, "over 7 s"),
+    ("IOS-009", {"App/A.swift": "KeychainAccess" + rep(" \n") + " x"}, False, "over 60 s"),
+    ("IOS-022", {"App/A.swift": "FLEX" + rep("\n")}, False, "over 7 s"),
+    ("XPL-031", {K: "@Entity " + rep("class A ")}, True, "over 7 s"),
+    ("XPL-010", {K: "fun f(password: String) {\n" + rep('val a = "$password"\n') + "Log.d(t, a)\n" * 200 + "}\n"}, True, "new"),
+    ("XPL-010", {K: rep("if (BuildConfig.DEBUG) ") + "Log.d(t, password)\n"}, True, "new"),
+    ("XPL-010", {K: "fun f() {\n" + rep("if (!BuildConfig.DEBUG) { return }\nLog.d(t, password)\n") + "}\n"}, True, "new"),
+    ("XPL-010", {K: "fun f() {\nif (" + rep("!(") + "BuildConfig.DEBUG)\nLog.d(t, password)\n}\n"}, True, "new"),
+    ("XPL-010", {K: "fun f() {\nif (a) b\n" + rep("else if (!BuildConfig.DEBUG) a\n") + "Log.d(t, password)\n}\n"}, True, "new"),
+    ("XPL-003", {K: rep('val PASSWORD = "a')}, True, "new"),
     # AI coding-agent files: commands that nearly run a download, quotes that never close, and nested settings.
     ("CI-015", {".claude/skills/a/a.sh": rep("curl a ")}, True, "new"),
     ("CI-015", {".claude/skills/a/a.sh": rep("curl " + "x" * 250 + " | sudo -a -a -a -a ")}, True, "new"),

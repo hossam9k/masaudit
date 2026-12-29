@@ -11,7 +11,7 @@ import bisect
 import re
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from masaudit.guards import guarded_by
+from masaudit import guards
 from masaudit.textscan import bracket_match, first_in_span, found_in_span, name_index, text_memo
 from masaudit.engine import Context, Hit, detector
 from masaudit.model import Rule
@@ -179,11 +179,12 @@ def _level_constants(blank: str) -> Dict[str, str]:
     return text_memo(blank, ("kmp_level_constants",), build)  # type: ignore[return-value]
 
 
-def _kmp_debug(cond: str) -> bool:
-    if "!" in cond.replace("!=", ""):
-        return False
-    return bool(re.search(r"BuildConfig\.DEBUG\b|BuildKonfig\.DEBUG\b|\bisDebug\w*\b|isDebugBinary\b|\bDEBUG\b"
-                          r"|\bdebug\b", cond))
+_KMP_FLAG = re.compile(r"(?:[\w.]+\.)?(?:DEBUG|debug|isDebug\w*)(?:\(\))?")
+
+
+def _kmp_atom(atom: str) -> int:
+    """Shared code has no BuildConfig of its own: a flag named for the debug build, however the project makes it."""
+    return guards.DEBUG if _KMP_FLAG.fullmatch(atom) else guards.jvm_atom(atom)
 
 
 @detector("kmp_ktor_logging")
@@ -208,7 +209,7 @@ def ktor_logging(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 continue
             idx = lv.start()
             line = ctx.line_of(blank, idx)
-            scope = "debug" if guarded_by(blank, m.start(), _kmp_debug) else ""
+            scope = "debug" if guards.guarded_by(blank, m.start(), _kmp_atom, "kmp") else ""
             what = "request and response bodies" if level == "BODY" else "headers, including `Authorization`,"
             yield Hit(path, line, ctx.snippet(path, line),
                       f"Ktor's Logging plugin at `LogLevel.{level}` writes {what} to the log in every build.",

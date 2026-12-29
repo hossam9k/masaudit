@@ -19,7 +19,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from masaudit import engine, importers, lexer, safety, suppress  # noqa: E402
+from masaudit import engine, importers, lexer, safety, suppress, textscan  # noqa: E402
 from masaudit.detectors import agents, cross, flutter, ios, kmp, reactnative, rn_platform, rn_storage  # noqa: E402
 from masaudit.model import Project  # noqa: E402
 from masaudit.parsers import (  # noqa: E402
@@ -146,8 +146,8 @@ def check(data: bytes) -> None:
     words = text.split()[:40]
     if words:
         agents.unpinned_package(words[0], words[1:])
-    for m in agents._HTML_COMMENT.finditer(text[:20_000]):
-        agents.hidden_directive(m.group(1))
+    for start, end in textscan.markup_comments(text):
+        agents.hidden_directive(text[start:end])
     safety.show_invisible(text)
     kt_lines, kt_blanks = safety.lines(text), safety.lines(lexer.strip(text, "kotlin", keep_strings=False))
     for line, blank in list(zip(kt_lines, kt_blanks))[:200]:

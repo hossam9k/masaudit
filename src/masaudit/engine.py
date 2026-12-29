@@ -16,9 +16,9 @@ import os
 import re
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
-from masaudit import lexer, safety
+from masaudit import REPO_URL, lexer, safety
 from masaudit.detect import scope_of
 from masaudit.model import SEVERITIES, SEVERITY_RANK, Finding, Location, Profile, Project, Rule, a_type
 
@@ -263,7 +263,51 @@ def applies_to_platforms(rule: Rule, platforms) -> bool:
 MAX_HITS_PER_FILE = 50
 
 
-def run(project: Project, rules: List[Rule], profile: Optional[Profile] = None) -> List[Finding]:
+def _where(exc: Exception) -> str:
+    """`IndexError in ios.py line 120`: enough to report a crash. The message is left out, as it can quote the
+    scanned project."""
+    tb = exc.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    at = f" in {os.path.basename(tb.tb_frame.f_code.co_filename)} line {tb.tb_lineno}" if tb is not None else ""
+    return exc.__class__.__name__ + at
+
+
+def _rule_findings(ctx: Context, rule: Rule) -> Iterator[Finding]:
+    """What one rule reports, capped per file."""
+    if rule.detector:
+        hits = _DETECTORS[rule.detector](ctx, rule)
+    elif rule.pattern:
+        hits = run_pattern(ctx, rule)
+    else:
+        return
+    per_file: Dict[str, int] = {}
+    for h in hits:
+        # A crafted or generated file can repeat one weakness thousands of times; list the first
+        # few so the report and the SARIF upload stay usable, and say how many there were.
+        per_file[h.path] = per_file.get(h.path, 0) + 1
+        if per_file[h.path] > MAX_HITS_PER_FILE:
+            continue
+        yield Finding(
+            rule=rule,
+            location=Location(path=h.path, line=h.line,
+                              snippet=safety.clean_text(safety.mask_names(h.snippet)),
+                              fingerprint_text=h.snippet),
+            message=safety.clean_text(h.message),
+            scope=_shipped(ctx, h.path, h.scope or (_scope_at(ctx, h.path, h.line) if h.path else "main")),
+            acknowledged=h.acknowledged,
+            severity=h.severity,
+        )
+    for path, n in per_file.items():
+        if n > MAX_HITS_PER_FILE:
+            ctx.note_unknown(f"{rule.id} matched {n:,} times in {path}; the report lists the first "
+                             f"{MAX_HITS_PER_FILE}.")
+
+
+def run(project: Project, rules: List[Rule], profile: Optional[Profile] = None,
+        keep_going: bool = False) -> List[Finding]:
+    """Every rule's findings. A rule that crashes raises, which is what a test wants; with `keep_going` (a user's
+    scan) it is recorded in project.failed instead, and the other rules still run."""
     _import_detectors()
     ctx = Context(project, profile)
     findings: List[Finding] = []
@@ -273,38 +317,17 @@ def run(project: Project, rules: List[Rule], profile: Optional[Profile] = None) 
         if not applies_to_platforms(rule, project.platforms):
             continue
         ctx.current_rule = rule.id
-        if rule.detector:
-            fn = _DETECTORS.get(rule.detector)
-            if fn is None:
-                raise ValueError(f"{rule.id}: detector '{rule.detector}' is not registered")
-            hits = fn(ctx, rule)
-        elif rule.pattern:
-            hits = run_pattern(ctx, rule)
-        else:
-            continue
-        per_file: Dict[str, int] = {}
-        for h in hits:
-            # A crafted or generated file can repeat one weakness thousands of times; list the first
-            # few so the report and the SARIF upload stay usable, and say how many there were.
-            per_file[h.path] = per_file.get(h.path, 0) + 1
-            if per_file[h.path] > MAX_HITS_PER_FILE:
-                continue
-            findings.append(
-                Finding(
-                    rule=rule,
-                    location=Location(path=h.path, line=h.line,
-                                      snippet=safety.clean_text(safety.mask_names(h.snippet)),
-                                      fingerprint_text=h.snippet),
-                    message=safety.clean_text(h.message),
-                    scope=_shipped(ctx, h.path, h.scope or (_scope_at(ctx, h.path, h.line) if h.path else "main")),
-                    acknowledged=h.acknowledged,
-                    severity=h.severity,
-                )
-            )
-        for path, n in per_file.items():
-            if n > MAX_HITS_PER_FILE:
-                ctx.note_unknown(f"{rule.id} matched {n:,} times in {path}; the report lists the first "
-                                 f"{MAX_HITS_PER_FILE}.")
+        if rule.detector and rule.detector not in _DETECTORS:
+            raise ValueError(f"{rule.id}: detector '{rule.detector}' is not registered")
+        try:
+            for finding in _rule_findings(ctx, rule):
+                findings.append(finding)               # one at a time: what it found before a crash is kept
+        except Exception as exc:  # a bug in one rule must not take the other rules' findings with it
+            if not keep_going:
+                raise
+            project.failed[rule.id] = _where(exc)
+            ctx.note_unknown(f"{rule.id} ({rule.title}) stopped because of a bug in masaudit, so this check is "
+                             f"incomplete: {project.failed[rule.id]}. Please report it: {REPO_URL}/issues")
     from masaudit import unused
     unused.lower(ctx, findings)
     return _dedupe(findings)

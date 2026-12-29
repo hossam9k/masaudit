@@ -1008,7 +1008,7 @@ def _paren_end(code: str, open_idx: int, limit: int = 2000) -> int:
     return -1
 
 
-_FUNC_START = re.compile(r"\bfunc\s+\w+|^\s*[-+]\s*\(", re.MULTILINE)
+_FUNC_START = re.compile(r"\bfunc\s+\w+|^[ \t]*[-+]\s*\(", re.MULTILINE)
 
 
 def _last_func_start(code: str, index: int) -> int:
@@ -2292,7 +2292,7 @@ def keychain_migratable(ctx: Context, rule: Rule) -> Iterable[Hit]:
             line = ctx.line_of(code, m.start())
             yield Hit(path, line, ctx.snippet(path, line),
                       "This Keychain accessibility class has no ThisDeviceOnly suffix.")
-        if re.search(r"^\s*(?:@\w+\s+)*import\s+KeychainAccess\b", code, re.MULTILINE) \
+        if re.search(r"^[ \t]*(?:@\w+[ \t]+)*import[ \t]+KeychainAccess\b", code, re.MULTILINE) \
                 and not re.search(r"\.accessibility\s*\(", code) and _KA_WRITE.search(code):
             m = _KA_INIT.search(code)
             if m:
@@ -3041,11 +3041,11 @@ def app_switcher_snapshot(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 _DEBUG_PODS = re.compile(r"^(?:FLEX|FLEXing|Reveal-SDK|netfox|Wormholy|CocoaDebug|DBDebugToolkit|FlipperKit|Flipper"
                          r"|Flipper-[\w-]+|LookinServer|Atlantis|DoraemonKit(?:/[\w]+)?|Bagel|GDPerformanceView-Swift)$")
-_POD_LINE = re.compile(r"^\s*pod\s+['\"]([^'\"]+)['\"]([^\n]*)$", re.MULTILINE)
+_POD_LINE = re.compile(r"^[ \t]*pod\s+['\"]([^'\"]+)['\"]([^\n]*)$", re.MULTILINE)
 _POD_CONFIGS = re.compile(r"(?::configurations?\s*=>|configurations?\s*:)\s*(\[[^\]]*\]|['\"][^'\"]+['\"])")
 _DEBUG_IMPORT = re.compile(
-    r"^\s*(?:@?import)\s+(FLEX|netfox|Wormholy|CocoaDebug|DBDebugToolkit|LookinServer|Atlantis|DoraemonKit|FlipperKit)\b"
-    r"|^\s*#import\s*<(FLEX|FlipperKit|CocoaDebug|DoraemonKit|LookinServer)/|\b(FLEXManager)\s*\.\s*shared\b",
+    r"^[ \t]*(?:@?import)\s+(FLEX|netfox|Wormholy|CocoaDebug|DBDebugToolkit|LookinServer|Atlantis|DoraemonKit|FlipperKit)\b"
+    r"|^[ \t]*#import\s*<(FLEX|FlipperKit|CocoaDebug|DoraemonKit|LookinServer)/|\b(FLEXManager)\s*\.\s*shared\b",
     re.MULTILINE)
 
 
@@ -3429,7 +3429,7 @@ def purpose_string(ctx: Context, rule: Rule) -> Iterable[Hit]:
     # Localized InfoPlist.strings values count too (the bundle's info dictionary merges them).
     for path in ctx.files(".strings"):
         if posixpath.basename(path).lower() == "infoplist.strings" and not _is_test_path(path):
-            have.update(re.findall(r"^\s*\"?(\w+UsageDescription)\"?\s*=", ctx.text(path) or "", re.MULTILINE))
+            have.update(re.findall(r"^[ \t]*\"?(\w+UsageDescription)\"?\s*=", ctx.text(path) or "", re.MULTILINE))
     todo = list(_PURPOSE_APIS)
     for path in ctx.files(*CODE_SUFFIXES):
         if not todo:
