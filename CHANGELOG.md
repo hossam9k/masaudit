@@ -3,9 +3,10 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.14.0 — 2026-12-29
 
-**Ratings that fit the app.** In benchmark rounds 6 to 8, reviewers agreed with most findings but called many rated too high.
+**Ratings that fit the app.** Rules 2.10.0, still 228 rules. In benchmark rounds 6 to 8, reviewers agreed with most
+findings but called many rated too high. These now depend on the kind of app, or on what an attacker would gain:
 
 - **User-installed CAs and web view debugging** (AND-003, AND-013, IOS-014) are high for an app that handles sensitive
   data and medium for one that doesn't. An attack needs the user's unlocked phone, or a certificate the user installs.
@@ -15,12 +16,15 @@ their own version (`rules_version`), shown in every report.
   data an old version saved.
 - **JavaScript with content access on** (AND-059) is low for HTML loaded with a null base URL.
 
+If your build uses `--fail-on high`, it can now pass where one of these used to stop it. A baseline from 0.13.1 keeps
+matching: checked on 247 projects, 1,988 findings.
+
 **Fewer false alarms**
 
 - A certificate handler that asks another function in the project is read when the condition spans several lines too
   (IOS-004).
 - A deep link that goes through a function that checks its host is no longer reported (RN-009). The rule's own suggested
-  fix used to set it off. A new test runs every rule on its own code example.
+  fix used to set it off. A new test runs rules on their own code examples.
 
 **Six more rules have code to copy:** AND-061, AND-063, AND-065, IOS-016, IOS-024, and FLT-001.
 
