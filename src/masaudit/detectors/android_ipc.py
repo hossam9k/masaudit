@@ -295,10 +295,12 @@ def file_provider_paths(ctx: Context, rule: Rule) -> Iterable[Hit]:
             elif p == "" and el.tag in _EXTERNAL_PATHS:
                 yield _hit(ctx, path, el.line,
                            f"<{el.tag} path=\"{raw}\"> shares an entire external storage directory (lower impact: "
-                           "files there aren't private to the app).", severity="medium")
+                           "files there aren't private to the app).", severity="low")
             elif p == "" and el.tag in ("files-path", "cache-path"):
                 yield _hit(ctx, path, el.line,
-                           f"<{el.tag} path=\"{raw}\"> shares the app's whole private {el.tag[:-5]} directory.")
+                           f"<{el.tag} path=\"{raw}\"> shares the app's whole private {el.tag[:-5]} directory. "
+                           "Another app reads a file there only with a link this app grants, so it takes a second "
+                           "mistake to reach the wrong one.", severity="medium")
 
 
 _START = re.compile(r"\b(?:startActivit(?:y|yForResult|ies)|startService|startForegroundService|sendBroadcast"

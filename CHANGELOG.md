@@ -3,6 +3,34 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+**Fewer false alarms, measured on 18 more apps masaudit had never seen.** Of the sampled app-code findings in 0.13.0's fix
+lists, 19% were false alarms, against 41% in the round before. 18 of the 22 false alarms found are fixed here. See
+[the benchmark](docs/benchmark.md#round-8-0130-as-released-on-18-more-apps).
+
+**No longer reported:**
+
+- A certificate handler that asks another function in the project, when that function compares the certificate or evaluates
+  the trust (IOS-004). A function that always says yes is still reported.
+- A plain-HTTP address that is only a Referer header or text to compare with (XPL-009).
+- A WebView made in the code that never loads a page (AND-012), and body logging a release build leaves before (AND-030, now
+  a note to confirm).
+- A release build signed with the debug key when Expo's build server signs the production profile (AND-077, now a note).
+- The time a token was fetched (XPL-045), and an old value the app deletes from a passcode setting (XPL-043).
+- NFC through YubiKit or a shared library (IOS-039), a minimum supported build (XPL-040), and attestation through a shared
+  library (XPL-021).
+
+**Lower level:** reviewers judged 53 findings of these rules over five rounds and called none of them a real weakness as
+described.
+
+- AND-016: a whole private folder is medium and external storage low. The whole device stays high.
+- IOS-020 and XPL-018 are low. IOS-021 and XPL-036 are in *Notes*.
+- Code of a Compose desktop app is listed as code that doesn't ship on a phone.
+
+**Also:** the HTTP and SQL rules stay fast on a file built to stall them, and a test that measures speed tries again before it
+fails, so a busy build machine no longer breaks the build.
+
 ## 0.13.0 — 2026-12-29
 
 **Nine new rules, harder to stall, harder to fool.** Rules 2.9.0, now 228 rules. Some findings appear, disappear, or change

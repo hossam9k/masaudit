@@ -4,26 +4,26 @@
 
 [Accuracy and speed](precision.md) measures masaudit on the apps its rules were tuned on, after the false
 alarms found there were fixed. That number is optimistic by design. This page measures what a new user
-gets: open-source apps that no rule was written or fixed for, in seven rounds. In the first five, three other
+gets: open-source apps that no rule was written or fixed for, in eight rounds. In the first five, three other
 free scanners ran on the same commits. Losses are included.
 
 **Short version** (December 2026):
 
-- **On code it hasn't seen, expect about 1 in 3 findings in masaudit's fix lists to be a false alarm.**
-  Round 7 (18 new apps): 41% (31–53%) of the app-code findings in *Fix before release* and *Fix soon*, against
-  26% (17–37%) in round 6, 29% (19–40%) in round 5, and 33% (23–44%) in round 4. Round 7 was the worst of the four: one
-  rule, widened just before it, caused 11 of its 29 false alarms there. Without that rule the rate is 33%.
-  Counting every bucket, about 37% of app-code findings were false (26% for 0.6.2, 45% for 0.6.3, 40% for 0.6.4,
-  about 44% for 0.6.5, about 38% for 0.7.0, about 26% in round 6).
-- **Many true findings matter less than they sound:** 34% of the fix lists in round 7, 37% in round 6, and 56% in round 5
-  were *overrated*, such as a missing hardening control or a setting the app needs. A vulnerability as described was
-  24%, 37%, and 16%; the reviewers drew that line differently, so expect something in between.
-- **CI findings hold up:** none of 30 false in round 7, 2 of 30 in round 6, 1 of 30 in round 5, none of 30 in round 4,
-  1 of 62 in round 3, none of 45 in round 2, 2 of 49 in round 1.
+- **On code it hasn't seen, expect between 1 in 5 and 1 in 3 findings in masaudit's fix lists to be a false alarm.**
+  Round 8 (18 new apps, version 0.13.0 as released): 19% (11–29%) of the app-code findings in *Fix before release* and
+  *Fix soon*, the lowest since round 4, the first to measure those lists. It was 41% (31–53%) in round 7, 26% in round 6, 29% in round 5, and 33% in round 4, so
+  one good round doesn't settle it. Counting every bucket, about 25% of app-code findings were false (37% in round 7, 26%
+  in round 6, about 38% for 0.7.0, about 44% for 0.6.5, 40% for 0.6.4, 45% for 0.6.3, 26% for 0.6.2).
+- **Many true findings matter less than they sound:** 53% of the fix lists in round 8 were *overrated*, such as a missing
+  hardening control or a setting the app needs, against 34% in round 7, 37% in round 6, and 56% in round 5. A
+  vulnerability as described was 29%, 24%, 37%, and 16%; the reviewers drew that line differently, so expect something in
+  between.
+- **CI findings hold up:** none of 30 false in rounds 8 and 7, 2 of 30 in round 6, 1 of 30 in round 5, none of 30 in
+  round 4, 1 of 62 in round 3, none of 45 in round 2, 2 of 49 in round 1.
 - **The other free scanners did worse in each of the five rounds they ran in.** Round 5: mobsfscan's sampled
   findings were false 90% of the time, rnsec's 80%, Semgrep's free rules 3 of 4.
-- **33 of round 7's 38 false alarms are fixed since, and all 28 of round 6's.** That doesn't lower the numbers above: only
-  new apps can. See [Round 7](#round-7-0130-before-its-release-on-18-more-apps).
+- **18 of round 8's 22 false alarms are fixed since.** That doesn't lower the numbers above: only new apps can. See
+  [Round 8](#round-8-0130-as-released-on-18-more-apps).
 
 ## Method
 
@@ -394,7 +394,60 @@ checklist*.
 
 **Fixed after the round:** 33 of the 38, each with a test. The five left are Berty's four and AND-006. All 41 findings the
 reviewers called *real* are still reported, and so are 47 of the 51 *overrated* ones; the other four were quoted table
-names. As before, only another round on new apps can show whether the rate went down.
+names. As before, only another round on new apps can show whether the rate went down; round 8, next, measured it.
+
+## Round 8: 0.13.0 as released, on 18 more apps
+
+Chosen by what they do, before masaudit had scanned any of them: Bitcoin Wallet, Nextcloud Talk, DHIS2 Capture, Wikimedia
+Commons, Money Manager Ex, Gotify (Android); Nextcloud Talk, KeePassium, Nightguard, Bitkit (iOS); AtB, Tlon, Jellyfin
+(React Native); Blood Pressure Monitor, Cashew, Obtainium (Flutter); OONI Probe, Multipaz Identity Reader (Kotlin
+Multiplatform). Scope, draws, and judging are the same as in rounds 6 and 7, and again only masaudit ran. This is the version
+people install, with round 7's fixes in it. Every verdict is in
+[benchmark-judgments-8.json](benchmark-judgments-8.json).
+
+masaudit reported 774 findings: 452 CI, 138 in the app-code fix lists, and 184 in *Check by hand* or the *Hardening
+checklist*.
+
+| masaudit, each app's own type | Sample | Real | Overrated | False | Real or overrated |
+|---|---|---|---|---|---|
+| Fix lists, app code | 70 | 20 (29%, 19–40%) | 37 | 13 (19%, 11–29%) | 81% (71–89%) |
+| *Check by hand* and *Hardening checklist*, app code | 30 | 2 (7%, 2–21%) | 19 | 9 (30%, 17–48%) | 70% (52–83%) |
+| CI | 30 | 20 (67%, 49–81%) | 10 | 0 (0%, 0–11%) | 100% (89–100%) |
+
+**What it shows:**
+
+- **The fewest false alarms in the fix lists since round 4, the first to measure them:** 19%, against 41% in round 7. The
+  two ranges don't overlap, but the apps differ too, so not all of that is the fixes. *Check by hand* didn't improve: 30%
+  in both rounds.
+- **More findings that are true and matter little.** Over half of the fix lists were *overrated*, the most since round 5.
+- **The list to fix first is the weakest one.** Of the 24 sampled findings in *Fix before release*, 9 were false and 4 were
+  real. Five of the 9 are one app's handler, repeated in five files.
+- **CI findings were right in every case again**, though 10 of the 30 mattered less than stated.
+
+**The 22 false alarms, by cause:**
+
+- **A server check made in another function** (5, IOS-004): Nextcloud Talk accepts a certificate only when it matches one
+  the user approved for that server. The handler asks a function in another file, which the rule didn't read.
+- **A feature or protection used under another name** (4): NFC through a YubiKey library and a shared library (IOS-039,
+  twice), device attestation through a shared library (XPL-021), and a minimum supported build (XPL-040).
+- **A name read as something else** (4): a chat room's identifier called a token (XPL-010, twice), the time a push token was
+  fetched (XPL-045), and an old marker value that the app deletes from the passcode setting (XPL-043).
+- **A web address nothing requests** (3, XPL-009): the value of the Referer header, twice, and an address that is only
+  compared with text.
+- **Release builds do something else** (3): logging that a release build leaves before (AND-030), a debug key that Expo's
+  build server replaces (AND-077), and code of the desktop app (IOS-044).
+- **Context a pattern can't see** (3): a WebView that never loads a page (AND-012), SQL built from the app's own database
+  (AND-020), and MD5 in a request format another company chose (XPL-007).
+
+**Fixed after the round:** 18 of the 22, each with a test that the real weakness is still found. The four left are the two
+room identifiers (elsewhere a room token does let you in), AND-020, and XPL-007. All 42 findings the reviewers called *real*
+are still reported.
+
+**Five rules now rate lower.** Over rounds 4 to 8, reviewers judged 53 findings of these rules and called none of them real:
+a FileProvider that shares a whole folder (AND-016), a secret copied without `localOnly` (IOS-020), symbols kept in a release
+build (IOS-021), a passcode fallback (XPL-018), and a staging address in release code (XPL-036). IOS-021 and XPL-036 move to
+*Notes*, so five *overrated* findings of this round leave the fix lists. The change came from these verdicts, so it can't be
+judged by them: the next round will show if it was right.
 
 ## After the round 1 fixes
 

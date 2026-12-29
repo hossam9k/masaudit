@@ -9,8 +9,12 @@ import helpers
 
 class AssertFast(unittest.TestCase):
     def _check(self, seconds, reference):
+        runs = iter(seconds if isinstance(seconds, list) else [seconds] * 3)
         with mock.patch.object(helpers, "_reference_job", return_value=reference):
-            helpers.assert_fast(self, seconds, 3.0)
+            helpers.assert_fast(self, lambda: next(runs), 3.0)
+
+    def test_one_pause_passes(self):
+        self._check([3.78, 0.9], helpers.REFERENCE_SECONDS)
 
     def test_slow_machine_passes(self):
         self._check(3.19, helpers.REFERENCE_SECONDS * 3.8)

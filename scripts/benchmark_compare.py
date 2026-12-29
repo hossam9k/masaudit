@@ -7,7 +7,7 @@
     python3 scripts/benchmark_compare.py summary OUT               # findings per tool and app, shipping code only
     python3 scripts/benchmark_compare.py sample OUT N [--seed S]   # N random findings per tool, to judge by hand
 
-`--round 2` to `7` (before the subcommand) uses a later set of apps. `--buckets fix` (after `summary` or
+`--round 2` to `8` (before the subcommand) uses a later set of apps. `--buckets fix` (after `summary` or
 `sample`) keeps only masaudit's fix lists (*Fix before release*, *Fix soon*); `--buckets soft` only its *Check by
 hand* and *Hardening checklist* findings (0.6.5 and later). The default counts both, as rounds 1-3 did.
 `sample --where app` or `--where ci` draws only from app code or only from `.github/` workflows.
@@ -192,7 +192,30 @@ phoenix              ACINQ/phoenix                                  a4b4df387656
 twine                msasikanth/twine                               a7fcb7ce22e7c6fd112e3f04b68e5e8057cdb260 .                          kmp           content
 """
 
-ROUNDS = {"1": APPS_TEXT, "2": APPS2_TEXT, "3": APPS3_TEXT, "4": APPS4_TEXT, "5": APPS5_TEXT, "6": APPS6_TEXT, "7": APPS7_TEXT}
+# Round 8: 18 more apps, picked by what they do, before masaudit had scanned any of them, once 0.13.0 was released.
+APPS8_TEXT = """
+bitcoin-wallet       bitcoin-wallet/bitcoin-wallet                  fcc45f1aa58657d05aaee86eb01d2587dcdddeba .                          android       banking
+talk-android         nextcloud/talk-android                         f0ad3b2a2f2b75f80ceaba6879815526ea34d6b9 .                          android       social
+dhis2-capture        dhis2/dhis2-android-capture-app                1657a145a160f29e5a91775fe3bbf57d3c315ae9 .                          android       health
+commons-android      commons-app/apps-android-commons               f3ed4c11e9ca6c783922df5018cd7b24d1bb11b2 .                          android       content
+money-manager-ex     moneymanagerex/android-money-manager-ex        a957dd66a2775b0f991445c6dd6b98578ecbb474 .                          android       banking
+gotify-android       gotify/android                                 211682fddee06bc1b53e9980c8ec9ad72409685b .                          android       general
+talk-ios             nextcloud/talk-ios                             45f117a8068a2f59a9d8e16e19c19630eb61a5d1 .                          ios           social
+keepassium           keepassium/KeePassium                          2711bc303063adcc70648ab0d6e3127c61adfcb7 .                          ios           identity
+nightguard           nightscout/nightguard                          408ff72973b0217edf238d397a51cfac8e8e5a2d .                          ios           health
+bitkit-ios           synonymdev/bitkit-ios                          a8de50dc00b921089de4343dbe138a03e7057a4e .                          ios           banking
+mittatb              AtB-AS/mittatb-app                             560b7c9937081fc1d24385a8d3df968cec02eeed .                          react-native  loyalty
+tlon                 tloncorp/tlon-apps                             49375a42b4607dce3b30f42263ebf877e4b7aa05 apps/tlon-mobile           react-native  social
+jellyfin-expo        jellyfin/jellyfin-ios                          474b7e71b08b962858acde0392c986e991f4ed96 .                          react-native  content
+blood-pressure       derdilla/blood-pressure-monitor-fl             9ec50d53423ea7a1f6d8f8b9c22a8310b9d5bd25 app                        flutter       health
+cashew               jameskokoska/Cashew                            9cfbe50c16d95429891d44faf5f2c77a3abdb93b budget                     flutter       banking
+obtainium            ImranR98/Obtainium                             6d104b8a485e03a9c6d9ef8b6986f55b5291cc2e .                          flutter       general
+ooni-probe           ooni/probe-multiplatform                       41ebe75d69473e993546c40463dc39474a3e975c .                          kmp           general
+multipaz-reader      openwallet-foundation/multipaz-identity-reader 0565229028eeb06d349ccd27f4916aba679e201b .                          kmp           identity
+"""
+
+ROUNDS = {"1": APPS_TEXT, "2": APPS2_TEXT, "3": APPS3_TEXT, "4": APPS4_TEXT, "5": APPS5_TEXT, "6": APPS6_TEXT, "7": APPS7_TEXT,
+          "8": APPS8_TEXT}
 _ROUND = ["1"]                                   # the round in use, set from --round
 
 TOOLS = ("masaudit", "mobsfscan", "semgrep", "rnsec")

@@ -193,7 +193,8 @@ _ENTITLEMENT_FEATURES: List[Tuple[str, re.Pattern[str], str]] = [
         r"\bCKContainer\b|\bCloudKit\b|NSUbiquitous|forUbiquityContainerIdentifier|ubiquityIdentityToken|icloud",
         re.I), "iCloud"),
     ("com.apple.developer.homekit", re.compile(r"\bHMHomeManager\b|\bHomeKit\b"), "HomeKit"),
-    ("com.apple.developer.nfc.readersession.formats", re.compile(r"\bNFC\w*ReaderSession\b|\bCoreNFC\b|nfc_manager|flutter_nfc",
+    ("com.apple.developer.nfc.readersession.formats", re.compile(r"\bNFC\w*ReaderSession\b|\bCoreNFC\b|nfc_manager|flutter_nfc"
+                                                                 r"|\bYubiKit\b|\bYKF\w+|\bscanNfc\w*|\bNfcTagReader\w*",
                                                                  re.I), "NFC tag reading"),
     ("com.apple.developer.networking.vpn.api", re.compile(r"\bNEVPNManager\b|\bNETunnelProviderManager\b|NetworkExtension"),
      "Personal VPN"),

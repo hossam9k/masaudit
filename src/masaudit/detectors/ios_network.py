@@ -416,6 +416,32 @@ _PIN_CONST = re.compile(r"\bforResource\s*:|\bSHA256\b|\bsha256\b|CC_SHA256|\bSH
 _DEFAULT_HANDLING = re.compile(r"\.performDefaultHandling\b|NSURLSessionAuthChallengePerformDefaultHandling")
 
 
+# `if NCCertificate.shared.checkTrustedChallenge(challenge)`: the decision is made in another function.
+_ASKS_HELPER = re.compile(r"\b(?:if|guard)\b[^{}\n]{0,200}?\b([A-Za-z_]\w{0,80})\s{0,9}\(\s{0,9}(?:\w{1,80}\s{0,9}:\s{0,9})?"
+                          r"(?:challenge|\w{0,80}[tT]rust)\b")
+_COMPARES_CERT = re.compile(r"SecCertificateCopyData|SecTrustCopyCertificateChain|SecTrustGetCertificateAtIndex")
+
+
+def _helper_checks(ctx: Context, handler: str) -> bool:
+    """The handler accepts the server only when a function in this project says so, and that function evaluates the
+    trust or compares the certificate with one it holds (a certificate the user accepted for that host)."""
+    if not (_DEFAULT_HANDLING.search(handler) or _REJECTS.search(handler)):
+        return False
+    for name in sorted({m.group(1) for m in _ASKS_HELPER.finditer(handler)})[:5]:
+        head = re.compile(rf"\bfunc\s+{re.escape(name)}\s*\(")
+        for _path, _line, body, _code, _m, _s in _functions(ctx, head, literals=(name,)):
+            if _EVALUATES.search(_without_ignored_evaluations(body)) or _COMPARES_CERT.search(body) and "==" in body:
+                return True
+            # The certificate is read by a small helper of its own: `leafCertificateData(of: trust)`.
+            readers = sorted(set(re.findall(r"\b(\w{0,80}[cC]ert\w{0,80})\s{0,9}\(", body)))[:5]
+            if "==" in body and re.search(r"\breturn\s+false\b", body) and any(
+                    _COMPARES_CERT.search(inner) for called in readers
+                    for _p, _l, inner, _c, _im, _is in _functions(
+                        ctx, re.compile(rf"\bfunc\s+{re.escape(called)}\s*\("), [_path])):
+                return True
+    return False
+
+
 def _pin_markers(body: str) -> bool:
     return bool(_STRONG_PIN.search(body) or (_CHAIN_API.search(body) and _PIN_CONST.search(body)))
 
@@ -581,6 +607,8 @@ def trust_all(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 continue
             read = _without_ignored_evaluations(text)
             if _EVALUATES.search(read) or _REJECTS.search(_without_unwrap_rejects(read)):
+                continue
+            if _helper_checks(ctx, text):
                 continue
             if read != text:
                 msg = ("This handler calls SecTrustEvaluate but never looks at the result, and returns .useCredential "

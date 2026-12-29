@@ -36,7 +36,7 @@ Facts to look up:
 
 Background, to understand the results:
 
-- **[Benchmark on unseen apps](benchmark.md):** masaudit on 123 apps no rule was tuned on, in seven rounds, with every
+- **[Benchmark on unseen apps](benchmark.md):** masaudit on 141 apps no rule was tuned on, in eight rounds, with every
   loss. Three other free scanners ran in the first five.
 - **[How masaudit works](how-it-works.md):** app types, OWASP MAS profiles, how a finding gets its
   bucket, and what masaudit never does.

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import bisect
+import collections
 import itertools
 import re
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
@@ -309,8 +310,19 @@ def _enum_typed(ctx: Context, expr: str, code: str) -> bool:
     return any(rx.search(ctx.code(f, False) or "") for f in files.get(tm.group(1), []))
 
 
+def _repeated_names(code: str) -> Set[str]:
+    """The names that appear more than once in this file. A name used in a query and nowhere else has no declaration
+    to look for, and looking for one costs a search of the whole file."""
+    def compute() -> Set[str]:
+        counts = collections.Counter(re.findall(r"\w+", code))
+        return {name for name, n in counts.items() if n > 1}
+    return text_memo(code, ("repeated_names",), compute)
+
+
 def _no_text(ctx: Context, expr: str, code: str) -> bool:
     """A number, a UUID, a date, or an enum constant's name: judged once per file."""
+    if expr.isidentifier() and expr not in _repeated_names(code):
+        code = ""                             # used once, so this file doesn't declare it
     return text_memo(code, ("sql_no_text", expr), lambda: _sql_is_numeric(expr, code) or _plain_typed(expr, code)
                      or _enum_typed(ctx, expr, code))
 

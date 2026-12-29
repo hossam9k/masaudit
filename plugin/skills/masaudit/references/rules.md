@@ -98,8 +98,8 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 | [IOS-017](#ios-017-sign-in-callback-uses-a-custom-url-scheme) | Sign-in callback uses a custom URL scheme | medium | L1 |
 | [IOS-018](#ios-018-insecure-nskeyedunarchiver-api) | Insecure NSKeyedUnarchiver API | high | L1 |
 | [IOS-019](#ios-019-app-target-has-no-privacy-manifest) | App target has no privacy manifest | medium | L1, P |
-| [IOS-020](#ios-020-secret-copied-to-the-general-pasteboard-without-localonly) | Secret copied to the general pasteboard without localOnly | medium | L1 |
-| [IOS-021](#ios-021-release-build-keeps-symbols-or-testability) | Release build keeps symbols or testability | low | L1 |
+| [IOS-020](#ios-020-secret-copied-to-the-general-pasteboard-without-localonly) | Secret copied to the general pasteboard without localOnly | low | L1 |
+| [IOS-021](#ios-021-release-build-keeps-symbols-or-testability) | Release build keeps symbols or testability | info | L1 |
 | [IOS-022](#ios-022-debug-tool-pod-or-package-ships-in-release-builds) | Debug tool pod or package ships in release builds | high | L1 |
 | [IOS-023](#ios-023-web-view-file-origin-rules-turned-off-through-key-value-coding) | Web view file-origin rules turned off through key-value coding | high | L1 |
 | [IOS-024](#ios-024-release-entitlements-let-a-debugger-attach) | Release entitlements let a debugger attach | high | L1 |
@@ -178,7 +178,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 | [XPL-015](#xpl-015-pbkdf2-uses-too-few-iterations) | PBKDF2 uses too few iterations | high | L1 |
 | [XPL-016](#xpl-016-password-hashing-uses-a-fixed-salt) | Password hashing uses a fixed salt | medium | L1 |
 | [XPL-017](#xpl-017-grpc-channel-sends-traffic-in-plain-text) | gRPC channel sends traffic in plain text | high | L1 |
-| [XPL-018](#xpl-018-biometric-check-falls-back-to-the-device-passcode) | Biometric check falls back to the device passcode | medium | L2 |
+| [XPL-018](#xpl-018-biometric-check-falls-back-to-the-device-passcode) | Biometric check falls back to the device passcode | low | L2 |
 | [XPL-019](#xpl-019-private-key-or-client-certificate-ships-inside-the-app) | Private key or client certificate ships inside the app | critical | L1 |
 | [XPL-020](#xpl-020-zip-entry-name-is-used-as-a-path-without-a-containment-check-zip-slip) | Zip entry name is used as a path without a containment check (Zip Slip) | high | L1 |
 | [XPL-021](#xpl-021-no-root-or-jailbreak-detection-found) | No root or jailbreak detection found | low | R |
@@ -196,7 +196,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 | [XPL-033](#xpl-033-password-or-pin-field-shows-the-typed-text) | Password or PIN field shows the typed text | medium | L2 |
 | [XPL-034](#xpl-034-analytics-sdk-receives-personal-data) | Analytics SDK receives personal data | medium | P |
 | [XPL-035](#xpl-035-native-code-is-built-without-compiler-protections) | Native code is built without compiler protections | medium | L2 |
-| [XPL-036](#xpl-036-staging-test-or-private-network-endpoint-in-release-code) | Staging, test, or private-network endpoint in release code | low | R |
+| [XPL-036](#xpl-036-staging-test-or-private-network-endpoint-in-release-code) | Staging, test, or private-network endpoint in release code | info | R |
 | [XPL-037](#xpl-037-oauth-sign-in-uses-a-flow-rfc-8252-rules-out) | OAuth sign-in uses a flow RFC 8252 rules out | high | L1 |
 | [XPL-038](#xpl-038-no-emulator-detection-found) | No emulator detection found | low | R |
 | [XPL-039](#xpl-039-no-hooking-or-instrumentation-detection-found) | No hooking or instrumentation detection found | low | R |
@@ -449,7 +449,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 
 **Severity:** high · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
 
-**Why it matters:** `<root-path>` or `path="."` in `file_paths.xml` lets a caller ask for files outside the folder you meant to share, including your databases and preferences. External storage paths are reported as medium: those files aren't private to the app anyway.
+**Why it matters:** `<root-path>` or `path="."` in `file_paths.xml` lets a caller ask for files outside the folder you meant to share, including your databases and preferences. `<root-path>` is reported as high. A whole private folder is medium: another app reads a file there only with a link your app grants, so it takes a second mistake. External storage is low: those files aren't private to the app anyway.
 
 **Fix:** Scope each entry in `file_paths.xml` to the narrowest folder that works, such as `<cache-path name="shared_exports" path="exports/" />`. Remove `<root-path>`. Grant read, not write, unless the recipient must write.
 
@@ -1525,7 +1525,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 
 ### IOS-020: Secret copied to the general pasteboard without localOnly
 
-**Severity:** medium · **Profiles:** MAS-L1 · **Confidence:** medium · **Effort:** minutes
+**Severity:** low · **Profiles:** MAS-L1 · **Confidence:** medium · **Effort:** minutes
 
 **Why it matters:** Without .localOnly, a value on the general pasteboard can travel to the user's other Apple devices through Universal Clipboard, and other apps can read it until something replaces it.
 
@@ -1539,7 +1539,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 
 ### IOS-021: Release build keeps symbols or testability
 
-**Severity:** low · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
+**Severity:** info · **Profiles:** MAS-L1 · **Confidence:** high · **Effort:** minutes
 
 **Why it matters:** ENABLE_TESTABILITY = YES exports internal symbols and makes Xcode skip stripping; STRIP_INSTALLED_PRODUCT = NO, STRIP_SWIFT_SYMBOLS = NO or a partial STRIP_STYLE ship the symbol table. All hand a reverse engineer readable function and type names for free.
 
@@ -2649,7 +2649,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 
 ### XPL-018: Biometric check falls back to the device passcode
 
-**Severity:** medium · **Profiles:** MAS-L2 · **Confidence:** high · **Effort:** hours · **Only for:** banking, identity, health, pos
+**Severity:** low · **Profiles:** MAS-L2 · **Confidence:** high · **Effort:** hours · **Only for:** banking, identity, health, pos
 
 **Why it matters:** When the prompt also accepts the device PIN or passcode, anyone who has watched the user unlock the phone can approve the action. For a payment or a vault unlock, that removes the point of the biometric.
 
@@ -2903,7 +2903,7 @@ Rules version 2.9.0, 228 rules. Severity applies when the app's profile includes
 
 ### XPL-036: Staging, test, or private-network endpoint in release code
 
-**Severity:** low · **Profiles:** MAS-R · **Confidence:** medium · **Effort:** minutes
+**Severity:** info · **Profiles:** MAS-R · **Confidence:** medium · **Effort:** minutes
 
 **Why it matters:** A staging or development host in the release build points attackers at systems that are usually less protected, and a private address or the emulator's host address means debug wiring shipped.
 

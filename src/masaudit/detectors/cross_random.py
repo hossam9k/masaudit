@@ -299,6 +299,8 @@ _TIME_NAME = {"expiry", "expires", "expiration", "expire", "expired", "time", "t
               "updated", "issued", "ttl", "age", "last", "at", "since", "until", "duration", "elapsed", "start", "end",
               "deadline", "millis", "ms", "seconds", "valid", "validity", "lifetime", "now", "seed", "refreshed",
               "fetched", "saved", "stored", "request", "requested", "sent", "received"}
+# `pushTokenLatestFetch`: the time something was done with the token.
+_EVENT_TIME = re.compile(r"(?:[a-z\d](?:Fetch|Refresh|Sync|Check|Update|Upload)|_(?:fetch|refresh|sync|check|update|upload))$")
 _ASSIGNED_NAME = re.compile(r"(?:\b(?:val|var|let|final|String|long|Long|int|Int|double|NSString\s*\*|NSTimeInterval|"
                             r"TimeInterval)\s+)?\b([A-Za-z_]\w*)\s*(?::\s*[\w.?]+)?\s*=(?!=)[^=;\n]*$")
 
@@ -351,7 +353,7 @@ def time_based_token(ctx: Context, rule: Rule) -> Iterable[Hit]:
             words = _words_of(target.group(1))
             found = sorted(words & _UNGUESSABLE)
             rhs = blank[m.start():e]          # other entropy mixed in (`time + random`) is not this rule's case
-            if not found or words & _TIME_NAME or re.search(r"(?i)random|uuid", rhs):
+            if not found or words & _TIME_NAME or _EVENT_TIME.search(target.group(1)) or re.search(r"(?i)random|uuid", rhs):
                 continue
             call = _named_enclosing_call(blank, m.start())
             if re.search(r"(?i)random|seed|srand", call):

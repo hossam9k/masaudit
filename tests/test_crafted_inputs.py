@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from functools import partial
 
 import helpers  # sets sys.path
 from masaudit import detect, engine, profile, safety
@@ -202,6 +203,23 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-055", {"pubspec.yaml": rep(" ") + rep("  url: http://a.com\n") + rep(" # ")}, False, "new"),
     ("XPL-056", {K: "// replay\nval replay = 1\n" + rep("maskAllText = false\n")}, True, "new"),
     ("XPL-056", {K: "val replay = 1\n" + rep("autoMaskedViews = setOf<")}, True, "new"),
+    # Round 8's checks: a helper that judges certificates, a WebView without a page, text that is only compared.
+    ("IOS-004", {"App/A.swift": "func f(didReceive c: URLAuthenticationChallenge) {\n"
+                 + "".join(f"if a{i}(challenge) {{ d(.useCredential, URLCredential(trust: t)) }}\n" for i in range(N // 65))
+                 + "d(.performDefaultHandling, nil)\n}\n"
+                 + "".join(f"func a{i}(x: Int) {{ }}\n" for i in range(N // 25))}, False, "new"),
+    ("IOS-004", {"App/A.swift": "func f(didReceive c: URLAuthenticationChallenge) {\n" + rep("if ") + "a" * N
+                 + "\nd(.useCredential, URLCredential(trust: t)); d(.performDefaultHandling, nil)\n}\n"}, False, "new"),
+    ("AND-012", {K: "".join(f'val w{i} = WebView(c)\nw{i}.addJavascriptInterface(o, "x")\n' for i in range(N // 55))},
+     True, "new"),
+    ("AND-012", {K: rep('w.addJavascriptInterface(o, "x")\n') + rep("= a ")}, True, "new"),
+    ("AND-030", {K: "fun f() {\nHttpLoggingInterceptor()\n" + rep("if (!BuildConfig.DEBUG && a)\n")
+                 + rep("x.level = Level.BODY\n") + "}\n"}, True, "new"),
+    ("XPL-009", {K: rep('a.contains("http://b.c/d")\n')}, True, "new"),
+    ("XPL-009", {K: rep('h["Referer"] = "http://b.c/d"; ')}, True, "new"),
+    ("XPL-043", {K: rep('if ("abcde".equals(getPasscode())) { clear')}, True, "new"),
+    ("XPL-045", {K: rep("tokenFetchFetch = System.currentTimeMillis()\n")}, True, "new"),
+    ("XPL-040", {K: rep("min_supported_build_")}, True, "new"),
 ]
 
 
@@ -231,7 +249,7 @@ class CraftedInputs(unittest.TestCase):
     def test_crafted_files_scan_fast(self):
         for rule_id, files, android, before in CASES:
             with self.subTest(rule=rule_id, before=before):
-                helpers.assert_fast(self, self._run(rule_id, files, android), 3.0)
+                helpers.assert_fast(self, partial(self._run, rule_id, files, android), 3.0)
 
 
 if __name__ == "__main__":

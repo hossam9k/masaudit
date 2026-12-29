@@ -512,7 +512,7 @@
       "id": "IOS-020",
       "title": "Secret copied to the general pasteboard without localOnly",
       "platform": "ios",
-      "severity": "medium",
+      "severity": "low",
       "profiles": [
         "L1"
       ],
@@ -542,7 +542,7 @@
       "id": "IOS-021",
       "title": "Release build keeps symbols or testability",
       "platform": "ios",
-      "severity": "low",
+      "severity": "info",
       "profiles": [
         "L1"
       ],

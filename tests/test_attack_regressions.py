@@ -156,9 +156,7 @@ class AttackRegressions(unittest.TestCase):
         # Found by the fuzz test on a slow CI runner: an unclosed `{` made the parser rescan the
         # growing text for every following line, which was quadratic in the file size.
         crafted = "jobs: {\n" + "x: \n" * 200_000
-        start = time.monotonic()
-        workflows.load(crafted)
-        helpers.assert_fast(self, time.monotonic() - start, 2.0)
+        helpers.assert_fast(self, lambda: helpers.seconds(lambda: workflows.load(crafted)), 2.0)
 
     def test_thousands_of_hits_in_one_file_scan_in_linear_time(self):
         # Found by the performance review (2026-10-24): per hit, rules re-split the file for the snippet,

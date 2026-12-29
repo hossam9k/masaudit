@@ -6,7 +6,7 @@ from __future__ import annotations
 import bisect
 import re
 from collections import Counter
-from typing import Iterable, List, Pattern, Set, Tuple
+from typing import Dict, Iterable, List, Pattern, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
 from masaudit.detect import scope_of
@@ -44,6 +44,21 @@ PLACEHOLDER_HOST = re.compile(
 PRIVATE_IP = re.compile(r"^(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)" + _PORT + "$")
 _NOT_A_FETCH = {"ns", "nsuri", "namespace", "namespaces", "xmlns", "dtd", "license", "licenses", "placeholder",
                 "hint", "prefix", "prefixes", "schema", "rel", "referer", "referrer", "library", "libraries", "homepage"}
+
+
+# The value of the Referer header, right before the URL: `headers["Referer"] = "http://..."`.
+_REFERER_KEY = re.compile(r"[\"']Referr?er[\"']\s*(?:\]\s*=|,|\bto\b|:|=>)\s*$", re.IGNORECASE)
+# The URL is only compared with, or cut from, another string: `link.contains("http://...")`, `"http://...".length()`.
+_TEXT_TEST = re.compile(r"\.\s*(?:contains|startsWith|hasPrefix|removePrefix|indexOf|substringAfter|removeprefix)\s*\(\s*$")
+
+
+def _only_text(code: str, quote: int) -> bool:
+    """The URL starting at `quote` is a header value or a piece of text to compare with, so nothing requests it."""
+    before = code[max(0, quote - 120):quote]
+    if _REFERER_KEY.search(before) or _TEXT_TEST.search(before):
+        return True
+    end = code.find(code[quote], quote + 1, quote + 400)
+    return end > 0 and re.match(r"\s*\.\s*(?:length|count)\b", code[end + 1:end + 20]) is not None
 
 
 # The URL is opened in the user's browser (a help link), not fetched by the app.
@@ -125,6 +140,7 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
         code = ctx.code(path, keep_strings=True) or ""
         blank = ctx.code(path, keep_strings=False) or ""
         seen: Set[int] = set()
+        lines: Dict[int, Tuple[int, int, int, bool]] = {}
         matches = list(HTTP_URL.finditer(code))
         if is_dart:
             matches += list(DART_URI_HTTP.finditer(code))     # Uri.http('host', '/path') is plain HTTP
@@ -136,10 +152,16 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
             after = code[m.end():m.end() + 6]
             if re.match(r"[\"']\s*\+", after) and m.group(0)[-1:] != "/":
                 continue                     # "http://" + host: a builder
-            line_start, line_end = _line_span(code, m.start())
-            if re.search(r"xmlns|DOCTYPE", code[line_start:m.start()]):
+            line = ctx.line_of(code, m.start())
+            if line in seen or (code[m.start()] in "\"'" and _only_text(code, m.start())):
                 continue
-            if _names_an_identifier(blank, line_start, line_end):
+            if line not in lines:             # read each line once: a crafted file puts every URL on one
+                line_start, line_end = _line_span(code, m.start())
+                markup = re.compile(r"xmlns|DOCTYPE").search(code, line_start, line_end)
+                lines[line] = (line_start, line_end, markup.start() if markup else line_end,
+                               _names_an_identifier(blank, line_start, line_end))
+            line_start, line_end, markup_at, identifier = lines[line]
+            if markup_at < m.start() or identifier:
                 continue
             if re.match(r"[^\"'\s]*/generate_204\b", code[m.end():m.end() + 80]):
                 continue                     # a connectivity check, plain HTTP by design (generate_204)
@@ -147,16 +169,14 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 continue                     # class XmpNamespaces { static const gImage = 'http://...' }
             if not is_dart and _unused_private(code, line_start, code.rfind('"', line_start, m.start() + 1)):
                 continue                     # a constant nothing opens
-            line = ctx.line_of(code, m.start())
-            if line not in seen:
-                seen.add(line)
-                hit = Hit(path, line, ctx.snippet(path, line), f"A plain-HTTP URL to `{host}`.",
-                          _hit_scope(ctx, path, m.start(), blank))
-                prev_start = code.rfind("\n", 0, max(0, line_start - 1)) + 1
-                if _BROWSER_OPEN.search(blank[prev_start:line_end]):
-                    hit.severity = "low"
-                    hit.message += " It's opened in the browser rather than fetched by the app; still link to https."
-                yield hit
+            seen.add(line)
+            hit = Hit(path, line, ctx.snippet(path, line), f"A plain-HTTP URL to `{host}`.",
+                      _hit_scope(ctx, path, m.start(), blank))
+            prev_start = code.rfind("\n", 0, max(0, line_start - 1)) + 1
+            if _BROWSER_OPEN.search(blank[prev_start:line_end]):
+                hit.severity = "low"
+                hit.message += " It's opened in the browser rather than fetched by the app; still link to https."
+            yield hit
         # The scheme-constant regex has no literal to anchor on; run it only where the bare scheme is.
         names = set(HTTP_SCHEME_CONST.findall(code)) if '"http://"' in code else set()
         # `String protocol = "http://"`, then `new HttpPost(protocol + serverip + ...)`. One pass over the file for

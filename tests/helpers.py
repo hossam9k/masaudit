@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared test helpers: scan a fixture directory with every platform enabled."""
 
+import math
 import os
 import re
 import sys
@@ -78,7 +79,19 @@ def machine_slowness():
     return min(5.0, max(1.0, min(_reference_job() for _ in range(3)) / REFERENCE_SECONDS))
 
 
-def assert_fast(case, seconds, limit):
-    """Fail when `seconds` is over `limit`, which grows on a slow machine: a busy CI runner can take 4 times as long."""
-    if seconds >= limit:
-        case.assertLess(seconds, limit * machine_slowness())
+def seconds(work):
+    """How long one call of `work` takes."""
+    start = time.monotonic()
+    work()
+    return time.monotonic() - start
+
+
+def assert_fast(case, measure, limit):
+    """Fail when `measure()`, the seconds one run took, is over `limit` three times in a row. A slow rule is slow every
+    time, a pause on a busy CI runner isn't. The limit also grows on a machine that is slower throughout."""
+    fastest = math.inf
+    for _ in range(3):
+        fastest = min(fastest, measure())
+        if fastest < limit or fastest < limit * machine_slowness():
+            return
+    case.fail(f"{fastest:.2f} s at best in 3 runs, the limit is {limit} s ({machine_slowness():.1f} times that on this machine)")

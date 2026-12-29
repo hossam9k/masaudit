@@ -61,11 +61,11 @@ class Precision(unittest.TestCase):
                          {("Notes.java", 17): "high", ("Outer.java", 16): "high", ("Outer.java", 22): "high",
                           ("Outer.java", 29): "high", ("Label.kt", 9): "high"})
 
-    def test_file_provider_not_exported_stays_high(self):
-        # AndroidX's FileProvider throws unless it is android:exported="false", so that attribute says nothing
-        # about the risk: lowering the severity for it would lower it for every app.
+    def test_file_provider_folder_and_whole_device(self):
+        # AndroidX's FileProvider throws unless it is android:exported="false", so another app always needs a link
+        # the app grants. A whole private folder is medium; the whole device stays high.
         self.assertEqual(severities("AND-016", "private_provider"),
-                         {("provider_paths.xml", 3): "high", ("provider_paths.xml", 4): "high"})
+                         {("provider_paths.xml", 3): "medium", ("provider_paths.xml", 4): "high"})
 
     def test_object_input_stream(self):
         self.assertEqual(severities("AND-032", "clean_hardened_and_clone"), {})
@@ -117,10 +117,10 @@ class Severity(unittest.TestCase):
 
     def test_file_provider_paths(self):
         self.assertEqual(severities("AND-016", "severity_tiers"), {
-            ("file_paths.xml", 3): "medium",    # external-path "."
+            ("file_paths.xml", 3): "low",       # external-path "."
             ("file_paths.xml", 4): "medium",    # root-path /storage/
             ("file_paths.xml", 5): "high",      # root-path "."
-            ("file_paths.xml", 6): "high",      # files-path "."
+            ("file_paths.xml", 6): "medium",    # files-path "."
         })
 
     def test_shared_storage(self):
