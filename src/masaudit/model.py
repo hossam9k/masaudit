@@ -54,6 +54,11 @@ class Location:
     line: int = 0                      # 1-based; 0 = whole file / unknown
     snippet: str = ""                  # masked, single line, max 160 chars
     fingerprint_text: str = ""         # the snippet as safety.mask gives it, for a stable fingerprint; never shown
+    hidden: str = ""                   # stands for the part of the line that masking or the length limit hid
+
+
+# The baseline schema whose fingerprints this version writes (suppress.BASELINE_SCHEMA has the history).
+FINGERPRINT_SCHEMA = 4
 
 
 @dataclass
@@ -71,16 +76,19 @@ class Finding:
     severity: str = ""                 # this hit's own severity when it differs from the rule's; "" = rule's
     occurrence: int = 1                # 2, 3, ... for later findings of the same rule on an identical line
 
-    def fingerprint(self, legacy: bool = False) -> str:
+    def fingerprint(self, schema: int = FINGERPRINT_SCHEMA) -> str:
         """Stable across line moves: rule, path, and the line's text. A second identical line gets its own
         fingerprint (the first keeps the one earlier versions wrote), so a baseline never covers a copy.
-        `legacy`: the fingerprint before 0.6.1, the same for every identical line."""
+        `schema`: the baseline schema to match. Before 2, every identical line had the same fingerprint; before 4, a
+        new secret in place of an accepted one kept its fingerprint, because the masked text looked the same."""
         import hashlib
 
         text = self.location.fingerprint_text or self.location.snippet
         basis = f"{self.rule.id}|{self.location.path}|{text.strip()}"
-        if self.occurrence > 1 and not legacy:
+        if self.occurrence > 1 and schema >= 2:
             basis += f"|#{self.occurrence}"
+        if self.location.hidden and schema >= 4:
+            basis += f"|~{self.location.hidden}"
         # surrogatepass: a lone surrogate (from an imported SARIF, say) can't crash it; valid text is unchanged.
         return hashlib.sha256(basis.encode("utf-8", "surrogatepass")).hexdigest()[:32]
 

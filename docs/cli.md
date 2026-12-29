@@ -27,8 +27,9 @@ way, type `uvx masaudit`, `pipx run masaudit`, or `python3 masaudit.pyz` in plac
 
 | Option | What it does |
 |---|---|
-| `--update-baseline` | Write the current findings to the baseline file: the `--baseline` file if you give one, else `.masaudit-baseline.json` in the scanned folder. |
-| `--baseline FILE` | Treat findings listed in this baseline as accepted. A relative path is relative to the current folder, not the scanned folder. A missing file is an error (exit code 2). Entries that match no finding, and entries past their `expires` date, are listed in the report. |
+| `--update-baseline` | Write the current findings to the baseline file: the `--baseline` file if you give one, else the one `baseline` names in `.masaudit.ini`, else `.masaudit-baseline.json` in the scanned folder. It also accepts every finding that is new since the last update, so masaudit prints how many. |
+| `--prune-baseline` | Remove the entries whose finding is gone. Accepts nothing new. |
+| `--baseline FILE` | Treat findings listed in this baseline as accepted. Default: `baseline` in `.masaudit.ini`, else none. A relative path is relative to the current folder, not the scanned folder. A missing file is an error (exit code 2). Entries that match no finding, and entries past their `expires` date, are listed in the report. |
 | `--baseline-reason TEXT` | With `--update-baseline`: the reason recorded on each new entry, shown wherever its finding is listed as accepted. Entries already in the file keep theirs. |
 | `--baseline-expires YYYY-MM-DD` | With `--update-baseline`: after this date the new entries' findings count again. |
 
@@ -38,7 +39,7 @@ way, type `uvx masaudit`, `pipx run masaudit`, or `python3 masaudit.pyz` in plac
 |---|---|
 | `--fix-safe` | Print a diff of the safe fixes. Changes nothing, and exits 0, or 1 if nothing was scanned. |
 | `--write-patch [FILE]` | With `--fix-safe`: also save the diff (default `masaudit-fixes.patch`). |
-| `--yes` | With `--fix-safe`: apply the fixes in place. Needs a clean git tree; untracked files, including `SECURITY-AUDIT.md`, count as changes. Refuses if the repository's own `.git/config` sets a filter or diff command, because `git status` would run it. |
+| `--yes` | With `--fix-safe`: apply the fixes in place. Needs a clean git tree; untracked files count as changes, except the ones masaudit writes (the report, the patch, the baseline, and `.masaudit.ini`). Refuses if the repository's own `.git/config` sets a filter or diff command, because `git status` would run it. |
 
 ## Rules and version
 

@@ -152,7 +152,7 @@ def _sdk_entries(ctx: Context, rule_key: str) -> List[Tuple[str, int, Optional[i
                 prefix = code[max(0, m.start() - 12):m.start()]
                 if skip.holds(m.start()) or re.search(r"(?:lint|testOptions|lintOptions)\.$", prefix):
                     continue
-                val = m.group("val")
+                val = m.group("val").rstrip(";")
                 while val.endswith(")") and val.count("(") < val.count(")"):
                     val = val[:-1]
                 found_in_gradle = True
@@ -644,3 +644,30 @@ def _play_floor(ctx: Context, path: str, phone: int) -> Tuple[int, str]:
                 return floor, f" for {device}"
     return phone, ""
 
+
+# ---------------------------------------------------------------------------- network security config
+
+def _nsc_names(ctx: Context) -> Set[str]:
+    """Names of the network security config files the manifests point at (`@xml/<name>`)."""
+    def compute() -> Set[str]:
+        out: Set[str] = set()
+        for _path, root in _manifests(ctx):
+            for app in manifest.applications(root):
+                ref = (app.get("android:networkSecurityConfig") or "").strip()
+                if ref.startswith("@xml/"):
+                    out.add(ref[5:])
+        return out
+    return ctx.memo("nsc_names", compute)
+
+
+def _nsc_files(ctx: Context) -> Iterator[Tuple[str, Element]]:
+    """Network security config files that a build uses. When the manifests name one, only those files
+    (and their `_debug` variants) count; templates nobody references are noted, not reported."""
+    names = _nsc_names(ctx)
+    for path, root in _res_xml(ctx, "network-security-config"):
+        if names:
+            stem = path.rsplit("/", 1)[-1][:-4]
+            if stem not in names and not (stem.endswith("_debug") and stem[:-6] in names):
+                ctx.note_unknown(f"{path} is a network security config no manifest references; not evaluated.")
+                continue
+        yield path, root

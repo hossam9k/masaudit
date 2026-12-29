@@ -147,7 +147,7 @@ class Structure(unittest.TestCase):
                           if n.startswith("masaudit.detectors.") and used & above}, {})
 
     def test_a_topic_never_imports_another_topic(self):
-        topics = {f"masaudit.detectors.{m}" for m in MODULES if m.startswith(("android_", "ios_", "cross_"))}
+        topics = {f"masaudit.detectors.{m}" for m in MODULES}
         self.assertEqual({n: sorted(self.imports[n] & topics) for n in topics if self.imports[n] & topics}, {})
 
     def test_modules_stay_readable(self):

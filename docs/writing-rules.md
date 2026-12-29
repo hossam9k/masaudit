@@ -99,10 +99,11 @@ Two things every detector should use rather than write again:
 | `ios_*.py` | iOS, by topic: build, network, privacy, storage, web view |
 | `cross_*.py` | Rules for every platform: crypto, input, logging, network, random numbers, resilience, secrets, storage |
 | `reactnative.py`, `rn_*.py` | React Native and Expo |
+| `cards.py` | Card data saved on the device, on every platform |
 | `flutter.py`, `kmp.py`, `ci.py`, `agents.py` | Flutter, Kotlin Multiplatform, CI, and AI agent files |
 
-`android_project.py`, `android_code.py`, `android_modules.py`, `ios_project.py`, `ios_code.py`, and `cross_code.py` hold what
-those files share. They register no rule. A topic file imports from them, never from another topic file; a test checks that.
+`android_project.py`, `android_code.py`, `android_modules.py`, `ios_project.py`, `ios_code.py`, `cross_code.py`,
+`storage_code.py`, `dart_project.py`, `reactnative.py`, and `secret_formats.py` hold what those files share. They register no rule. A topic file imports from them, never from another topic file; a test checks that.
 
 ## 3. The fixture
 

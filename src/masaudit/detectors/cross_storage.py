@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import itertools
 import re
-from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Iterable, Iterator, List, Optional, Set, Tuple
 
-from masaudit import safety
 from masaudit.context import Context, Hit, detector
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
@@ -15,6 +14,9 @@ from masaudit.detectors.cross_code import (
     APPLE, CODE, DART, INTERP, JVM, NATIVE, _NON_SECRET_ANYWHERE, _args_of, _enclosing_function, _files_with, _found,
     _function_name, _hit_at, _identifier_words, _js_module_file, _js_sources, _js_test_path, _last_match, _line_span,
     _rn_js_set, _test_file, _words_of,
+)
+from masaudit.detectors.storage_code import (
+    _FILE_PROTECTED, _NOT_A_FILE_WRITE, _current_core_data_models, _file_writes, _js_file_writes,
 )
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, holds_any, text_memo, xml_tags
@@ -134,22 +136,6 @@ def _db_secret_name(name: str, owner: Set[str]) -> bool:
     if norm not in _DB_SECRET_NAMES:
         return False
     return norm not in ("token", "secret") or bool(owner & _DB_OWNER)
-
-
-def _current_core_data_models(ctx: Context) -> List[str]:
-    """The `contents` file of each Core Data model, newest version only: `Model 10.xcdatamodel` over
-    `Model 9.xcdatamodel` over `Model.xcdatamodel` (old versions stay in the bundle for migration)."""
-    newest: Dict[str, Tuple[int, str]] = {}
-    for path in ctx.files(name="contents"):
-        parts = path.split("/")
-        if len(parts) < 2 or not parts[-2].endswith(".xcdatamodel"):
-            continue
-        group = "/".join(parts[:-2])
-        num = re.search(r"(\d+)\.xcdatamodel$", parts[-2])
-        rank = (safety.small_int(num.group(1)) or 1) if num else 1
-        if group not in newest or rank > newest[group][0]:
-            newest[group] = (rank, path)
-    return [p for _r, p in newest.values()]
 
 
 def _core_data_created(ctx: Context) -> Set[str]:
@@ -452,23 +438,6 @@ def unmasked_secret_field(ctx: Context, rule: Rule) -> Iterable[Hit]:
 # A card security code or a PIN block belongs to XPL-050 (encrypting it isn't a fix), and a card number to XPL-051.
 _PIN_BLOCK = re.compile(r"(?i)\b\w{0,40}pin_?block\w*")
 _FILE_SECRET_WORDS = (_SECRET_WORDS | {"pwd", "credential", "credentials", "creds"}) - {"cvv", "cvc", "cardnumber"}
-# Opening a file for writing in the JVM; the writes that follow go to that file.
-_JVM_FILE_OPEN = re.compile(r"\b(?:FileWriter|FileOutputStream|PrintWriter|BufferedWriter|OutputStreamWriter|"
-                            r"RandomAccessFile)\s*\(|\bopenFileOutput\s*\(")
-_JVM_FILE_WRITE = re.compile(r"\.\s*(?:write|append|print|println)\s*\(|\.\s*(?:writeText|writeBytes|appendText)\s*\(|"
-                             r"\bFiles\s*\.\s*(?:write|writeString)\s*\(")
-# Kotlin and java.nio writes that name their file themselves: `File(dir, "x").writeText(token)`.
-_JVM_DIRECT_WRITE = re.compile(r"\.\s*(?:writeText|writeBytes|appendText)\s*\(|\bFiles\s*\.\s*(?:write|writeString)\s*\(")
-# Apple: a plist, data, or string written to a path; Yap and Couchbase documents; cookies.
-_APPLE_FILE_WRITE = re.compile(r"\.\s*write\s*\(\s*to(?:File)?\s*:|\bwriteToFile\s*:|\bwriteToURL\s*:|"
-                               r"\bcreateFile\s*\(\s*atPath\s*:|\bputProperties\s*\(|\bHTTPCookie\s*\(\s*properties\s*:|"
-                               r"\bsetObject\s*\([^;\n]{0,120}\binCollection\s*:")
-_DART_FILE_WRITE = re.compile(r"\.\s*writeAs(?:String|Bytes)(?:Sync)?\s*\(")
-# The value is protected first, or the "secret" is about it rather than it.
-_FILE_PROTECTED = re.compile(r"(?i)encrypt|cipher|\bseal|aead|tink|EncryptedFile|keystore|keychain|hash|digest|sha\d|"
-                             r"\bmac\b|wrap")
-_NOT_A_FILE_WRITE = re.compile(r"UserDefaults|SharedPreferences|\bprefs?\b|\bLog\b|\bSystem\s*\.\s*out|\bresponse\b|"
-                               r"\bsocket\b|\bhttp|\bconnection\b|\boutputStream\s*\(\s*\)|\bconsole\b")
 
 
 def _key_literals(text: str) -> str:
@@ -502,28 +471,6 @@ def _file_secret(ctx: Context, path: str, code: str, blank: str, idx: int, call_
                           r"\"([^\"\n]{1,60})\"", scope):
         found |= _words_of(lit) & _FILE_SECRET_WORDS
     return sorted(found)
-
-
-def _file_writes(path: str, blank: str) -> Iterator[Tuple[int, int]]:
-    """(start, end) of each call that writes to a file, at most 600 characters of it."""
-    if path.endswith(JVM):
-        if not (_JVM_FILE_OPEN.search(blank) or _JVM_DIRECT_WRITE.search(blank)):
-            return
-        regex = _JVM_FILE_WRITE
-    else:
-        regex = _DART_FILE_WRITE if path.endswith(".dart") else _APPLE_FILE_WRITE
-    done = 0
-    for m in regex.finditer(blank):
-        if m.start() < done:
-            continue                          # inside the arguments of the write before it
-        if path.endswith(JVM) and not re.search(r"writeText|writeBytes|appendText|Files", m.group(0)):
-            start = _enclosing_function(blank, m.start(), path)[0]
-            if not _JVM_FILE_OPEN.search(blank, max(start, m.start() - 3000), m.start()):
-                continue                      # a write to something other than a file opened here
-        open_paren = blank.find("(", m.start())
-        call_end = bracket_match(blank, open_paren, "(", ")") if open_paren >= 0 else m.end()
-        done = min(call_end, m.start() + 600)
-        yield m.start(), done
 
 
 @detector("xpl_plaintext_secret_file")
@@ -711,23 +658,8 @@ def _js_notification_secret(ctx: Context) -> Iterable[Hit]:
 
 # ---------------------------------------------------------------------------- XPL-044 (JS)
 
-_JS_FILE_WRITE = re.compile(r"\b(?:RNFS|FileSystem|RNFetchBlob\s*\.\s*fs|ReactNativeBlobUtil\s*\.\s*fs|fs)\s*\.\s*"
-                            r"(writeFile|appendFile|writeAsStringAsync|write)\s*\(|\bnew\s+File\s*\([^)]{0,200}\)\s*\.\s*"
-                            r"(write)\s*\(")
 _FILE_SECRET = {"password", "passwd", "passcode", "token", "secret", "mnemonic", "seedphrase", "privatekey",
                 "accesstoken", "refreshtoken", "apikey", "credentials", "pin"}
-
-
-def _js_file_writes(code: str, blank: str) -> Iterator[Tuple[int, int]]:
-    """(opening parenthesis, end) of each call that writes to a file with an RN file library."""
-    if not any(mod in code for mod in ("react-native-fs", "expo-file-system", "rn-fetch-blob",
-                                       "react-native-blob-util")):
-        return
-    for m in _JS_FILE_WRITE.finditer(blank):
-        paren = blank.find("(", m.end() - 1)
-        end = bracket_match(blank, paren, "(", ")")
-        if end - paren <= 2000:
-            yield paren, end
 
 
 def _js_plaintext_secret_file(ctx: Context) -> Iterable[Hit]:

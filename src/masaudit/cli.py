@@ -11,6 +11,7 @@ import argparse
 import difflib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -89,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baseline", metavar="FILE", help="accept findings listed in this baseline file (still listed, not counted)")
     p.add_argument("--update-baseline", action="store_true",
                    help=f"write current findings to the baseline (default file: {DEFAULT_BASELINE})")
+    p.add_argument("--prune-baseline", action="store_true",
+                   help="remove baseline entries that match no finding any more; accepts nothing new")
     p.add_argument("--baseline-reason", metavar="TEXT", default="",
                    help="with --update-baseline: why the new entries are accepted (shown in every report)")
     p.add_argument("--baseline-expires", metavar="YYYY-MM-DD", default="",
@@ -384,7 +387,7 @@ def _failed_line(project: Project) -> str:
 def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, object]] = None,
          rules: Optional[List[Rule]] = None, import_sarif: Sequence[str] = (),
          baseline: Optional[str] = None, update_baseline: bool = False,
-         allow_prompt: bool = True, baseline_reason: str = "", baseline_expires: str = "",
+         allow_prompt: bool = True, baseline_reason: str = "", baseline_expires: str = "", prune_baseline: bool = False,
          color: bool = False, progress: bool = False) -> ScanResult:
     root = os.path.abspath(root)
     if not os.path.isdir(root):
@@ -422,41 +425,60 @@ def scan(root: str, cli_type: Optional[str] = None, cfg: Optional[Dict[str, obje
         findings = engine.run(project, all_rules, prof, keep_going=True)   # adds files a rule found it couldn't read
     finally:
         sys.stderr.write("\r" + " " * len(busy) + "\r" if busy else "")
-    if update_baseline and project.failed:
+    if (update_baseline or prune_baseline) and project.failed:
         # The failed rule's accepted findings aren't in this scan, so rewriting the file would forget them.
         raise ToolError(f"The baseline wasn't changed: {_failed_line(project)}")
     project.unknowns += _skipped_messages(project.skipped)
     notes: List[str] = []
+    for ignored in config.nested(root, files)[:5]:
+        notes.append(f"{ignored} wasn't used: masaudit reads only the {config.FILE_NAME} of the folder it scans. Scan "
+                     f"{ignored.rsplit('/', 1)[0]} on its own to use it.")
     for sarif_path in import_sarif:
         try:
             extra, extra_notes = importers.import_sarif(sarif_path, root, all_rules)
         except importers.SarifImportError as exc:
             raise ToolError(str(exc)) from exc
-        findings += extra
+        listed = [f for f in extra if not config.is_excluded(f.location.path, excludes)]
+        if len(listed) < len(extra):
+            extra_notes.append(f"{len(extra) - len(listed)} imported finding(s) are in files your exclude setting leaves "
+                               "out, so they aren't listed.")
+        findings += listed
         notes += extra_notes
-    findings = _dedupe(findings)
+    findings = engine.dedupe(findings)
     _number_occurrences(findings)
     engine.calibrate(findings, prof)
     notes += suppress.apply_inline(findings, root)
     outcome: Optional[suppress.BaselineOutcome] = None
-    if baseline or update_baseline:
+    default_path = os.path.join(root, DEFAULT_BASELINE)
+    baseline = baseline or cfg.get("baseline")  # type: ignore[assignment]
+    if not (baseline or update_baseline or prune_baseline) and os.path.isfile(default_path):
+        notes.append(f"{DEFAULT_BASELINE} is in this folder but wasn't used. Pass it with --baseline, or set baseline = "
+                     f"{DEFAULT_BASELINE} in {config.FILE_NAME}.")
+    if baseline or update_baseline or prune_baseline:
         from masaudit.report.jsonout import report_date
 
-        path = baseline or os.path.join(root, DEFAULT_BASELINE)
-        if update_baseline:
+        path = baseline or default_path
+        if update_baseline or prune_baseline:
             previous = None
-            if os.path.isfile(path):
+            # A link in the scanned folder is replaced, never read.
+            planted = os.path.islink(path) and safety.is_within(root, os.path.dirname(os.path.abspath(path)))
+            if planted and prune_baseline:
+                raise ToolError(f"{os.path.basename(path)} is a link, so there is nothing to remove from it")
+            if not planted and (prune_baseline or os.path.isfile(path)):
                 try:
                     previous = suppress.load_baseline(path)     # keeps each entry's reason and expires date
-                except suppress.BaselineError:
-                    previous = None                             # unreadable: replaced, as before
+                except suppress.BaselineError as exc:
+                    # Never written over: it may hold reasons and dates that exist nowhere else.
+                    raise ToolError(f"The baseline wasn't changed: {exc}. Fix the file, or delete it to start a new "
+                                    "one.") from exc
             try:
-                n = suppress.write_baseline(path, findings, root, previous, baseline_reason, baseline_expires)
+                change = suppress.write_baseline(path, findings, root, previous, baseline_reason, baseline_expires,
+                                                 prune=prune_baseline)
             except suppress.BaselineError as exc:
                 raise ToolError(str(exc)) from exc
             except OSError as exc:
                 raise ToolError(f"Couldn't write the baseline {path}: {exc.strerror or exc}") from exc
-            notes.append(f"Wrote {n} finding(s) to the baseline {os.path.basename(path)}.")
+            notes.append(change.line(os.path.basename(path)))
         try:
             fps = suppress.load_baseline(path)
         except suppress.BaselineError as exc:
@@ -486,18 +508,6 @@ def _number_occurrences(findings: List[Finding]) -> None:
         key = (f.rule.id, f.location.path, (f.location.fingerprint_text or f.location.snippet).strip())
         counts[key] = counts.get(key, 0) + 1
         f.occurrence = counts[key]
-
-
-def _dedupe(findings: List[Finding]) -> List[Finding]:
-    seen = set()
-    out = []
-    for f in findings:
-        key = (f.rule.id, f.location.path, f.location.line)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(f)
-    return out
 
 
 NO_PLATFORM_EXIT = ("Exit 1: nothing was scanned: no Android, iOS, Kotlin Multiplatform, React Native, Flutter, "
@@ -597,6 +607,13 @@ def _git_clean(root: str) -> Optional[str]:
     return None
 
 
+def _apply_command(root: str, patch: str) -> str:
+    """The `git apply` that works from the current folder: the patch's paths are relative to the scanned one."""
+    if os.path.realpath(root) == os.path.realpath(os.getcwd()):
+        return f"git apply {shlex.quote(patch)}"
+    return f"git -C {shlex.quote(root)} apply {shlex.quote(os.path.abspath(patch))}"
+
+
 def run_fix_safe(result: ScanResult, args) -> int:
     for w in result.profile.warnings:
         sys.stderr.write(asciify("WARNING: " + "\n  ".join(w.lines())) + "\n")
@@ -612,7 +629,8 @@ def run_fix_safe(result: ScanResult, args) -> int:
         sys.stderr.write(asciify(f"Skipped: {s}") + "\n")
     if args.write_patch and diff:
         _write_file(args.write_patch, diff, result.root)
-        sys.stderr.write(f"Wrote {args.write_patch}. Apply it with: git apply {args.write_patch}\n")
+        sys.stderr.write(f"Wrote {args.write_patch}. Apply it with: "
+                         f"{_apply_command(result.root, args.write_patch)}\n")
     if args.yes and plan.fixes:
         reason = _git_clean(result.root)
         if reason:
@@ -667,6 +685,10 @@ def _main(args) -> int:
         raise ToolError("--yes and --write-patch only work together with --fix-safe")
     if (args.baseline_reason or args.baseline_expires) and not args.update_baseline:
         raise ToolError("--baseline-reason and --baseline-expires only work together with --update-baseline")
+    if args.prune_baseline and args.update_baseline:
+        raise ToolError("--prune-baseline only removes entries and --update-baseline also accepts new findings: use one")
+    if args.format is None and args.output:
+        args.format = {".sarif": "sarif", ".json": "json"}.get(os.path.splitext(args.output)[1].lower())
 
     root = os.path.abspath(args.path)
     if not os.path.isdir(root):
@@ -674,7 +696,7 @@ def _main(args) -> int:
     cfg = config.load(root)
     fail_on = config.resolve_fail_on(args.fail_on, cfg)
     result = scan(root, cli_type=args.app_type, cfg=cfg, import_sarif=args.import_sarif,
-                  baseline=args.baseline, update_baseline=args.update_baseline,
+                  baseline=args.baseline, update_baseline=args.update_baseline, prune_baseline=args.prune_baseline,
                   baseline_reason=args.baseline_reason, baseline_expires=args.baseline_expires,
                   color=terminal.use_color(args.no_color, sys.stderr), progress=_shows_progress())
 

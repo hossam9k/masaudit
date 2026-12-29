@@ -8,7 +8,7 @@ import re
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
-from masaudit.detectors import flutter, rn_expo
+from masaudit.detectors import dart_project, rn_expo
 from masaudit.detectors.ios_code import (
     _IDENT, _NON_TRACKING_PATH, _PP, CondEnv, _code_hits, _cond_env, _directive_cond, _enclosing_function, _eval_cond,
     _functions, _paren_balance_cut, _paren_end, _release_code, _search_code,
@@ -555,7 +555,7 @@ def _native_pinning_evidence(ctx: Context, code_files: List[str]) -> bool:
 
 @detector("ios_pinning_missing")
 def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    is_flutter = flutter.is_flutter(ctx)
+    is_flutter = dart_project.is_flutter(ctx)
     is_rn = not is_flutter and rn_expo.is_rn_app(ctx)
     if not is_flutter and not is_rn and ctx.files(name="package.json"):
         ctx.note_unknown("React Native project: iOS pinning may live in JavaScript; IOS pinning check skipped.")
@@ -575,10 +575,10 @@ def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
         return
     if not code_files:
         return
-    if is_flutter and flutter.dart_pinning_evidence(ctx):
+    if is_flutter and dart_project.dart_pinning_evidence(ctx):
         return
     if _native_pinning_evidence(ctx, code_files):
-        if is_flutter and not flutter.uses_native_http(ctx):
+        if is_flutter and not dart_project.uses_native_http(ctx):
             ctx.note_unknown("iOS pinning is configured natively, but Flutter's Dart HttpClient has its own "
                              "TLS stack and ignores it; confirm the Dart side pins too.")
         return

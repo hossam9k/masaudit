@@ -19,8 +19,8 @@ from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Pattern,
 from masaudit import safety
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
-from masaudit.detectors.reactnative import call_args, imports, js_files
-from masaudit.detectors.rn_storage import dotfiles, looks_secret, package_dirs
+from masaudit.detectors.reactnative import call_args, dotfiles, imports, js_files, package_dirs
+from masaudit.detectors.secret_formats import looks_secret
 from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, text_memo

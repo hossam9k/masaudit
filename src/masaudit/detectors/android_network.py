@@ -7,17 +7,17 @@ import bisect
 import datetime
 import posixpath
 import re
-from typing import Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Iterable, List, Optional, Set, Tuple
 
 from masaudit import safety
 from masaudit.context import Context, Hit, detector
 from masaudit.detect import scope_of
-from masaudit.detectors import flutter, rn_expo
+from masaudit.detectors import dart_project, rn_expo
 from masaudit.detectors.android_code import _conditions, _function_at, _is_import, _match, _sites
 from masaudit.detectors.android_modules import _module_kinds, _module_of, _source_set
 from masaudit.detectors.android_project import (
-    _ack, _code_files, _code_files_any, _debug_only, _hit, _main_application, _managed_expo, _manifests,
-    _release_path, _res_xml, _sdk_entries, _sdk_value,
+    _ack, _code_files, _code_files_any, _debug_only, _hit, _main_application, _managed_expo, _manifests, _nsc_files,
+    _nsc_names, _release_path, _sdk_entries, _sdk_value,
 )
 from masaudit.model import Rule
 from masaudit.parsers import manifest, xmlsafe
@@ -37,31 +37,6 @@ def _under(el: Element, tag: str) -> bool:
 
 
 # ---------------------------------------------------------------------------- network security config
-
-def _nsc_names(ctx: Context) -> Set[str]:
-    """Names of the network security config files the manifests point at (`@xml/<name>`)."""
-    def compute() -> Set[str]:
-        out: Set[str] = set()
-        for _path, root in _manifests(ctx):
-            for app in manifest.applications(root):
-                ref = (app.get("android:networkSecurityConfig") or "").strip()
-                if ref.startswith("@xml/"):
-                    out.add(ref[5:])
-        return out
-    return ctx.memo("nsc_names", compute)
-
-
-def _nsc_files(ctx: Context) -> Iterator[Tuple[str, Element]]:
-    """Network security config files that a build uses. When the manifests name one, only those files
-    (and their `_debug` variants) count; templates nobody references are noted, not reported."""
-    names = _nsc_names(ctx)
-    for path, root in _res_xml(ctx, "network-security-config"):
-        if names:
-            stem = path.rsplit("/", 1)[-1][:-4]
-            if stem not in names and not (stem.endswith("_debug") and stem[:-6] in names):
-                ctx.note_unknown(f"{path} is a network security config no manifest references; not evaluated.")
-                continue
-        yield path, root
 
 
 # ---------------------------------------------------------------------------- network
@@ -376,7 +351,7 @@ def _hidden_okhttp_factory(ctx: Context) -> Optional[str]:
 
 @detector("android_pinning_missing")
 def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    is_flutter = flutter.is_flutter(ctx)
+    is_flutter = dart_project.is_flutter(ctx)
     is_rn = not is_flutter and rn_expo.is_rn_app(ctx)
     if is_rn and rn_expo.pinning_call(ctx):
         return                     # react-native-ssl-public-key-pinning or react-native-ssl-pinning is called
@@ -397,10 +372,10 @@ def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
     if not is_flutter and not is_rn and any(f.rsplit("/", 1)[-1] == "package.json" for f in ctx.project.files):
         ctx.note_unknown("Pinning check skipped: React Native code may pin outside the Android sources.")
         return
-    if is_flutter and flutter.dart_pinning_evidence(ctx):
+    if is_flutter and dart_project.dart_pinning_evidence(ctx):
         return
     if _has_pinning_evidence(ctx):
-        if is_flutter and not flutter.uses_native_http(ctx):
+        if is_flutter and not dart_project.uses_native_http(ctx):
             ctx.note_unknown("Android pinning is configured natively, but Flutter's Dart HttpClient has its own "
                              "TLS stack and ignores it; confirm the Dart side pins too.")
         return

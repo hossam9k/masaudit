@@ -7,7 +7,7 @@
     python3 scripts/benchmark_compare.py summary OUT               # findings per tool and app, shipping code only
     python3 scripts/benchmark_compare.py sample OUT N [--seed S]   # N random findings per tool, to judge by hand
 
-`--round 2` to `6` (before the subcommand) uses a later set of apps. `--buckets fix` (after `summary` or
+`--round 2` to `7` (before the subcommand) uses a later set of apps. `--buckets fix` (after `summary` or
 `sample`) keeps only masaudit's fix lists (*Fix before release*, *Fix soon*); `--buckets soft` only its *Check by
 hand* and *Hardening checklist* findings (0.6.5 and later). The default counts both, as rounds 1-3 did.
 `sample --where app` or `--where ci` draws only from app code or only from `.github/` workflows.
@@ -169,7 +169,30 @@ mifos-wallet         openMF/mobile-wallet                   aadd0616dadc305166d3
 droidkaigi           DroidKaigi/conference-app-2025         07b46e6585ea6bdafe8a52142d1dd456fddda387 .                          kmp           content
 """
 
-ROUNDS = {"1": APPS_TEXT, "2": APPS2_TEXT, "3": APPS3_TEXT, "4": APPS4_TEXT, "5": APPS5_TEXT, "6": APPS6_TEXT}
+# Round 7: 18 more apps, picked by what they do, before masaudit had scanned any of them, once every fix from round 6
+# was written.
+APPS7_TEXT = """
+govuk-login-android  govuk-one-login/mobile-android-one-login-app   1b2e5f2e817e95d8bab2a6a8c495e6da978bf802 .                          android       identity
+simple-android       simpledotorg/simple-android                    b667394996ca1783327fd87f78000a849dfac112 .                          android       health
+owncloud-android     owncloud/android                               8b212b6c0d9e05bf974c6e28a4239418b6e99408 .                          android       general
+odk-collect          getodk/collect                                 dce0f30d3a327fd599d92fa624cfc2b56748839b .                          android       enterprise
+unstoppable-android  horizontalsystems/unstoppable-wallet-android   774671825b559171a068d405dc8cb34901e40ab5 .                          android       banking
+jerboa               LemmyNet/jerboa                                db3392d9fda233c87c1516aeb1dfd05c4565b012 .                          android       social
+govuk-login-ios      govuk-one-login/mobile-ios-one-login-app       5b39e01faf513033d51493d80f0f639461dea897 .                          ios           identity
+hedvig-ios           HedvigInsurance/ugglan                         d51abb0ecb3b2d629c741eddacc7da0c9b0b38f6 .                          ios           banking
+trio                 nightscout/Trio                                3491b2b12894cabc5701f9b036be00e25c685485 .                          ios           health
+swiftfin             jellyfin/Swiftfin                              72e40d77edae0883d73644e1b44e57bb30d40e4f .                          ios           content
+io-app               pagopa/io-app                                  0de74864bb96faed3397783773aa19aa242d3c02 .                          react-native  identity
+alby-go              getAlby/go                                     4e1ff455313d99978e085ec196dc29750d1a10b5 .                          react-native  banking
+berty                berty/berty                                    dca0313b4bdfe6fe8e0de3994717cafc28e51009 js                         react-native  social
+invoiceninja         invoiceninja/admin-portal                      64d3c89b330b8eed3a4e48c6c29cefeb994ccf69 .                          flutter       enterprise
+gitjournal           GitJournal/GitJournal                          c8a67e098db06335762f822d7733c330f4bd0d6b .                          flutter       general
+hacki                Livinglist/Hacki                               c9346d9c58853444585f3e0cac79dad3b48039b8 .                          flutter       content
+phoenix              ACINQ/phoenix                                  a4b4df3876564cf77e0db886f8f340533b52f181 .                          kmp           banking
+twine                msasikanth/twine                               a7fcb7ce22e7c6fd112e3f04b68e5e8057cdb260 .                          kmp           content
+"""
+
+ROUNDS = {"1": APPS_TEXT, "2": APPS2_TEXT, "3": APPS3_TEXT, "4": APPS4_TEXT, "5": APPS5_TEXT, "6": APPS6_TEXT, "7": APPS7_TEXT}
 _ROUND = ["1"]                                   # the round in use, set from --round
 
 TOOLS = ("masaudit", "mobsfscan", "semgrep", "rnsec")

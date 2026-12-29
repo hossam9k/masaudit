@@ -19,19 +19,15 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
-from masaudit.detectors.reactnative import as_list, call_args, imports, in_dev, js_files, package_deps
+from masaudit.detectors.reactnative import (
+    as_list, call_args, dotfiles, imports, in_dev, js_files, package_deps, package_dirs,
+)
+from masaudit.detectors.secret_formats import secret_entry, secret_name, words
 from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match, text_memo
 
 # ---------------------------------------------------------------------------- names
-
-_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
-
-
-def words(name: str) -> List[str]:
-    """`accessToken`, `ACCESS_TOKEN`, `@auth-token` -> ['access', 'token']."""
-    return [w.lower() for w in _WORD.findall(name[:200])]
 
 
 # ---------------------------------------------------------------------------- RN-001: what a stored key holds
@@ -451,63 +447,8 @@ def plain_token_storage(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 # ---------------------------------------------------------------------------- RN-002: names and values
 
-# Names that say the value is a secret wherever it appears.
-_SECRET_NAME_WORDS = {"secret", "secrets", "password", "passwd", "passphrase", "pwd"}
-_SECRET_NAME_PAIRS = {("private", "key"), ("service", "role"), ("service", "account"), ("master", "key"),
-                      ("signing", "key"), ("access", "secret")}
-# Names that mark a public identifier or a setting, not a secret.
-_PUBLIC_NAME_WORDS = {"public", "publishable", "pub", "anon", "anonymous", "dsn", "url", "uri", "host", "hostname",
-                      "endpoint", "domain", "env", "environment", "name", "version", "min", "max", "length",
-                      "policy", "regex", "pattern", "reset", "field", "label", "hint", "placeholder", "enabled",
-                      "required", "path", "file", "dir", "header", "id", "site", "measurement", "example", "sample"}
 # Names that may hold a secret: report them only when the value has a known secret format.
 _MAYBE_SECRET_WORDS = {"token", "key", "auth", "apikey", "credential", "credentials"}
-
-# Known formats of restricted or server-only credentials (book §15.2). Public ones are left out on purpose:
-# Google `AIza…` keys (Firebase and Maps keys ship by design, XPL-002), Stripe `pk_…`, Sentry DSNs, Mapbox `pk.…`.
-KNOWN_SECRET = re.compile(
-    r"^(?:[sr]k_live_[0-9A-Za-z]{16,}|sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
-    r"|(?:sandbox-)?sq0cs[pb]-[0-9A-Za-z_\-]{20,}"
-    r"|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_\-]{20,}"
-    r"|sntry[su]_[A-Za-z0-9+/=_\-]{20,}|npm_[A-Za-z0-9]{36}|SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"
-    r"|shp(?:at|ss|ca)_[a-fA-F0-9]{32}|-----BEGIN [A-Z ]*PRIVATE KEY-----.*)$"
-)
-_PLACEHOLDER = re.compile(r"(?i)^(?:your|my|fake|dummy|test|mock|sample|example|changeme|change_me|replace|todo|"
-                          r"insert|placeholder|xxx|none|null|undefined|redacted|secret$|password$|<)|example|xxxx")
-
-
-def looks_secret(value: str) -> bool:
-    """A value that could be a real credential: not empty, a placeholder, a word, a number, or a URL."""
-    v = value.strip().strip("'\"")
-    if KNOWN_SECRET.match(v):
-        return True
-    if len(v) < 8 or len(v) > 4000 or any(s in v for s in ("${", "$(", "{{", "%(", "<", " ")):
-        return False
-    if _PLACEHOLDER.search(v) or re.search(r"(.)\1{7,}", v):
-        return False
-    if re.fullmatch(r"[A-Za-z_.\-]+", v) or re.fullmatch(r"[\d.]+", v):
-        return False                    # a word, a key name, or a number
-    if "://" in v or v.startswith(("/", "./", "~")):
-        return False
-    return True
-
-
-def secret_name(name: str) -> bool:
-    ws = words(name)
-    if ws[:2] == ["expo", "public"]:
-        ws = ws[2:]
-    s = set(ws)
-    if not ws or s & _PUBLIC_NAME_WORDS:
-        return False
-    return bool(s & _SECRET_NAME_WORDS) or any((a, b) in _SECRET_NAME_PAIRS for a, b in zip(ws, ws[1:]))
-
-
-def secret_entry(name: str, value: str) -> bool:
-    """A name-value pair from configuration that holds a real secret."""
-    v = value.strip().strip("'\"")
-    if KNOWN_SECRET.match(v):
-        return True
-    return secret_name(name) and looks_secret(v)
 
 
 # ---------------------------------------------------------------------------- RN-002 detector
@@ -536,30 +477,6 @@ def _env_value(raw: str) -> str:
         end = v.find(v[0], 1)
         return v[1:end] if end > 0 else v[1:]
     return re.split(r"[ \t]+#", v, maxsplit=1)[0].strip()
-
-
-def package_dirs(ctx: Context) -> List[str]:
-    """Folders of the project's package.json files (outside tests), plus the scan root."""
-    def build() -> List[str]:
-        dirs = {""}
-        for p in ctx.files(name="package.json"):
-            if scope_of(p) != "test":
-                dirs.add(p.rsplit("/", 1)[0] if "/" in p else "")
-        return sorted(dirs)
-    return ctx.memo("rn:package-dirs", build)
-
-
-def dotfiles(ctx: Context, dir_: str, pattern: re.Pattern[str]) -> List[str]:
-    """Dotfiles (`.env`, `.env.production`, `.npmrc`) directly in one project folder, from the walked files."""
-    def build() -> Dict[str, List[str]]:
-        by_dir: Dict[str, List[str]] = {}
-        for f in ctx.project.files:
-            folder, _, base = f.rpartition("/")
-            if base.startswith("."):
-                by_dir.setdefault(folder, []).append(f)
-        return by_dir
-    in_dir = ctx.memo("rn:dotfiles", build).get(dir_, [])
-    return sorted(f for f in in_dir if pattern.match(f.rpartition("/")[2]))
 
 
 _MAX_JSON_HITS = 50

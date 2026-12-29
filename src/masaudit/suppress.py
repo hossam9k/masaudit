@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Suppressions: inline `masaudit:ignore RULE-ID reason` comments and a baseline file.
 
-Inline: put the comment on the line of the hit or the line above, in any comment syntax
-(`//`, `#`, `<!-- -->`, `/* */`). A reason is required; without one the comment is ignored
+Inline: put the comment on the line of the hit, or alone on the line above, in any comment syntax
+(`//`, `#`, `<!-- -->`, `/* */`). A comment after code covers only its own line. A reason is required; without one the comment is ignored
 and the report says so.
 
 Baseline: a JSON file of finding fingerprints that were accepted at some point, each with an optional
@@ -13,14 +13,16 @@ toward --fail-on. Entries that match no finding any more, or that expired, are r
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from masaudit import safety
-from masaudit.model import Finding
+from masaudit.model import FINGERPRINT_SCHEMA, SEVERITIES, Finding
 
 _INLINE = re.compile(r"masaudit:ignore[ \t]+(?P<ids>[A-Za-z]+-[A-Za-z0-9-]+(?:[ \t]*,[ \t]*[A-Za-z]+-[A-Za-z0-9-]+)*)"
                      r"(?P<reason>[^\r\n]*)")
@@ -30,14 +32,16 @@ _TRAILER = re.compile(r"\s*(?:-->|\*/|\*\)|%>|#>|--)\s*$")
 # 2: a finding on a second identical line has its own fingerprint (Finding.occurrence). A schema 1 file,
 # written before that, still covers every identical line, so an upgrade doesn't turn accepted findings new.
 # 3: an entry may have a `reason` (shown wherever the finding is listed as accepted) and an `expires` date
-# (after it, the finding counts again). Schemas 1 and 2 are still read.
-BASELINE_SCHEMA = 3
+# (after it, the finding counts again).
+# 4: a line whose secret is masked, or that is too long to show whole, has a fingerprint that changes when the hidden
+# part does, so a new secret in the same place isn't accepted. Schemas 1 to 3 are still read, with their fingerprints.
+BASELINE_SCHEMA = FINGERPRINT_SCHEMA
 
 
 class BaselineSet(set):
-    """The fingerprints of a baseline file; `legacy` when it predates per-occurrence fingerprints, and
+    """The fingerprints of a baseline file, the `schema` that says how they were made, and
     `entries` (fingerprint -> entry) with each entry's rule, path, line, and optional reason and expires."""
-    legacy = False
+    schema = BASELINE_SCHEMA
     entries: Dict[str, dict] = {}
 
 
@@ -69,6 +73,24 @@ def parse_line(line: str) -> List[Tuple[str, str]]:
     return out
 
 
+_OPENER = re.compile(r"//|#|<!--|/\*")
+# A line that starts as a comment (or goes on with one: `* `), and one that ends it before some code.
+_COMMENT_LINE = re.compile(r"\s*(?:\{\s*)?(?:" + _OPENER.pattern + r"|\*|--|;|%|masaudit:ignore)")
+_CODE_AFTER = re.compile(r"(?:\*/|-->|#>|\*\))\s*[^\s}]")
+
+
+def _in_comment(line: str) -> bool:
+    """The directive on this line follows a comment opener that isn't inside a double-quoted string."""
+    at = line.find("masaudit:ignore")
+    line = line.replace("'\"'", "   ")        # a quote character isn't the start of a string
+    return any(len(re.findall(r'(?<!\\)"', line[:m.start()])) % 2 == 0
+               for m in itertools.islice(_OPENER.finditer(line, 0, at), 50)) or bool(_COMMENT_LINE.match(line))
+
+
+def _only_comment(line: str) -> bool:
+    return bool(_COMMENT_LINE.match(line)) and not _CODE_AFTER.search(line)
+
+
 def apply_inline(findings: List[Finding], root: str) -> List[str]:
     """Mark findings suppressed by an inline comment. Returns notes for the report."""
     notes: List[str] = []
@@ -86,7 +108,19 @@ def apply_inline(findings: List[Finding], root: str) -> List[str]:
         for lineno in (f.location.line, f.location.line - 1):
             if not 1 <= lineno <= len(lines):
                 continue
-            for rule_id, reason in parse_line(lines[lineno - 1]):
+            text_line = lines[lineno - 1]
+            covers = _in_comment if lineno == f.location.line else _only_comment
+            if "masaudit:ignore" not in text_line:
+                continue
+            if not covers(text_line):
+                if any(rule_id == f.rule.id.upper() for rule_id, _reason in parse_line(text_line)):
+                    note = (f"Ignored `masaudit:ignore {f.rule.id}` at {path}:{lineno}: "
+                            + ("it isn't in a comment." if lineno == f.location.line else
+                               "after code, it covers only its own line. Put it alone on the line above the finding."))
+                    if note not in notes:
+                        notes.append(note)
+                continue
+            for rule_id, reason in parse_line(text_line):
                 if rule_id != f.rule.id.upper():
                     continue
                 if not reason:
@@ -130,7 +164,7 @@ class BaselineOutcome:
         if self.stale:
             n = len(self.stale)
             out.append(f"{n} {'entry' if n == 1 else 'entries'} in {name} no longer match a finding (fixed, moved, "
-                       "or excluded). Run masaudit with --update-baseline to remove "
+                       "or excluded). Run masaudit with --prune-baseline to remove "
                        f"{'it' if n == 1 else 'them'}.")
         return out
 
@@ -187,20 +221,20 @@ def load_baseline(path: str) -> "BaselineSet":
     out = BaselineSet(str(k) for k in data["findings"])
     out.entries = {str(k): _entry(str(k), v, name) for k, v in data["findings"].items()}
     schema = data.get("schema_version")
-    out.legacy = not isinstance(schema, int) or schema < 2
+    out.schema = schema if isinstance(schema, int) and not isinstance(schema, bool) else 1
     return out
 
 
 def apply(findings: Iterable[Finding], baseline: Set[str], today: Optional[str] = None) -> BaselineOutcome:
     """Mark open findings the baseline accepts as baselined, unless their entry expired before `today`
     (an ISO date). Every entry that no finding matches, whatever its status, is stale."""
-    legacy = getattr(baseline, "legacy", False)
+    schema = getattr(baseline, "schema", BASELINE_SCHEMA)
     entries: Dict[str, dict] = getattr(baseline, "entries", {}) or {fp: {"fingerprint": fp} for fp in baseline}
     outcome = BaselineOutcome()
     seen: Set[str] = set()
     expired: Set[str] = set()
     for f in findings:
-        fp = f.fingerprint(legacy=legacy)
+        fp = f.fingerprint(schema)
         if fp not in baseline:
             continue
         seen.add(fp)
@@ -221,13 +255,29 @@ def apply_baseline(findings: Iterable[Finding], fingerprints: Set[str], today: O
     return apply(findings, fingerprints, today).matched
 
 
+@dataclass
+class BaselineChange:
+    """What writing a baseline did to it."""
+    kept: int = 0
+    removed: int = 0
+    added: List[Finding] = field(default_factory=list)
+
+    def line(self, name: str) -> str:
+        by = Counter(f.effective_severity for f in self.added)
+        levels = ", ".join(f"{by[s]} {s}" for s in SEVERITIES if by[s])
+        return (f"{name}: accepted {len(self.added)} new {'finding' if len(self.added) == 1 else 'findings'}"
+                f"{f' ({levels})' if levels else ''}, kept {self.kept}, removed {self.removed}.")
+
+
 def write_baseline(path: str, findings: Iterable[Finding], root: Optional[str] = None,
-                   previous: Optional[Set[str]] = None, reason: str = "", expires: str = "") -> int:
-    """Record every finding that isn't suppressed inline. Returns how many were written. An entry the
-    `previous` baseline had keeps its reason and expires date, so hand-written reasons survive a refresh;
-    a new entry gets `reason` and `expires`, when given."""
+                   previous: Optional[Set[str]] = None, reason: str = "", expires: str = "",
+                   prune: bool = False) -> BaselineChange:
+    """Record every finding that isn't suppressed inline; with `prune`, only those already in `previous`, so nothing
+    new is accepted. An entry the `previous` baseline had keeps its reason and expires date, so hand-written reasons
+    survive a refresh; a new entry gets `reason` and `expires`, when given."""
     old: Dict[str, dict] = getattr(previous, "entries", {}) if previous is not None else {}
-    legacy = getattr(previous, "legacy", False)
+    schema = getattr(previous, "schema", BASELINE_SCHEMA)
+    change, matched = BaselineChange(), set()
     reason = safety.mask(re.sub(r"\s+", " ", safety.clean_text(reason)).strip())[:MAX_REASON]
     if expires and not (_DATE.match(expires) and _valid_date(expires)):
         raise BaselineError(f"--baseline-expires must be a date like 2027-01-31, not {expires[:40]!r}")
@@ -236,10 +286,16 @@ def write_baseline(path: str, findings: Iterable[Finding], root: Optional[str] =
         if f.status == "suppressed":
             continue
         entry = {"rule": f.rule.id, "path": f.location.path, "line": f.location.line}
-        before = old.get(f.fingerprint(legacy=legacy)) or old.get(f.fingerprint())
+        known = f.fingerprint(schema)
+        before = old.get(known)
+        if before is None and prune:
+            continue
         if before is not None:
+            matched.add(known)
+            change.kept += 1
             entry.update({k: before[k] for k in ("reason", "expires") if k in before})
         else:
+            change.added.append(f)
             if reason:
                 entry["reason"] = reason
             if expires:
@@ -251,4 +307,5 @@ def write_baseline(path: str, findings: Iterable[Finding], root: Optional[str] =
     os.makedirs(directory, exist_ok=True)
     safety.write_text(path, json.dumps(data, indent=2, sort_keys=False, ensure_ascii=False) + "\n", root,
                       newline=None)
-    return len(entries)
+    change.removed = len(set(old) - matched)
+    return change

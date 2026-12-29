@@ -6,6 +6,7 @@
     fail_on = high
     fail_on_incomplete = true
     exclude = vendor/*, third_party/**
+    baseline = .masaudit-baseline.json
 
 Precedence is CLI > config > prompt > default. Unknown sections or keys are an error, so a
 typo never silently changes what gets checked.
@@ -23,7 +24,7 @@ from masaudit import profile, safety
 
 FILE_NAME = ".masaudit.ini"
 SECTION = "masaudit"
-KEYS = ("app_type", "app_type_reviewed", "fail_on", "fail_on_incomplete", "exclude")
+KEYS = ("app_type", "app_type_reviewed", "fail_on", "fail_on_incomplete", "exclude", "baseline")
 FAIL_ON = ("critical", "high", "medium", "low")
 
 
@@ -37,9 +38,9 @@ def path_for(root: str) -> str:
 
 def load(root: str) -> Dict[str, object]:
     """Return {"app_type": str|None, "app_type_reviewed": [types], "fail_on": str|None,
-    "fail_on_incomplete": bool, "exclude": [globs]}."""
+    "fail_on_incomplete": bool, "exclude": [globs], "baseline": path under the root or None}."""
     out: Dict[str, object] = {"app_type": None, "app_type_reviewed": [], "fail_on": None,
-                              "fail_on_incomplete": False, "exclude": []}
+                              "fail_on_incomplete": False, "exclude": [], "baseline": None}
     path = path_for(root)
     if not os.path.lexists(path):
         return out
@@ -87,7 +88,24 @@ def load(root: str) -> Dict[str, object]:
                               f"not '{sec['fail_on_incomplete'].strip()}'") from None
     if sec.get("exclude", "").strip():
         out["exclude"] = split_globs(sec["exclude"])
+    if sec.get("baseline", "").strip():
+        # Relative to this file. The scanned repository wrote it, so it can't name a file outside the repository.
+        full = os.path.join(root, sec["baseline"].strip().replace("\\", "/"))
+        if not safety.is_within(root, full):
+            raise ConfigError(f"{FILE_NAME}: baseline must be a file inside the scanned folder")
+        out["baseline"] = full
     return out
+
+
+def nested(root: str, files: Sequence[str]) -> List[str]:
+    """Config files in folders below the scan root, which this scan doesn't read."""
+    folders = set()
+    for f in files:
+        folder = f.rpartition("/")[0]
+        while folder and folder not in folders:
+            folders.add(folder)
+            folder = folder.rpartition("/")[0]
+    return sorted(f"{d}/{FILE_NAME}" for d in folders if os.path.lexists(os.path.join(root, d, FILE_NAME)))
 
 
 def split_globs(value: str) -> List[str]:

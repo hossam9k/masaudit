@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import bisect
 import re
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
@@ -11,12 +10,13 @@ from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from masaudit.context import Context, Hit, detector
 from masaudit.detectors import rn_expo
 from masaudit.detectors.android_code import (
-    BUILD_FILES, _TYPED_TEXT, _args, _function_at, _is_import, _match, _sites, _xml,
+    BUILD_FILES, _TYPED_TEXT, _args, _function_at, _is_import, _sites, _xml,
 )
 from masaudit.detectors.android_modules import _module_kinds, _module_of, _module_scopes, _scope, _source_set
 from masaudit.detectors.android_project import (
     _ack, _code_files, _code_files_any, _hit, _managed_expo, _manifests, _release_path, _sdk_value,
 )
+from masaudit.detectors.storage_code import _is_prefs_editor
 from masaudit.model import Rule
 from masaudit.parsers import gradle, manifest, xmlsafe
 from masaudit.parsers.xmlsafe import Element
@@ -373,9 +373,6 @@ _DATASTORE_KEY = re.compile(
 )
 # A file that encrypts (Tink, a Cipher, or an encryptor) is assumed to store ciphertext.
 _ENCRYPTS = re.compile(r"(?i)encrypt|\baead\b|\bcipher\b|tink")
-_EDIT_BLOCK = re.compile(r"\bedit\s*(?:\([^(){}]*\))?\s*\{")
-_BUNDLE_RECEIVER = re.compile(r"^(?:outState|savedInstanceState|arguments|args|bundle|extras|result|intent|data|b|"
-                              r"options|values|contentValues|cv|state|out)$", re.IGNORECASE)
 
 
 def _key_name(code: str, arg: str) -> str:
@@ -390,127 +387,6 @@ def _key_name(code: str, arg: str) -> str:
     found = name_index(code, r"\s*(?::\s*String)?\s*=\s*\"([^\"\n]*)\"").get(name)
     return name + " " + (found.group(2) if found else "")
 
-
-class _Statements:
-    """Where _is_prefs_editor's statement starts, for many offsets in one text. Walking back to the last
-    `;`, `{`, or `}` and over the lines of a chain, and copying the text before each line to strip it, cost
-    a pass over the file per call; this indexes the same facts once."""
-
-    def __init__(self, blank: str):
-        self.marks = [m.start() for m in re.finditer(r"[;{}]", blank)]
-        self.newlines = [m.start() for m in re.finditer(r"\n", blank)]
-        # For newline k: the last non-whitespace character before it ends with `.`, `(`, or `,` (the
-        # walk's `blank[:nl].rstrip().endswith(...)`), and the walk passes it from the line below.
-        self.prev_ends: List[bool] = []
-        self.passes: List[bool] = []
-        last = ""
-        for k, nl in enumerate(self.newlines):
-            seg = blank[(self.newlines[k - 1] if k else 0):nl].rstrip()
-            if seg:
-                last = seg[-1]
-            self.prev_ends.append(last in (".", "(", ","))
-            line_end = self.newlines[k + 1] if k + 1 < len(self.newlines) else len(blank)
-            self.passes.append(blank[nl:line_end].lstrip().startswith(".") or self.prev_ends[k])
-        # For newline k: the last newline at or before it that the walk stops at, or -1.
-        self.stop: List[int] = []
-        for k, passes in enumerate(self.passes):
-            self.stop.append(self.stop[k - 1] if passes and k else (-1 if passes else k))
-
-    def start(self, blank: str, idx: int) -> int:
-        k = bisect.bisect_left(self.marks, idx) - 1
-        stmt_start = self.marks[k] if k >= 0 else -1
-        k = bisect.bisect_left(self.newlines, idx) - 1             # the newline before idx
-        if k < 0 or self.newlines[k] <= stmt_start:
-            return stmt_start
-        nl = self.newlines[k]
-        if not (blank[nl:idx].lstrip().startswith(".") or self.prev_ends[k]):
-            return max(stmt_start, nl)
-        k = self.stop[k - 1] if k else -1                           # walk on over whole lines
-        return max(stmt_start, self.newlines[k]) if k >= 0 else stmt_start
-
-
-# Recent texts _is_prefs_editor was asked about: [text, _Statements once asked twice].
-_STATEMENTS: List[list] = []
-
-
-def _statement_start(blank: str, idx: int) -> int:
-    """The offset before the statement holding the `.putString(` at idx (see _is_prefs_editor)."""
-    if 0 <= idx <= len(blank):
-        for entry in _STATEMENTS:
-            if entry[0] is blank:
-                if entry[1] is None:
-                    entry[1] = _Statements(blank)
-                return entry[1].start(blank, idx)
-        _STATEMENTS.insert(0, [blank, None])
-        del _STATEMENTS[4:]
-    stmt_start = max(blank.rfind(";", 0, idx), blank.rfind("{", 0, idx), blank.rfind("}", 0, idx))
-    j = idx
-    while True:          # walk back over a chain split across lines (`prefs.edit()\n  .putString(`)
-        nl = blank.rfind("\n", 0, j)
-        if nl == -1 or nl <= stmt_start:
-            break
-        prev = blank[:nl].rstrip()
-        if blank[nl:j].lstrip().startswith(".") or prev.endswith((".", "(", ",")):
-            j = nl
-            continue
-        stmt_start = max(stmt_start, nl)
-        break
-    return stmt_start
-
-
-# A character no receiver expression's tail (`name`, `name!!`, `name?.`, whitespace) can contain.
-_HARD = re.compile(r"[^\w\s?.!]")
-
-
-def _chain_facts(blank: str, start: int, idx: int) -> Tuple[bool, str, bool]:
-    """For the call chain blank[start:idx] before a `.putString(`: (it calls `.edit()`, the receiver's name,
-    the chain is empty or `this`/`it` once a trailing `?.` is dropped). A chain of thousands of
-    continuation lines made each of these a pass over the whole chain per call. For a long chain they
-    are read from its tail after the last character no receiver can contain (so the receiver and the
-    dropped `?.` lie after it, and the chain isn't empty), and `.edit()` from the file's matches (the
-    pattern has no anchors, and two matches can't overlap)."""
-    if idx - start > 4096:
-        hard = next((j for j in range(idx - 1, idx - 4097, -1) if _HARD.match(blank, j)), None)
-        if hard is not None:
-            edits = text_memo(blank, ("edit_calls",), lambda: [
-                (e.start(), e.end()) for e in re.finditer(r"\.\s*edit\s*\(\s*\)", blank)])
-            k = bisect.bisect_left(edits, (start, -1))
-            tail = re.sub(r"\s*\??\s*\.\s*$", "", blank[hard:idx])
-            recv = re.search(r"(\w+)\s*(?:!!)?\s*$", tail)
-            return k < len(edits) and edits[k][1] <= idx, recv.group(1) if recv else "", False
-    chain = blank[start:idx]
-    has_edit = bool(re.search(r"\.\s*edit\s*\(\s*\)", chain))
-    chain = re.sub(r"\s*\??\s*\.\s*$", "", chain)
-    recv = re.search(r"(\w+)\s*(?:!!)?\s*$", chain)
-    return has_edit, recv.group(1) if recv else "", not chain.strip() or chain.strip() in ("this", "it")
-
-
-def _is_prefs_editor(blank: str, idx: int) -> bool:
-    """Is the `.putString(` at idx called on a SharedPreferences.Editor (not a Bundle or an Intent)?"""
-    stmt_start = _statement_start(blank, idx)
-    has_edit, name, bare = _chain_facts(blank, stmt_start + 1, idx)
-    if has_edit:
-        return True
-    if name and _BUNDLE_RECEIVER.match(name):
-        return False
-    paren = blank.find("(", idx)
-    if paren < 0:
-        return False
-    close = _match(blank, paren, "(", ")")
-    if re.match(r"\s*\.\s*(?:apply|commit)\s*\(\s*\)", blank[close + 1:close + 80]):
-        return True
-    if name:
-        decl = text_memo(blank, ("editor", name), lambda: re.search(
-            r"(?:\bEditor\s+" + re.escape(name) + r"\b|\b" + re.escape(name) +
-            r"\s*(?::\s*(?:SharedPreferences\.)?Editor\??)?\s*=\s*[\w.()?!\s]*\.edit\s*\(\s*\))", blank))
-        if decl:
-            return True
-    if bare:
-        for m in _EDIT_BLOCK.finditer(blank, max(0, idx - 3000), idx):
-            if _match(blank, m.end() - 1, "{", "}") > idx:
-                prefix = blank[max(0, m.start() - 120):m.start()]
-                return not re.search(r"\b(?:Bundle|Intent|ContentValues)\s*\(", prefix)
-    return False
 
 
 def _plain_value(code: str, blank: str, open_paren: int) -> bool:

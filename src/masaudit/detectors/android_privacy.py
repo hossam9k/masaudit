@@ -10,7 +10,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from masaudit.context import Context, Hit, detector
 from masaudit.detect import scope_of
-from masaudit.detectors import flutter, rn_expo
+from masaudit.detectors import dart_project, rn_expo
 from masaudit.detectors.android_code import _camel, _function_at, _is_import, _match, _sites
 from masaudit.detectors.android_modules import _module_kinds, _module_of, _scope
 from masaudit.detectors.android_project import (
@@ -229,7 +229,7 @@ def no_screenshot_protection(ctx: Context, rule: Rule) -> Iterable[Hit]:
                    "library that sets FLAG_SECURE), so screenshots, screen recording and the recents thumbnail can "
                    "capture balances, card numbers or one-time codes.")
         return
-    outside = flutter.outside_packages(ctx)
+    outside = dart_project.outside_packages(ctx)
     if outside:
         ctx.note_unknown("No FLAG_SECURE was found, but local Flutter packages outside the scanned folder ("
                          + ", ".join(outside[:5]) + ") weren't scanned and may set it. Scan the repository root "

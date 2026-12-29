@@ -155,7 +155,7 @@ def plan(root: str, findings: List[Finding]) -> FixPlan:
     result = FixPlan()
     manifests: Dict[str, str] = {}
     for f in findings:
-        if f.rule.id not in SAFE_FIX_RULES or not f.rule.safe_fix or f.status == "suppressed":
+        if f.rule.id not in SAFE_FIX_RULES or not f.rule.safe_fix or f.status != "open":
             continue
         path = f.location.path
         where = f"{path}:{f.location.line}" if f.location.line else path

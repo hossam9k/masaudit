@@ -113,7 +113,7 @@ def _rule_findings(ctx: Context, rule: Rule) -> Iterator[Finding]:
             rule=rule,
             location=Location(path=h.path, line=h.line,
                               snippet=safety.clean_text(safety.mask_names(h.snippet)),
-                              fingerprint_text=h.snippet),
+                              fingerprint_text=h.snippet, hidden=ctx.hidden_part(h.path, h.line, h.snippet)),
             message=safety.clean_text(h.message),
             scope=_shipped(ctx, h.path, h.scope or (_scope_at(ctx, h.path, h.line) if h.path else "main")),
             acknowledged=h.acknowledged,
@@ -150,7 +150,7 @@ def run(project: Project, rules: List[Rule], profile: Optional[Profile] = None,
             ctx.note_unknown(f"{rule.id} ({rule.title}) stopped because of a bug in masaudit, so this check is "
                              f"incomplete: {project.failed[rule.id]}. Please report it: {REPO_URL}/issues")
     unused.lower(ctx, findings)
-    return _dedupe(findings)
+    return dedupe(findings)
 
 
 # Code that only runs in the IDE's preview pane: a Jetpack Compose function annotated @Preview (or a
@@ -233,7 +233,7 @@ def run_pattern(ctx: Context, rule: Rule) -> Iterable[Hit]:
             yield Hit(path=path, line=line, snippet=ctx.snippet(path, line), message=p.get("message", ""))
 
 
-def _dedupe(findings: List[Finding]) -> List[Finding]:
+def dedupe(findings: List[Finding]) -> List[Finding]:
     seen = set()
     out = []
     for f in findings:

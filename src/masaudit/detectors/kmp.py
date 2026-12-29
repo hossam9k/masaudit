@@ -99,10 +99,10 @@ def _platform_pin_set(ctx: Context) -> bool:
     import datetime
 
     from masaudit.detect import scope_of
-    from masaudit.detectors import android_network
+    from masaudit.detectors.android_project import _nsc_files
 
     today = datetime.date.today()
-    for path, root in android_network._nsc_files(ctx):
+    for path, root in _nsc_files(ctx):
         if scope_of(path) != "main" or path.rsplit("/", 1)[-1].endswith("_debug.xml"):
             continue
         for ps in root.iter("pin-set"):

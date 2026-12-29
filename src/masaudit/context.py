@@ -7,6 +7,7 @@ Detectors import this and the text helpers, never the engine that runs them.
 from __future__ import annotations
 
 import bisect
+import hashlib
 import os
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -192,6 +193,17 @@ class Context:
         if 1 <= line <= len(lines):
             return safety.mask(lines[line - 1])
         return ""
+
+    def hidden_part(self, path: str, line: int, snippet: str) -> str:
+        """What a fingerprint needs to tell two lines apart when their snippets look the same because a secret is
+        masked or the line is cut: 4 hex digits of the raw line's hash. That is enough to notice a change, and too
+        little to confirm a guessed password from a published report."""
+        if safety.MASKED not in snippet and len(snippet) < safety.SNIPPET_MAX:
+            return ""
+        lines = self._lines.get(path) or safety.lines(self.text(path) or "")
+        if not 1 <= line <= len(lines):
+            return ""
+        return hashlib.sha256(lines[line - 1].strip().encode("utf-8", "surrogatepass")).hexdigest()[:4]
 
     def note_unknown(self, message: str) -> None:
         """Record something the scanner couldn't decide. The current rule is then never reported

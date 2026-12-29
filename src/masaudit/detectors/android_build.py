@@ -11,7 +11,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from masaudit import safety
 from masaudit.context import Context, Hit, detector
 from masaudit.detect import scope_of
-from masaudit.detectors import flutter
+from masaudit.detectors import dart_project
 from masaudit.detectors.android_code import BUILD_FILES, CODE_SUFFIXES, _function_at, _is_import, _match, _sites
 from masaudit.detectors.android_modules import (
     _APP_PLUGIN, _TEST_VARIANT, _build_files, _build_types_of, _module_kinds, _module_of, _modules, _scope,
@@ -224,7 +224,7 @@ _R8_SETTING = re.compile(r"\b(?:isMinifyEnabled|minifyEnabled|setMinifyEnabled)\
 def _r8_left_at_default(ctx: Context) -> Iterator[Hit]:
     """An app module whose release build never sets minification: the Android Gradle plugin leaves R8 off.
     Flutter's plugin turns it on by itself, and a convention plugin (build-logic, buildSrc) may set it."""
-    if flutter.is_flutter(ctx):
+    if dart_project.is_flutter(ctx):
         return
     apps = [p for p in ctx.files(*BUILD_FILES) if p.rsplit("/", 1)[-1] in BUILD_FILES
             and scope_of(p) not in ("test", "debug") and _module_kinds(ctx).get(posixpath.dirname(p)) == "app"]
