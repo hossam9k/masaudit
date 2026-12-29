@@ -1,0 +1,10 @@
+plugins { id 'com.android.application' }
+android {
+    buildTypes {
+        release {
+            if (!keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+}

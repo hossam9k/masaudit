@@ -7,17 +7,17 @@ import bisect
 import datetime
 import posixpath
 import re
-from typing import Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Iterable, List, Optional, Set, Tuple
 
 from masaudit import safety
 from masaudit.context import Context, Hit, detector
 from masaudit.detect import scope_of
-from masaudit.detectors import flutter, rn_expo
+from masaudit.detectors import dart_project, rn_expo
 from masaudit.detectors.android_code import _conditions, _function_at, _is_import, _match, _sites
 from masaudit.detectors.android_modules import _module_kinds, _module_of, _source_set
 from masaudit.detectors.android_project import (
-    _ack, _code_files, _code_files_any, _debug_only, _hit, _main_application, _managed_expo, _manifests,
-    _release_path, _res_xml, _sdk_entries, _sdk_value,
+    _ack, _code_files, _code_files_any, _debug_only, _hit, _main_application, _managed_expo, _manifests, _nsc_files,
+    _nsc_names, _release_path, _sdk_entries, _sdk_value,
 )
 from masaudit.model import Rule
 from masaudit.parsers import manifest, xmlsafe
@@ -37,31 +37,6 @@ def _under(el: Element, tag: str) -> bool:
 
 
 # ---------------------------------------------------------------------------- network security config
-
-def _nsc_names(ctx: Context) -> Set[str]:
-    """Names of the network security config files the manifests point at (`@xml/<name>`)."""
-    def compute() -> Set[str]:
-        out: Set[str] = set()
-        for _path, root in _manifests(ctx):
-            for app in manifest.applications(root):
-                ref = (app.get("android:networkSecurityConfig") or "").strip()
-                if ref.startswith("@xml/"):
-                    out.add(ref[5:])
-        return out
-    return ctx.memo("nsc_names", compute)
-
-
-def _nsc_files(ctx: Context) -> Iterator[Tuple[str, Element]]:
-    """Network security config files that a build uses. When the manifests name one, only those files
-    (and their `_debug` variants) count; templates nobody references are noted, not reported."""
-    names = _nsc_names(ctx)
-    for path, root in _res_xml(ctx, "network-security-config"):
-        if names:
-            stem = path.rsplit("/", 1)[-1][:-4]
-            if stem not in names and not (stem.endswith("_debug") and stem[:-6] in names):
-                ctx.note_unknown(f"{path} is a network security config no manifest references; not evaluated.")
-                continue
-        yield path, root
 
 
 # ---------------------------------------------------------------------------- network
@@ -222,6 +197,7 @@ def user_certs(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 _SSL_ERROR = re.compile(r"\bonReceivedSslError\s*\(")
 _PROCEED = re.compile(r"\??\.proceed\s*\(\s*\)")
+_PROCEEDS = re.compile(r"\s*(?::\s*Unit\s*)?=\s*\w+\s*\??\.\s*proceed\s*\(\s*\)")
 _BAD_PROCEED_COND = re.compile(r"getBoolean\(|[Pp]refs?\b|[Pp]references?\b|[Ss]ettings\.|primaryError|SSL_UNTRUSTED"
                                r"|SSL_IDMISMATCH|SSL_EXPIRED|SSL_DATE_INVALID|hasError\(")
 
@@ -231,7 +207,12 @@ def webview_ssl_proceed(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, _code, blank in _code_files(ctx, "onReceivedSslError", "proceed"):
         for m in _sites(_SSL_ERROR.finditer(blank)):
             close = _match(blank, m.end() - 1, "(", ")")
-            brace = blank.find("{", close)
+            direct = _PROCEEDS.match(blank, close + 1)
+            if direct:
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "The WebView continues past a TLS certificate error, so any certificate is accepted.")
+                continue
+            brace = blank.find("{", close, close + 200)
             if brace == -1 or not re.fullmatch(r"\s*(?::\s*Unit\s*)?", blank[close + 1:brace]):
                 continue
             end = _match(blank, brace, "{", "}")
@@ -255,17 +236,73 @@ def webview_ssl_proceed(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 _TRUST_EMPTY = re.compile(r"\bcheckServerTrusted\s*\(")
 _VERIFY = re.compile(r"\bverify\s*\(")
-_LAMBDA_TRUE = re.compile(
+# A call that only writes a log line or a stack trace: `Log.w(`, `Timber.tag("x").e(`, `logger.warn(`, `e.printStackTrace(`.
+_LOG_CALL = re.compile(r"(?:(?:android\s*\.\s*util\s*\.\s*)?(?:Log|Timber|LOG|LOGGER|\w{0,40}[lL]og(?:ger)?|System\s*\.\s*(?:out|err))"
+                       r"\s*\.\s*\w+|println|print|\w{1,40}\s*\??\.\s*printStackTrace)\s*(?=\()")
+_CHAINED = re.compile(r"\s*\??\.\s*\w+\s*(?=\()")
+_SEPARATORS = re.compile(r"[\s;]*")
+_TRY = re.compile(r"try\s*\{")
+_CATCH = re.compile(r"\s*catch\s*\([^(){}]{0,300}\)\s*\{")
+_DELEGATES = re.compile(r"\.\s*checkServerTrusted\s*\(")
+_THROW = re.compile(r"\bthrow\b")
+_LAMBDA_HEAD = re.compile(
     r"(?:\bHostnameVerifier|\bhostnameVerifier|\bsetDefaultHostnameVerifier)\s*(?:\(\s*)?"
-    r"(?:\{\s*\w+\s*(?::\s*\w+\??\s*)?,\s*\w+\s*(?::\s*\w+\??\s*)?->|\(\s*\w+\s*,\s*\w+\s*\)\s*->)\s*true\b"
+    r"(?:(?P<kt>\{)\s*\w+\s*(?::\s*\w+\??\s*)?,\s*\w+\s*(?::\s*\w+\??\s*)?->|\(\s*\w+\s*,\s*\w+\s*\)\s*->)"
 )
+_BLOCK = re.compile(r"\s*\{")
+_TRUE = re.compile(r"\s*true\b")
+_BODY = re.compile(r"\s*(?::\s*(?:Unit|Boolean)\s*)?(?:throws\s+[\w.\s,]{1,200}?)?\s*\{")
+_INSECURE_FACTORY = re.compile(r"\bInsecureTrustManagerFactory\s*\.\s*INSTANCE\b")
 _ALLOW_ALL = re.compile(r"\bALLOW_ALL_HOSTNAME_VERIFIER\b|\bAllowAllHostnameVerifier\b|\bNoopHostnameVerifier\b")
 _GET_INSECURE = re.compile(r"\bSSLCertificateSocketFactory\s*\.\s*getInsecure\s*\(")
 
 
+def _after_logging(blank: str, start: int, end: int) -> int:
+    """The first offset in [start, end) that isn't a logging call, a separator, or a space; `end` when all of it is."""
+    pos = start
+    while True:
+        space = _SEPARATORS.match(blank, pos, end)
+        pos = space.end() if space else pos
+        call = _LOG_CALL.match(blank, pos, end)
+        while call:
+            pos = min(_match(blank, call.end(), "(", ")") + 1, end)
+            call = _CHAINED.match(blank, pos, end)
+            if not call:
+                break
+        else:
+            return pos
+
+
+def _only(blank: str, start: int, end: int, last: str) -> bool:
+    """Logging calls, then nothing but `last` (a pattern)."""
+    return bool(re.compile(last + r"[\s;]*").fullmatch(blank, _after_logging(blank, start, end), end))
+
+
+def _swallows_the_check(blank: str, start: int, end: int) -> bool:
+    """The body is `try { system.checkServerTrusted(...) } catch (…) { log }`: a bad certificate changes nothing. A
+    catch that asks another trust manager, sets a flag, or throws is a real decision."""
+    pos = _after_logging(blank, start, end)
+    head = _TRY.match(blank, pos, end)
+    if not head:
+        return False
+    close = _match(blank, head.end() - 1, "{", "}")
+    if not _DELEGATES.search(blank, head.end(), close) or _THROW.search(blank, head.end(), close):
+        return False
+    caught, pos = False, close + 1
+    while True:
+        clause = _CATCH.match(blank, pos, end)
+        if not clause:
+            return caught and _only(blank, pos, end, r"(?:return)?")
+        close = _match(blank, clause.end() - 1, "{", "}")
+        if not _only(blank, clause.end(), close, r"(?:return)?"):
+            return False
+        caught, pos = True, close + 1
+
+
 @detector("android_trust_all")
 def trust_all(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    gate = ("checkServerTrusted", "HostnameVerifier", "hostnameVerifier", "SSLSession", "getInsecure")
+    gate = ("checkServerTrusted", "HostnameVerifier", "hostnameVerifier", "SSLSession", "getInsecure",
+            "InsecureTrustManagerFactory")
     for path, _code, blank in _code_files_any(ctx, gate):
         if not any(n in blank for n in gate):
             continue
@@ -276,17 +313,42 @@ def trust_all(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 line = ctx.line_of(blank, m.start())
                 yield _hit(ctx, path, line,
                            "checkServerTrusted() is empty, so this TrustManager accepts every certificate.")
+                continue
+            body = _BODY.match(blank, close + 1)
+            if body is None:
+                continue
+            end = _match(blank, body.end() - 1, "{", "}")
+            if _only(blank, body.end(), end, r"(?:return)?"):
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "checkServerTrusted() only writes a log line, so this TrustManager accepts every certificate.")
+            elif _swallows_the_check(blank, body.end(), end):
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "checkServerTrusted() catches the certificate error and carries on, so this TrustManager "
+                           "accepts every certificate.")
         for m in _sites(_VERIFY.finditer(blank)):
             close = _match(blank, m.end() - 1, "(", ")")
             if "SSLSession" not in blank[m.end():close]:
                 continue
             rest = blank[close + 1:close + 200]
-            if re.match(r"\s*(?::\s*Boolean\s*)?(?:=\s*true\b|\{\s*return\s+true\s*;?\s*\})", rest):
+            body = _BODY.match(blank, close + 1)
+            if re.match(r"\s*(?::\s*Boolean\s*)?=\s*true\b", rest) or body and _only(
+                    blank, body.end(), _match(blank, body.end() - 1, "{", "}"), r"return\s+true"):
                 line = ctx.line_of(blank, m.start())
                 yield _hit(ctx, path, line, "This HostnameVerifier returns true for every host name.")
-        for m in _LAMBDA_TRUE.finditer(blank):
-            line = ctx.line_of(blank, m.start())
-            yield _hit(ctx, path, line, "This HostnameVerifier returns true for every host name.")
+        for m in _LAMBDA_HEAD.finditer(blank):
+            start, end, last = m.end(), 0, r"true"
+            block = None if m.group("kt") else _BLOCK.match(blank, m.end())
+            if m.group("kt"):
+                end = _match(blank, m.start("kt"), "{", "}")
+            elif block:
+                start, end, last = block.end(), _match(blank, block.end() - 1, "{", "}"), r"return\s+true"
+            if _only(blank, start, end, last) if end else _TRUE.match(blank, start):
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "This HostnameVerifier returns true for every host name.")
+        for m in _INSECURE_FACTORY.finditer(blank):
+            if not _is_import(blank, m.start()):
+                yield _hit(ctx, path, ctx.line_of(blank, m.start()),
+                           "Netty's InsecureTrustManagerFactory accepts every certificate.")
         for m in _ALLOW_ALL.finditer(blank):
             if _is_import(blank, m.start()):
                 continue
@@ -376,7 +438,7 @@ def _hidden_okhttp_factory(ctx: Context) -> Optional[str]:
 
 @detector("android_pinning_missing")
 def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    is_flutter = flutter.is_flutter(ctx)
+    is_flutter = dart_project.is_flutter(ctx)
     is_rn = not is_flutter and rn_expo.is_rn_app(ctx)
     if is_rn and rn_expo.pinning_call(ctx):
         return                     # react-native-ssl-public-key-pinning or react-native-ssl-pinning is called
@@ -397,10 +459,10 @@ def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
     if not is_flutter and not is_rn and any(f.rsplit("/", 1)[-1] == "package.json" for f in ctx.project.files):
         ctx.note_unknown("Pinning check skipped: React Native code may pin outside the Android sources.")
         return
-    if is_flutter and flutter.dart_pinning_evidence(ctx):
+    if is_flutter and dart_project.dart_pinning_evidence(ctx):
         return
     if _has_pinning_evidence(ctx):
-        if is_flutter and not flutter.uses_native_http(ctx):
+        if is_flutter and not dart_project.uses_native_http(ctx):
             ctx.note_unknown("Android pinning is configured natively, but Flutter's Dart HttpClient has its own "
                              "TLS stack and ignores it; confirm the Dart side pins too.")
         return
@@ -449,7 +511,9 @@ def pin_set(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 if when is not None and when < today:
                     problems.append(f"its pins expired on {exp}, so Android no longer enforces them")
             if problems:
-                yield _hit(ctx, path, ps.line, "This pin-set is risky: " + "; ".join(problems) + ".")
+                # With a backup pin, no expiration date is a choice: a forgotten update breaks the app, not its security.
+                yield _hit(ctx, path, ps.line, "This pin-set is risky: " + "; ".join(problems) + ".",
+                           severity="low" if len(pins) > 1 and not exp else "")
     if rn_expo.is_rn_app(ctx):
         # react-native-ssl-public-key-pinning: initializeSslPinning({ host: { publicKeyHashes, expirationDate } })
         for js in rn_expo.js_pin_sets(ctx):

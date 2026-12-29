@@ -1173,6 +1173,122 @@
       "mastg": [],
       "confidence": "manual",
       "detector": "xpl_card_number_saved"
+    },
+    {
+      "id": "XPL-052",
+      "title": "Firebase rules open the whole database or file store",
+      "platform": "cross",
+      "severity": "critical",
+      "profiles": [
+        "L1"
+      ],
+      "why": "The project ID ships inside your app, so anyone can find it and send requests to Firebase without the app. The rules are the only thing that protects the data. Rules that let everyone in expose every user's records, to read, change, or delete. Rules that only ask for a signed-in user are reported as medium: any account can then read everyone's data.",
+      "fix": "Delete the rule that covers everything and give each collection its own `match`. Compare `request.auth.uid` with the record's owner. To close an open database now, deploy `allow read, write: if false;`: this needs no app release, and your own server keeps its access.",
+      "verify": "Request a private document without signing in, at `https://firestore.googleapis.com/v1/projects/PROJECT_ID/databases/(default)/documents/COLLECTION/DOCUMENT`. The answer is a permission error. Then sign in as one user and confirm that another user's document is refused.",
+      "effort": "hours",
+      "book": "§24.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/08-practice.md#244-the-specific-mobile-cases",
+      "mastg": [],
+      "fix_code": {
+        "lang": "javascript",
+        "code": "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    // Each user reads and writes only their own records.\n    match /users/{userId}/{document=**} {\n      allow read, write: if request.auth != null && request.auth.uid == userId;\n    }\n    // Anything without a rule is denied.\n  }\n}"
+      },
+      "confidence": "high",
+      "detector": "xpl_firebase_open_rules"
+    },
+    {
+      "id": "XPL-053",
+      "title": "SQL query built by joining strings (Swift, Objective-C, Dart)",
+      "platform": "cross",
+      "severity": "high",
+      "profiles": [
+        "L1"
+      ],
+      "why": "When part of a SQL string comes from input, that input can change the query: read other users' rows, delete data, or skip a check. A name with an apostrophe also breaks the statement.",
+      "fix": "Write `?` in the SQL and pass the values separately: `arguments:` in GRDB, `values:` in FMDB, `sqlite3_bind_text` in the C API, `whereArgs` or the argument list in sqflite. Allowlist column names and sort orders.",
+      "verify": "Pass `' OR '1'='1` into the code path and confirm it's treated as plain text.",
+      "effort": "hours",
+      "book": "§19.3",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#193-injection-the-shape-of-the-bug",
+      "maswe": "MASWE-0050",
+      "masvs": "MASVS-CODE-4",
+      "mastg": [],
+      "fix_code": {
+        "lang": "swift",
+        "code": "// GRDB. The value is bound, never part of the SQL text.\nlet rows = try Row.fetchAll(db, sql: \"SELECT * FROM orders WHERE name = ?\", arguments: [name])\n\n// sqflite (Dart)\n// db.query('orders', where: 'name = ?', whereArgs: [name]);"
+      },
+      "confidence": "medium",
+      "detector": "xpl_sql_concat"
+    },
+    {
+      "id": "XPL-054",
+      "title": "Web page gets the camera, microphone, or location without a check",
+      "platform": "cross",
+      "severity": "medium",
+      "profiles": [
+        "L1"
+      ],
+      "why": "The web view says yes to every page that asks. If a link, a redirect, or an ad puts an attacker's page in it, that page can record the user or read their location with the permission your app was given.",
+      "fix": "Read the origin of the request and grant only when it is https and an exact host you own. Refuse the rest, or ask the user and name the site. Grant only the resource you expect.",
+      "verify": "Open a page from a host you don't own in the web view, call `navigator.mediaDevices.getUserMedia` or `navigator.geolocation`, and confirm it is refused.",
+      "effort": "hours",
+      "book": "§16.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content",
+      "maswe": "MASWE-0033",
+      "masvs": "MASVS-PLATFORM-2",
+      "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "override fun onPermissionRequest(request: PermissionRequest) {\n    val site = request.origin\n    val camera = PermissionRequest.RESOURCE_VIDEO_CAPTURE\n    if (site.scheme == \"https\" && site.host in allowedHosts && camera in request.resources) {\n        request.grant(arrayOf(camera))\n    } else {\n        request.deny()\n    }\n}"
+      },
+      "confidence": "medium",
+      "detector": "xpl_web_permission_grant"
+    },
+    {
+      "id": "XPL-055",
+      "title": "Build downloads dependencies over plain HTTP",
+      "platform": "cross",
+      "severity": "medium",
+      "profiles": [
+        "L1"
+      ],
+      "why": "Anyone on the network between your build and that server can change what comes back, and the changed code ships inside your app, signed by you. `git://` has the same problem. Gradle refuses such an address unless somebody turned the check off.",
+      "fix": "Use the server's `https://` address, and delete `isAllowInsecureProtocol`. If the server has none, copy the library to a repository you control. Turn on Gradle dependency verification, so a swapped file fails the build.",
+      "verify": "Search the build files for `http://`, `git://`, and `allowInsecureProtocol`: no repository or dependency uses them. Then run a clean build.",
+      "effort": "minutes",
+      "book": "§15.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs",
+      "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "// settings.gradle.kts\ndependencyResolutionManagement {\n    repositories {\n        google()\n        mavenCentral()\n        maven { url = uri(\"https://nexus.example.com/releases\") }   // never http://\n    }\n}"
+      },
+      "confidence": "high",
+      "detector": "xpl_insecure_dependency_source"
+    },
+    {
+      "id": "XPL-056",
+      "title": "Session replay records the screen without masking",
+      "platform": "cross",
+      "severity": "medium",
+      "profiles": [
+        "P"
+      ],
+      "why": "Session replay tools hide text and images until you turn that off. Without it, names, balances, messages, and anything else on screen go to the replay service, where everyone with access to that dashboard can watch them.",
+      "fix": "Delete the line, so the default masking applies. Then unmask only the views you checked, and stop the recording on screens that show card numbers, codes, or ID documents.",
+      "verify": "Record a session in a test build, open it in the replay dashboard, and confirm that text and images are blocked out.",
+      "effort": "minutes",
+      "book": "§18.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#184-third-party-sdks-are-your-responsibility",
+      "maswe": "MASWE-0073",
+      "masvs": "MASVS-PRIVACY-3",
+      "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "SentryAndroid.init(context) { options ->\n    options.sessionReplay.sessionSampleRate = 0.1\n    // Masking is on by default: don't set maskAllText or maskAllImages to false.\n}\nbalanceView.sentryReplayMask()   // also hide a view the defaults don't cover"
+      },
+      "confidence": "high",
+      "detector": "xpl_session_replay_unmasked"
     }
   ]
 }

@@ -18,6 +18,15 @@ from masaudit.safety import small_int
 _AUTHENTICATE = re.compile(r"\.authenticate\s*\(")
 
 
+# The call right after `?:` or `else`: `crypto?.let { p.authenticate(info, it) } ?: p.authenticate(info)`.
+_FALLBACK = re.compile(r"(?:\?:|\belse\b\s*\{?)\s*(?:\w+\s*\??\s*)?$")
+
+
+def _bound_call_before(blank: str, pos: int, args: int) -> bool:
+    """A call with a CryptoObject (`args` arguments) in the few lines before `pos`."""
+    return any(len(_args(blank, m.end() - 1)) == args for m in _AUTHENTICATE.finditer(blank, max(0, pos - 400), pos))
+
+
 @detector("android_biometric_no_crypto")
 def biometric_no_crypto(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path, _code, blank in _code_files(ctx, "BiometricPrompt"):
@@ -26,6 +35,13 @@ def biometric_no_crypto(ctx: Context, rule: Rule) -> Iterable[Hit]:
             n = len(_args(blank, m.end() - 1))
             if (framework_only and n == 3) or (not framework_only and n == 1):
                 line = ctx.line_of(blank, m.start())
+                if _FALLBACK.search(blank, max(0, m.start() - 80), m.start()) and _bound_call_before(
+                        blank, m.start(), 4 if framework_only else 2):
+                    yield _hit(ctx, path, line,
+                               "This is the fallback for when there is no CryptoObject: the prompt then only returns a "
+                               "boolean a hook can fake. Fail there instead, or confirm nothing protected opens after it.",
+                               severity="medium")
+                    continue
                 yield _hit(ctx, path, line,
                            "BiometricPrompt.authenticate() is called without a CryptoObject, "
                            "so the result is a boolean a hook can fake.")

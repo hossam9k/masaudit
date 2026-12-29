@@ -1,0 +1,22 @@
+on: [issues]
+permissions: {}
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        with:
+          script: |
+            const title = process.env.TITLE;
+            const same = context.payload.issue.title;
+            const body = ${{ toJSON(github.event.issue.body) }};
+            const number = ${{ github.event.issue.number }};
+      - uses: someone/comment@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        with:
+          script: ${{ github.event.issue.title }}
+      - uses: ./.github/actions/label
+        with:
+          number: ${{ github.event.issue.number }}
+          text: ${{ github.ref_name }}

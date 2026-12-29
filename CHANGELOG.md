@@ -3,11 +3,67 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.13.0 — 2026-12-29
 
-**Harder to stall, harder to fool, and fewer false alarms.** Measured on 18 apps masaudit had never seen: 26% of the
-app-code findings in the fix lists were false alarms, about the same as before. 21 of the 28 false alarms found are fixed
-here. See [the benchmark](docs/benchmark.md#round-6-0121-and-its-next-changes-on-18-more-apps).
+**Nine new rules, harder to stall, harder to fool.** Rules 2.9.0, now 228 rules. Some findings appear, disappear, or change
+level. A baseline from 0.12.1 keeps matching: checked on 247 projects, 1,943 findings.
+
+Measured twice on 18 apps masaudit had never seen. False alarms among the sampled app-code findings in the fix lists: 26% in
+the first round, 41% in the second, when a rule just widened for this version misread safe SQL. This version fixes all 28
+false alarms of the first round and 33 of the 38 of the second. Expect about 1 in 3 on new code until another round shows
+otherwise. See [the benchmark](docs/benchmark.md#round-7-0130-before-its-release-on-18-more-apps).
+
+**What you may notice when you update:**
+
+- **A `masaudit:ignore` comment after code covers only its own line.** Before, it also hid a finding on the next line. A
+  comment alone on its line still covers the line below. The report names every comment this affects.
+- **`--update-baseline` refuses a baseline file it can't read** (exit code 2). Before, it wrote a new one over it, and the
+  reasons in the old one were lost.
+- **`--output report.sarif` and `report.json` now pick their format from the name**, unless you pass `--format`.
+- **GitHub code scanning closes and reopens some alerts once:** the ones on a line that holds a masked secret, or a line
+  too long to show whole.
+
+**Accepted findings stay honest:**
+
+- **A new secret in place of an accepted one is a new finding.** The report masks both, so before they looked the same and
+  the new one passed as accepted.
+- **`--prune-baseline` (new)** removes entries whose finding is gone and accepts nothing new. `--update-baseline` now says how
+  many findings it accepted, by severity.
+- **`baseline = …` in `.masaudit.ini` (new)** uses the baseline in every scan. A baseline or a settings file that is there but
+  not used is named in the report.
+
+**New rules:**
+
+- **XPL-052 (critical):** Firebase rules that open the whole database or file store.
+- **XPL-053 (high):** SQL built by joining strings in Swift, Objective-C, and Dart.
+- **AND-078 (high):** a content provider that opens any file the caller names.
+- **AND-079 (high):** an app that starts any Intent a link or another app describes.
+- **IOS-048 (high):** a web view host check that look-alike domains pass (`evilbank.com` for `bank.com`).
+- **XPL-054 (medium):** a web page that gets the camera, microphone, or location without a check.
+- **XPL-055 (medium):** a build that downloads dependencies over plain HTTP.
+- **XPL-056 (medium):** session replay that records the screen without masking.
+- **AND-077 (medium):** a release build signed with the debug key.
+
+**More weaknesses found by the rules you know:**
+
+- **Certificate checks turned off through a library (IOS-004, critical):** Alamofire, AFNetworking, Starscream, SwiftNIO,
+  Network.framework, and a check whose answer nobody reads. On Android (AND-004, AND-005), a check that catches the error and
+  carries on; in Flutter (FLT-001), `SecureSocket`.
+- **Secrets in the app's own files (XPL-001, critical):** `Info.plist`, JSON in `assets` or `res/raw`, `.xcconfig` values, and a
+  dotenv file a Flutter app bundles. New kinds: Supabase, SendGrid, GitLab, npm, Shopify, and database addresses with a
+  password. A secret compiled in by `buildConfigField` is found too (XPL-003).
+- **More hardcoded keys (XPL-011):** a constant from another file, and keys for SQLCipher, Realm, Hive, MMKV, CommonCrypto, and
+  JWT signing.
+- **App Transport Security turned off in XcodeGen or Tuist** (IOS-001).
+- **Workflows that run a pull request's code with your secrets (CI-003):** `workflow_run` and `issue_comment` too, and
+  scripts that fetch the pull request themselves. `actions/checkout` v7 refuses a fork's code by default, so that case is
+  medium. CI-004 also reads `github-script` steps and composite actions, and CI-006 signing passwords in Gradle files.
+- **Host checks that look-alike domains pass** on Android and in React Native (AND-014, AND-075, RN-007, RN-009).
+- **SQL on Android (AND-020):** Room raw queries, SQLDelight, and the WHERE clause of `query`, `delete`, and `update`.
+- **A component guarded by a permission nobody declares (AND-015):** another app can declare it first.
+- **Code loaded from another package with `createPackageContext` (AND-031).**
+
+**Everything else:**
 
 - **No crafted file can hang the scan:** six rules could take minutes or hours on a file made for it (CI-012, IOS-009,
   AND-076, AND-020, IOS-022, XPL-031). CI now tries 48 such files on every rule.
@@ -20,7 +76,10 @@ here. See [the benchmark](docs/benchmark.md#round-6-0121-and-its-next-changes-on
 - **Fewer false alarms:** event and type names read as personal data (XPL-034), a constant of another function (XPL-043),
   PendingIntent flags kept in a constant (AND-018), debug source sets (AND-013), Android's own NFC broadcast (AND-056),
   folders next to Documents (IOS-034), Reactotron loaded only in development (RN-018), Mac projects read as iPhone apps,
-  `http://schema.org/` names (XPL-009), and test certificates (CI-006).
+  `http://schema.org/` names and XML namespaces (XPL-009), test certificates and keys encrypted with git-crypt (CI-006),
+  keys saved in encrypted preferences (XPL-026), and libraries that the app module shrinks (AND-027).
+- **Settings only a debug, QA, or staging build uses** go to the notes: they don't ship.
+- **Kotlin raw strings that end with a quote** no longer make masaudit misread the rest of the file.
 - **Google Play's target for other devices (AND-028):** 35 for Wear OS and Android Automotive, 34 for Android TV.
 - **Multiplatform desktop and web code** goes to the notes: it isn't in the mobile app.
 - **GitHub's own actions pinned to a tag (CI-001)** are rated low, not medium.

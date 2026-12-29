@@ -1,0 +1,4 @@
+{
+  "stripe": "{{FAKE_STRIPE_LIVE}}",
+  "region": "eu"
+}

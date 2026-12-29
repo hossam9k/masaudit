@@ -1,0 +1,3 @@
+if (System.getenv('KEYSTORE') != null) {
+    android.buildTypes.release.signingConfig = android.signingConfigs.release
+}

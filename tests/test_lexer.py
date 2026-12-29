@@ -25,6 +25,12 @@ class Lexer(unittest.TestCase):
         out = lexer.strip(code, "java")
         self.assertIn("int x = 1;", out)
 
+    def test_a_kotlin_raw_string_may_end_with_a_quote(self):
+        code = 'val q = """name = "$x""""\nval key = "a" // note\n'
+        out = lexer.strip(code, "kotlin")
+        self.assertIn('val key = "', out)
+        self.assertNotIn("note", out)
+
     def test_line_comment_and_url_in_string(self):
         code = 'val u = "http://example.com" // trailing note\n'
         out = lexer.strip(code, "kotlin")

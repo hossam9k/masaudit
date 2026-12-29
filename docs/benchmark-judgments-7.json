@@ -1,0 +1,980 @@
+{
+ "round": 7,
+ "seed": 7,
+ "masaudit": "0.13.0 before release, commit 4bb5635 (each app's own type), before the fixes this round led to",
+ "draws": "masaudit: 70 from the fix lists in app code (--buckets fix --where app), 30 from Check by hand and the Hardening checklist (--buckets soft --where app), 30 from the fix lists in CI (--buckets fix --where ci). No other tool was run this round.",
+ "judged": [
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "owncloud-android",
+   "rule": "AND-015",
+   "path": "owncloudApp/src/qa/AndroidManifest.xml",
+   "line": 20,
+   "message": "Exported component has no permission. The provider com.owncloud.android.test.TestPreferencesProvider is exported with no permission: any app can read or change its data. Lowered because it's in debug code. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The provider is declared only in src/qa, a test flavor for end-to-end tools, so it is not in the store flavors. In QA builds it is indeed open and lets any app set boolean preferences."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "simple-android",
+   "rule": "AND-015",
+   "path": "app/src/debug/AndroidManifest.xml",
+   "line": 22,
+   "message": "Exported component has no permission. The activity .playground.AwaitActivity is exported with no permission: it has no intent filter, so any app can start it by its class name. Lowered because it's in debug code. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "AwaitActivity is declared only in the src/debug manifest and its class is in src/debug, so it does not ship in release; it also only shows canned messages."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "berty",
+   "rule": "AND-077",
+   "path": "android/app/build.gradle",
+   "line": 222,
+   "message": "Release build is signed with the debug key. The release build type is signed with the debug key, unless your build server signs the app again. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The given path does not exist; the matching line is in js/android/app/build.gradle, which the README marks as deprecated. The released app is built from berty-bridge-expo/mobile with EAS."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "odk-collect",
+   "rule": "XPL-009",
+   "path": "collect_app/src/main/java/org/odk/collect/android/utilities/EncryptionUtils.java",
+   "line": 88,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `www.opendatakit.org`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The string is XML_ENCRYPTED_TAG_NAMESPACE, passed only to createElement/setPrefix as an XML namespace identifier; no request is ever made to it."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "odk-collect",
+   "rule": "XPL-009",
+   "path": "open-rosa/src/main/java/org/odk/collect/openrosa/parse/Kxml2OpenRosaResponseParser.kt",
+   "line": 21,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `openrosa.org`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The string is an XML namespace identifier compared with the parsed document's namespace; the app never makes a request to it."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "owncloud-android",
+   "rule": "XPL-009",
+   "path": "owncloudDomain/src/main/java/com/owncloud/android/domain/webfinger/model/WebFingerRel.kt",
+   "line": 22,
+   "message": "Hardcoded plain-HTTP URL. A plain-HTTP URL to `webfinger.owncloud`. This rule often needs context a scanner can't see: confirm it before fixing.",
+   "verdict": "false",
+   "reason": "The string is a WebFinger rel identifier, a fixed name sent as the rel value and compared in responses. The app never connects to that address."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "io-app",
+   "rule": "XPL-028",
+   "path": "apps/main-app/app.json",
+   "line": 243,
+   "message": "App never checks that the device has a screen lock. No check that the device has a screen lock found in the Android app. A protection recommended for an identity app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "utils/device.ts has isScreenLockSet (enrolled security level not NONE), and the onboarding saga calls it and handles a missing device PIN with its own screen."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "govuk-login-ios",
+   "rule": "XPL-040",
+   "path": "OneLogin.xcodeproj/project.pbxproj",
+   "line": 2764,
+   "message": "App has no way to force an update. No way to force an update found in the iOS app. A protection recommended for an identity app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "AppQualifyingService compares currentVersion with the server's minimumVersion and sets .outdated, for which QualifyingCoordinator shows the update-app screen."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "app": "invoiceninja",
+   "rule": "XPL-040",
+   "path": "ios/Runner.xcodeproj/project.pbxproj",
+   "line": 156,
+   "message": "App has no way to force an update. No way to force an update found in the iOS app. A protection recommended for an enterprise app, not a flaw in your code.",
+   "verdict": "false",
+   "reason": "web_client.dart compares the client version with the x-minimum-client-version header and sets appRetired, which main_app.dart uses to show a retired-app screen, so a forced update exists."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "berty",
+   "rule": "AND-001",
+   "path": "android/app/src/debug/AndroidManifest.xml",
+   "line": 7,
+   "message": "Cleartext (plain HTTP) traffic is allowed. usesCleartextTraffic=\"true\" allows plain HTTP on Android 6 and lower (minSdk 23), where the network security config doesn't apply.",
+   "verdict": "false",
+   "reason": "usesCleartextTraffic=true is only in the src/debug manifest; the main manifest uses a network security config that allows cleartext for localhost only, so this does not ship."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "owncloud-android",
+   "rule": "AND-006",
+   "path": "owncloudComLibrary/src/main/java/com/owncloud/android/lib/common/http/HttpClient.java",
+   "line": 109,
+   "message": "OkHttp or SSLContext allows old TLS or plain HTTP. This allows plain HTTP, a TLS version older than 1.2, or a broken cipher suite.",
+   "verdict": "false",
+   "reason": "TLS 1.1/1.0 are only reached if the device lacks both TLS 1.3 and 1.2, impossible at minSdk 28 where 1.2 is always present. OkHttp 4.9.2 with default connection specs also offers only TLS 1.2 and 1.3."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "govuk-login-android",
+   "rule": "AND-008",
+   "path": "app/src/integration/res/xml/network_security_config.xml",
+   "line": 14,
+   "message": "Pin set has no backup pin or no expiration date. This pin-set is risky: it has no expiration date.",
+   "verdict": "false",
+   "reason": "This file belongs to the integration flavor, which has its own application id suffix and non-production hosts; the production app uses a different config file."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "owncloud-android",
+   "rule": "AND-020",
+   "path": "owncloudApp/src/main/java/com/owncloud/android/providers/FileContentProvider.kt",
+   "line": 353,
+   "message": "SQL query built by joining strings. appendWhere() adds `uri.pathSegments[1]` to the WHERE clause as raw SQL, so input can change the query.",
+   "verdict": "false",
+   "reason": "The segment is concatenated, but UriMatcher only matches dir/# and file/#, where # accepts digits only, and the provider is exported=false, so input cannot change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/bloodsugar/BloodSugarMeasurement.kt",
+   "line": 137,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The only interpolated values are a SyncStatus enum name and java.util.UUID objects, neither of which can hold a quote or free text, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/cvdrisk/CVDRisk.kt",
+   "line": 57,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The interpolated values are a SyncStatus enum and a list of UUID objects, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/drugs/PrescribedDrug.kt",
+   "line": 156,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The only interpolated values are a SyncStatus enum name and java.util.UUID objects, neither of which can hold a quote or free text, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/drugs/PrescribedDrug.kt",
+   "line": 268,
+   "message": "SQL query built by joining strings. This SQL puts `updatedAt` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The interpolated values are an Instant, UUIDs and a SyncStatus enum, whose text cannot contain SQL, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/drugs/PrescribedDrug.kt",
+   "line": 285,
+   "message": "SQL query built by joining strings. This SQL puts `updatedAt` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The joined values are UUIDs, an Instant, a SyncStatus enum and a 0/1 flag, all typed values that cannot carry a quote, so there is no injection."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/facility/Facility.kt",
+   "line": 81,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The interpolated values are a SyncStatus enum and a list of UUID objects, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/overdue/Appointment.kt",
+   "line": 187,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The only interpolated values are a SyncStatus enum name and java.util.UUID objects, neither of which can hold a quote or free text, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/overdue/callresult/CallResult.kt",
+   "line": 132,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The only interpolated values are a SyncStatus enum name and java.util.UUID objects, neither of which can hold a quote or free text, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/patient/Patient.kt",
+   "line": 183,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The only values joined in are a SyncStatus enum and a List<UUID>, neither of which can contain a quote or SQL, so input cannot change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "AND-020",
+   "path": "app/src/main/java/org/simple/clinic/patientattribute/PatientAttribute.kt",
+   "line": 59,
+   "message": "SQL query built by joining strings. This SQL puts `'` into a value position by joining strings, so input can change the query.",
+   "verdict": "false",
+   "reason": "The only interpolated values are a SyncStatus enum name and java.util.UUID objects, neither of which can hold a quote or free text, so no input can change the query."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "berty",
+   "rule": "AND-022",
+   "path": "android/app/build.gradle",
+   "line": 319,
+   "message": "Deprecated EncryptedSharedPreferences (Jetpack Security). The build depends on the deprecated Jetpack Security library (androidx.security:security-crypto).",
+   "verdict": "false",
+   "reason": "The dependency at this line is in the deprecated js/android app, which the release workflows do not build. The current bridge module still lists the library, but no code there uses EncryptedSharedPreferences."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "govuk-login-android",
+   "rule": "AND-027",
+   "path": "features/build.gradle.kts",
+   "line": 27,
+   "message": "R8 is off in the release build. R8 minification is off in the release build type.",
+   "verdict": "false",
+   "reason": "This is the :features library module. The :app module that packages it sets isMinifyEnabled = true for release, and R8 there processes the library code too."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "berty",
+   "rule": "AND-029",
+   "path": "android/build.gradle",
+   "line": 8,
+   "message": "minSdk is below 24. minSdk is 23 in build.gradle; it should be at least 24.",
+   "verdict": "false",
+   "reason": "minSdk 23 is in the deprecated js/android project, which the release workflows do not build. The current app is berty-bridge-expo/mobile on Expo 58, which does not take its minSdk from this file."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "berty",
+   "rule": "AND-042",
+   "path": "android/app/src/main/java/tech/berty/gobridge/NetDriver.java",
+   "line": 41,
+   "message": "App reads a hardware identifier. The app reads a hardware identifier (getHardwareAddress()), which can track the user across apps or resets.",
+   "verdict": "false",
+   "reason": "The flagged code (now js/android) is the old app, marked deprecated and not built by the release workflows. The call also only fills a network-interface list for the Go network stack; the same code in the current bridge does that too, not device tracking."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "odk-collect",
+   "rule": "AND-065",
+   "path": "collect_app/src/main/java/org/odk/collect/android/activities/AppListActivity.java",
+   "line": 170,
+   "message": "Serializable object read from an Intent. A Serializable object is read from an Intent another app can send, so it can deliver any serializable class.",
+   "verdict": "false",
+   "reason": "The object is read from the saved-state Bundle in onRestoreInstanceState, which this activity wrote itself in onSaveInstanceState; it is not read from an Intent."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "gitjournal",
+   "rule": "CI-006",
+   "path": "android/secrets/keystore.jks",
+   "line": 1,
+   "message": "Signing key or signing password is committed to the repository. `keystore.jks` looks like a signing key or certificate with its private key.",
+   "verdict": "false",
+   "reason": "The file is covered by a git-crypt filter in .gitattributes, sibling files in the same folder carry the git-crypt header, and CI unlocks them with a secret key, so the committed keystore is encrypted."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "gitjournal",
+   "rule": "CI-006",
+   "path": "ios/keys/dist.p12",
+   "line": 1,
+   "message": "Signing key or signing password is committed to the repository. `dist.p12` looks like a signing key or certificate with its private key.",
+   "verdict": "false",
+   "reason": ".gitattributes puts ios/keys/* under the git-crypt filter, and the sibling dist.cer starts with the GITCRYPT header, so the committed key files are encrypted; decrypt_secrets.sh unlocks them from a CI secret."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "gitjournal",
+   "rule": "CI-006",
+   "path": "macos/keys/dev_id_app.p12",
+   "line": 1,
+   "message": "Signing key or signing password is committed to the repository. `dev_id_app.p12` looks like a signing key for a non-release build (nightly, QA, beta). Anyone who has it can sign builds your testers install as you.",
+   "verdict": "false",
+   "reason": ".gitattributes puts macos/keys/* under the git-crypt filter and CI unlocks it with a secret, so the committed file should be ciphertext, not a usable key. The file itself was not opened."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "govuk-login-ios",
+   "rule": "IOS-006",
+   "path": "Sources/Application/Environment/Properties/OneLoginIntegration-Info.plist",
+   "line": 113,
+   "message": "Pinned domain has no backup pin. vvrc-credential-issuance-service-dbs-ag-vvrc-staging.apps.ocp1.azure.dso.digital.mod.uk has 1 pin under NSPinnedCAIdentities: no backup pin.",
+   "verdict": "false",
+   "reason": "The single pin is real but sits in OneLoginIntegration-Info.plist, used by the integration build (bundle id uk.gov.onelogin.integration); the release plist does not contain this staging domain."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "io-app",
+   "rule": "RN-003",
+   "path": "apps/main-app/ts/boot/configureStoreAndPersistor.ts",
+   "line": 689,
+   "message": "HTTP requests or responses are logged in every build. redux-logger is added to the store in every build. It prints every action and state change, including API responses and tokens kept in the store.",
+   "verdict": "false",
+   "reason": "The logger is in the middleware list, but its predicate is isDebuggingInChrome, which requires isDevEnv = __DEV__, so it prints nothing in release builds."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "io-app",
+   "rule": "XPL-003",
+   "path": "apps/dev-api-server/src/config.ts",
+   "line": 286,
+   "message": "Client or API secret is assigned a literal value. `idTokenRawPrivateKey` is set to a literal value, so it ships inside the app.",
+   "verdict": "false",
+   "reason": "The file belongs to apps/dev-api-server, the local mock backend. No code in main-app imports it, so this mock signing key is not in the shipped app."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "simple-android",
+   "rule": "XPL-026",
+   "path": "app/src/main/java/org/simple/clinic/storage/DatabaseEncryptor.kt",
+   "line": 147,
+   "message": "Generated key is saved next to the data it protects. A key generated in app memory is written to app storage as raw bytes, next to the data it protects.",
+   "verdict": "false",
+   "reason": "The passphrase goes into the preferences injected with @SharedPreferencesMode(Encrypted), which are EncryptedSharedPreferences under a MasterKey, so it is not written to storage as raw bytes."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "hedvig-ios",
+   "rule": "XPL-036",
+   "path": "Projects/Codegen/Sources/Codegen/CustomCodegenScript.swift",
+   "line": 8,
+   "message": "Staging, test, or private-network endpoint in release code. `apollo-router.dev.hedvigit.com` is a non-production host name, in code that ships.",
+   "verdict": "false",
+   "reason": "The URL is in Projects/Codegen, a developer command-line tool that downloads the GraphQL schema and generates code; it is not part of the shipped app."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "io-app",
+   "rule": "XPL-043",
+   "path": "apps/dev-api-server/src/routers/public.ts",
+   "line": 252,
+   "message": "Password, PIN, or username is checked against a value in the code. The `password` is checked against a value written in the code; anyone who unpacks the app can read it.",
+   "verdict": "false",
+   "reason": "This is the local mock API server used for development, not app code, and the compared strings only trigger a simulated error or delay; any other password logs in."
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "app": "io-app",
+   "rule": "XPL-043",
+   "path": "apps/main-app/ts/features/itwallet/presentation/details/screens/ItwPresentationCredentialDetailScreen.tsx",
+   "line": 266,
+   "message": "Password, PIN, or username is checked against a value in the code. The `credential` is checked against a value written in the code; anyone who unpacks the app can read it.",
+   "verdict": "false",
+   "reason": "The compared value is mixPanelCredential, an analytics label for the credential type, checked to decide which tracking event to send. It is not a password, PIN or username."
+  }
+ ],
+ "withheld": [
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-002",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "CI",
+   "rule": "CI-005",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "AND-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "AND-015",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-007",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-019",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-028",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "IOS-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-005",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-010",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-021",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-022",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-038",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-039",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-039",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "Check by hand and Hardening checklist, app code",
+   "rule": "XPL-040",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-003",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-008",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-008",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-010",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-020",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-020",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-020",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-020",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-020",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-021",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-028",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-047",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-059",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-059",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-059",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-059",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-060",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "AND-074",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "CI-007",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-001",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-009",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "IOS-010",
+   "verdict": "real"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-018",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-018",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-018",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-018",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-036",
+   "verdict": "overrated"
+  },
+  {
+   "tool": "masaudit",
+   "pool": "fix lists, app code",
+   "rule": "XPL-037",
+   "verdict": "real"
+  }
+ ]
+}

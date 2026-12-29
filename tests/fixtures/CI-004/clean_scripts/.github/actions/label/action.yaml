@@ -1,0 +1,10 @@
+name: label
+runs:
+  using: composite
+  steps:
+    - env:
+        TITLE: ${{ github.event.pull_request.title }}
+      run: echo "$TITLE"
+      shell: bash
+    - run: echo "${{ inputs.number }} ${{ inputs.text }} ${{ github.event.pull_request.number }}"
+      shell: bash

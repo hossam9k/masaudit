@@ -4,6 +4,27 @@
 
 These snippets are released under MIT-0: use them in any app, no attribution needed. Adapt names to the project, keep the logic.
 
+## XPL-052: Firebase rules open the whole database or file store
+
+Delete the rule that covers everything and give each collection its own `match`. Compare `request.auth.uid` with the record's owner. To close an open database now, deploy `allow read, write: if false;`: this needs no app release, and your own server keeps its access.
+
+```javascript
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each user reads and writes only their own records.
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    // Anything without a rule is denied.
+  }
+}
+```
+
+Verify: Request a private document without signing in, at `https://firestore.googleapis.com/v1/projects/PROJECT_ID/databases/(default)/documents/COLLECTION/DOCUMENT`. The answer is a permission error. Then sign in as one user and confirm that another user's document is refused.
+
+Book: [§24.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/08-practice.md#244-the-specific-mobile-cases)
+
 ## RN-001: Token or password stored in AsyncStorage, unencrypted MMKV, or redux-persist
 
 Keep short-lived tokens in memory. Store long-lived tokens and passwords with react-native-keychain or expo-secure-store, which use the Android Keystore and the iOS Keychain. For MMKV, pass an `encryptionKey` that you generate once and keep in the Keychain or Keystore. For redux-persist, leave the auth slice out of `whitelist` or persist it through encrypted storage.

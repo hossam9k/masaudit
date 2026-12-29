@@ -182,6 +182,10 @@ class TokenPermissions(unittest.TestCase):
         self.assertEqual(set(severities(calibrated(fixture("CI-002", "nearmiss"), "CI-002")).values()), {"info"})
         self.assertEqual(set(severities(calibrated(fixture("CI-002", "mustfire"), "CI-002")).values()), {"medium"})
 
+    def test_calls_to_reusable_workflows(self):
+        got = severities(calibrated(fixture("CI-002", "calls_only"), "CI-002"))
+        self.assertEqual(got, {(".github/workflows/a.yml", 2): "info"})     # b.yml calls one that limits the token
+
 
 class PrtCheckout(unittest.TestCase):
     def test_gated_jobs_are_high_and_ungated_stay_critical(self):
@@ -194,6 +198,11 @@ class PrtCheckout(unittest.TestCase):
             (".github/workflows/bot.yml", 41): "medium",    # gated, and nothing runs the checkout
         })
         self.assertEqual(calibrated(fixture("CI-003", "nearmiss"), "CI-003"), {})
+
+    def test_a_checkout_in_its_own_folder_counts_only_when_it_runs(self):
+        got = calibrated(fixture("CI-003", "own_folder"), "CI-003")
+        self.assertEqual([severities(got)[k] for k in sorted(got)], ["info", "high", "high", "critical"])
+        self.assertNotIn("which then runs", got[min(got)].message)
 
 
 class ScriptInjection(unittest.TestCase):

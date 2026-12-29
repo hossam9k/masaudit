@@ -549,3 +549,27 @@ def dev_guard(code: str, blank: str) -> DevGuard:
 def in_dev(code: str, blank: str, idx: int) -> bool:
     """Whether offset idx is in code that runs only in development builds (see DevGuard)."""
     return idx in dev_guard(code, blank)
+
+
+def package_dirs(ctx: Context) -> List[str]:
+    """Folders of the project's package.json files (outside tests), plus the scan root."""
+    def build() -> List[str]:
+        dirs = {""}
+        for p in ctx.files(name="package.json"):
+            if scope_of(p) != "test":
+                dirs.add(p.rsplit("/", 1)[0] if "/" in p else "")
+        return sorted(dirs)
+    return ctx.memo("rn:package-dirs", build)
+
+
+def dotfiles(ctx: Context, dir_: str, pattern: re.Pattern[str]) -> List[str]:
+    """Dotfiles (`.env`, `.env.production`, `.npmrc`) directly in one project folder, from the walked files."""
+    def build() -> Dict[str, List[str]]:
+        by_dir: Dict[str, List[str]] = {}
+        for f in ctx.project.files:
+            folder, _, base = f.rpartition("/")
+            if base.startswith("."):
+                by_dir.setdefault(folder, []).append(f)
+        return by_dir
+    in_dir = ctx.memo("rn:dotfiles", build).get(dir_, [])
+    return sorted(f for f in in_dir if pattern.match(f.rpartition("/")[2]))

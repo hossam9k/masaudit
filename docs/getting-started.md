@@ -66,10 +66,10 @@ certificates; a news app isn't. [Choose your app type](app-type.md) explains how
 The scan takes a few seconds. masaudit prints a summary like this (paths shortened):
 
 ```text
-masaudit 0.12.1 - acme-wallet
+masaudit 0.13.0 - acme-wallet
 App type:   banking (from your answer)
 Platforms:  android, ios, ci
-Rules:      2.8.0, for OWASP MAS profiles L1+L2+R+P
+Rules:      2.9.0, for OWASP MAS profiles L1+L2+R+P
 
 Not ready to release: fix 10 issues first.
 
@@ -83,7 +83,7 @@ Top fixes:
      android/app/build.gradle.kts:17 (AND-002)
   2. [critical] WebView ignores TLS certificate errors
      .../WalletApi.kt:40 (AND-004)
-  3. [critical] pull_request_target workflow checks out the pull request's code
+  3. [critical] Workflow with secrets checks out the pull request's code
      .github/workflows/release.yml:10 (CI-003)
 
 Couldn't decide 1 thing; see Residual risk in the report.

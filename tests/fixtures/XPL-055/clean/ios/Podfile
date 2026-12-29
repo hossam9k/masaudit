@@ -1,0 +1,3 @@
+source 'https://cdn.cocoapods.org/'
+# source 'http://specs.acme-libs.com/Specs.git'
+pod 'AcmeKit', :git => 'https://github.com/acme/AcmeKit.git', :tag => '1.0'

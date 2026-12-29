@@ -15,6 +15,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from masaudit import safety
 from masaudit.detect import scope_of
+from masaudit.detectors.dart_project import DART, _pubspec_deps, is_flutter
 from masaudit.guards import dart_debug_guarded
 from masaudit.textscan import bracket_match, first_in_span, found_in_span, matches_in, name_index, text_memo
 from masaudit.context import Context, Hit, detector
@@ -22,69 +23,19 @@ from masaudit.model import Rule
 
 
 
-DART = (".dart",)
-
-
-def is_flutter(ctx: Context) -> bool:
-    return bool(ctx.files(name="pubspec.yaml"))
-
-
-def _pubspec_deps(ctx: Context) -> str:
-    """Every pubspec.yaml in the project, with YAML comments removed."""
-    return "\n".join(re.sub(r"#[^\n]*", "", ctx.text(p) or "") for p in ctx.files(name="pubspec.yaml"))
-
-
-_PATH_DEP = re.compile(r"^[ \t]+([\w-]+)[ \t]*:[ \t]*\n[ \t]+path[ \t]*:[ \t]*['\"]?([^'\"\n#]+?)['\"]?[ \t]*$", re.MULTILINE)
-
-
-def outside_packages(ctx: Context) -> list:
-    """Local packages a pubspec.yaml takes from outside the scanned folder (`path: ../../packages/x`).
-    masaudit never reads outside the folder, so a protection set there can't be seen."""
-    import posixpath
-    out = []
-    for p in ctx.files(name="pubspec.yaml"):
-        folder = p.rsplit("/", 1)[0] if "/" in p else ""
-        text = re.sub(r"#[^\n]*", "", ctx.text(p) or "")
-        for m in _PATH_DEP.finditer(text):
-            target = posixpath.normpath(posixpath.join(folder, m.group(2).strip()))
-            if target == ".." or target.startswith("../") or target.startswith("/"):
-                out.append(m.group(1))
-    return sorted(set(out))
-
 
 # ---------------------------------------------------------------------------- pinning evidence
-
-# Identifiers only (strings and comments blanked), so a TODO that mentions pinning doesn't count.
-_DART_PIN_CODE = re.compile(
-    r"\bsetTrustedCertificates(?:Bytes)?\s*\(|\bwithTrustedRoots\s*:\s*false\b|\bvalidateCertificate\s*:"
-    r"|\bHttpCertificatePinning\b|\bSslPinningPlugin\b|\bCertificatePinningInterceptor\b|\b\w*Pinning\w*\b"
-)
-_DART_PIN_DEPS = re.compile(r"^[ \t]+[\w]*(?:pinning|pinner)[\w]*[ \t]*:", re.MULTILINE | re.IGNORECASE)
-# HTTP clients that use the platform's networking, so native pinning configuration covers them.
-_NATIVE_HTTP_DEPS = re.compile(r"^[ \t]+(?:cronet_http|cupertino_http|native_dio_adapter)[ \t]*:", re.MULTILINE)
-
-
-def dart_pinning_evidence(ctx: Context) -> bool:
-    if _DART_PIN_DEPS.search(_pubspec_deps(ctx)):
-        return True
-    for path in ctx.files(*DART):
-        if scope_of(path) == "test":
-            continue
-        if _DART_PIN_CODE.search(ctx.code(path, keep_strings=False) or ""):
-            return True
-    return False
-
-
-def uses_native_http(ctx: Context) -> bool:
-    return bool(_NATIVE_HTTP_DEPS.search(_pubspec_deps(ctx)))
 
 
 # ---------------------------------------------------------------------------- FLT-001
 
-_RETURNS_TRUE = r"(?:=>\s*\(?\s*true\b(?!\s*[&|?=!<>])|\{\s*return\s+true\s*;\s*\})"
-BAD_CERT_INLINE = re.compile(r"\bbadCertificateCallback\s*=\s*\(?\s*\([^()]*\)\s*" + _RETURNS_TRUE)
+# A closure that answers true, whether or not it writes a log line first.
+_RETURNS_TRUE = (r"(?:=>\s*\(?\s*true\b(?!\s*[&|?=!<>])"
+                 r"|\{(?:\s*(?:print|debugPrint|log|_?log(?:ger)?\s*\.\s*\w+)\s*\([^;{}]{0,300}\)\s*;){0,5}"
+                 r"\s*return\s+true\s*;\s*\})")
+BAD_CERT_INLINE = re.compile(r"\b(?:badCertificateCallback\s*=|onBadCertificate\s*:)\s*\(?\s*\([^()]{0,300}\)\s*" + _RETURNS_TRUE)
 # A function, a static method (`TlsPolicy.acceptAll`), or a variable holding a closure.
-BAD_CERT_REF = re.compile(r"\bbadCertificateCallback\s*=\s*((?:[A-Za-z_]\w*\s*\.\s*)*[A-Za-z_]\w*)\s*[;),]")
+BAD_CERT_REF = re.compile(r"\b(?:badCertificateCallback\s*=|onBadCertificate\s*:)\s*((?:[A-Za-z_]\w*\s*\.\s*)*[A-Za-z_]\w*)\s*[;),]")
 
 
 def _function_returns_true(code: str, name: str) -> bool:
@@ -93,17 +44,30 @@ def _function_returns_true(code: str, name: str) -> bool:
             or name in name_index(code, r"\s*=\s*\(?\s*\([^()]*\)\s*" + _RETURNS_TRUE))  # f = (c, h, p) => true
 
 
+_CLOSES = re.compile(r"\.\s*(?:destroy|close)\s*\(")
+_SENDS = re.compile(r"\.\s*(?:write\w*|add\w*|pipe)\s*\(|\breturn\s+_?\w*[sS]ock")
+
+
+def _only_probes(code: str, start: int) -> bool:
+    """A socket opened to see how the server answers: closed soon after, and nothing is written to it."""
+    return bool(_CLOSES.search(code, start, start + 1200)) and not _SENDS.search(code, start, start + 1200)
+
+
 @detector("flutter_trust_all")
 def trust_all(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    msg = ("`badCertificateCallback` returns true, so Dart's HttpClient accepts any certificate, "
+    msg = ("The callback for a bad certificate returns true, so Dart accepts any certificate, "
            "including a self-signed one from whoever is on the network.")
     for path in ctx.files(*DART):
         raw = ctx.text(path) or ""
-        if "badCertificateCallback" not in raw:
+        if "badCertificateCallback" not in raw and "onBadCertificate" not in raw:
             continue
         code = ctx.code(path, keep_strings=False) or ""
         seen: Set[int] = set()
         for m in BAD_CERT_INLINE.finditer(code):
+            if m.group(0).startswith("onBad") and _only_probes(code, m.end()):
+                ctx.note_unknown(f"{path}:{ctx.line_of(code, m.start())}: this connection accepts any certificate, but it "
+                                 "closes without sending anything.")
+                continue
             seen.add(ctx.line_of(code, m.start()))
         for m in BAD_CERT_REF.finditer(code):
             if m.group(1) not in ("null", "true", "false") and _function_returns_true(code, m.group(1)):

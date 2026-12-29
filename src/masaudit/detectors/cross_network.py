@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import bisect
 import re
+from collections import Counter
 from typing import Iterable, List, Pattern, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
@@ -42,7 +43,7 @@ PLACEHOLDER_HOST = re.compile(
 # Private address ranges are XPL-036's job (non-production endpoints).
 PRIVATE_IP = re.compile(r"^(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)" + _PORT + "$")
 _NOT_A_FETCH = {"ns", "nsuri", "namespace", "namespaces", "xmlns", "dtd", "license", "licenses", "placeholder",
-                "hint", "prefix", "prefixes", "schema", "referer", "referrer", "library", "libraries", "homepage"}
+                "hint", "prefix", "prefixes", "schema", "rel", "referer", "referrer", "library", "libraries", "homepage"}
 
 
 # The URL is opened in the user's browser (a help link), not fetched by the app.
@@ -59,8 +60,8 @@ HTTP_SCHEME_CONST = re.compile(r"\b([A-Za-z_]\w*)\s*(?::\s*String\??)?\s*=\s*@?\
 _CONCAT_USE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*\+\s*(?:this\s*\.\s*)?[A-Za-z_]")
 
 
-_TYPE_DECL = re.compile(r"\b(?:class|object|enum|struct|interface|extension)\s+([A-Za-z_]\w*)")
-_NAMESPACE_WORDS = {"namespace", "namespaces", "ns", "xmlns", "xmp", "schema", "schemas", "uri", "uris"}
+_TYPE_DECL = re.compile(r"\b(?:enum\s+class|class|object|enum|struct|interface|extension)\s+([A-Za-z_]\w*)")
+_NAMESPACE_WORDS = {"namespace", "namespaces", "ns", "xmlns", "xmp", "schema", "schemas", "uri", "uris", "rel", "rels"}
 
 
 def _in_namespace_type(blank: str, pos: int) -> bool:
@@ -90,6 +91,28 @@ def _in_namespace_type(blank: str, pos: int) -> bool:
     return False
 
 
+def _names_an_identifier(blank: str, line_start: int, line_end: int) -> bool:
+    """The line (or `NAMESPACE =` on the line above its URL) names the URL as something nobody fetches."""
+    if blank[max(0, line_start - 2):line_start] == "=\n":
+        line_start = blank.rfind("\n", 0, line_start - 1) + 1
+    return bool(_identifier_words(blank[line_start:line_end]) & _NOT_A_FETCH)
+
+
+# `private static final String STORE_URL =`, `private const val STORE_URL =`, `private let storeURL =`
+_PRIVATE_CONST = re.compile(r"\bprivate\s+(?:static\s+|final\s+|const\s+){0,3}(?:val\s+|let\s+|String\s+)"
+                            r"([A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*$")
+_WORD = re.compile(r"[A-Za-z_]\w*")
+
+
+def _unused_private(code: str, line_start: int, quote: int) -> bool:
+    """The URL is the value of a private constant that its own file never mentions again. `code` keeps its strings, so
+    a use in a template (`"$STORE_URL/x"`) counts as one."""
+    m = _PRIVATE_CONST.search(code, line_start, quote)
+    if not m:
+        return False
+    return text_memo(code, ("word_counts",), lambda: Counter(_WORD.findall(code)))[m.group(1)] == 1
+
+
 @detector("xpl_http_url")
 def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
     for path in ctx.files(*CODE):
@@ -116,12 +139,14 @@ def http_url(ctx: Context, rule: Rule) -> Iterable[Hit]:
             line_start, line_end = _line_span(code, m.start())
             if re.search(r"xmlns|DOCTYPE", code[line_start:m.start()]):
                 continue
-            if _identifier_words(blank[line_start:line_end]) & _NOT_A_FETCH:
+            if _names_an_identifier(blank, line_start, line_end):
                 continue
             if re.match(r"[^\"'\s]*/generate_204\b", code[m.end():m.end() + 80]):
                 continue                     # a connectivity check, plain HTTP by design (generate_204)
             if _in_namespace_type(blank, m.start()):
                 continue                     # class XmpNamespaces { static const gImage = 'http://...' }
+            if not is_dart and _unused_private(code, line_start, code.rfind('"', line_start, m.start() + 1)):
+                continue                     # a constant nothing opens
             line = ctx.line_of(code, m.start())
             if line not in seen:
                 seen.add(line)
@@ -307,7 +332,7 @@ def _js_http_url(ctx: Context) -> Iterable[Hit]:
                               or SAFE_HOSTS.match(host) or PLACEHOLDER_HOST.match(host) or PRIVATE_IP.match(host)):
                 continue
             line_start, line_end = _line_span(code, m.start())
-            if _identifier_words(blank[line_start:line_end]) & _NOT_A_FETCH:
+            if _names_an_identifier(blank, line_start, line_end):
                 continue
             if re.search(r"\bnew\s+URL\s*\([^()]*,\s*$", blank[line_start:m.start()]):
                 continue                     # new URL(path, 'http://base'): a base for parsing a path

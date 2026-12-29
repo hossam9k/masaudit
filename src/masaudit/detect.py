@@ -145,6 +145,16 @@ _DEBUG_DIRS = {"sample", "samples", "example", "examples", "demo", "demos", "pre
 _DEBUG_MODULES = {"catalog", "showcase", "internal"}
 # A Gradle source set that ships (main, debug, release, a flavor): a file there is not a test by its name.
 _GRADLE_SET = re.compile(r"/src/\w+/")
+# A flavor for testers. Only with a source set's own folders below it: src/staging/ in a JavaScript app can ship.
+_TESTER_SET = re.compile(r"/src/(?:qa|uat|staging|integration|develop|dev)(?:debug|release)?/"
+                         r"(?:java|kotlin|res|assets|androidmanifest\.xml$|google-services\.json$)")
+# OneLoginIntegration-Info.plist, Info-Staging.plist
+_TESTER_PLIST = re.compile(r"(?:^|[a-z_. -])(?:Debug|Dev|Integration|QA|Staging|UAT)[-_. ]?Info\.plist$|"
+                           r"^Info[-_. ](?:Debug|Dev|Integration|QA|Staging|UAT)\.plist$")
+# A local server the developers run beside the app: apps/dev-api-server/, mock-server/.
+_DEV_SERVER = re.compile(r"/(?:dev|mock|fake|stub)[-_](?:api[-_])?(?:server|backend|api)/")
+# A Swift package that generates code: Codegen/Sources/.
+_CODEGEN = re.compile(r"/codegen/sources/")
 # Storybook's folders count as debug code for JavaScript-side files only. A folder named `stories` is often a
 # shipping feature (in native or JS code); Storybook's own files are `*.stories.*`.
 _JS_STORY_DIRS = {"storybook", ".storybook"}
@@ -176,14 +186,15 @@ def scope_of(path: str) -> str:
     module = low.split("/src/", 1)[0] if "/src/" in low else low.rsplit("/", 1)[0]
     named_test = _TEST_FILE.search(base) and not (base.endswith((".kt", ".java")) and _GRADLE_SET.search(p))
     if (_TEST_SOURCE_SET.search(p) or _TEST_TARGET.search(p) or named_test
-            or any(seg in _TEST_DIRS for seg in module.split("/"))
+            or any(seg in _TEST_DIRS for seg in module.split("/")) or _DEV_SERVER.search(low)
             or _JS_TEST_FILE.search(base)
             or (low.endswith(_JS_TEST_DIR_FILES) and any(seg in _JS_TEST_DIRS for seg in low.split("/")[:-1]))):
         return "test"
     if _JS_STORY_FILE.search(base) or (low.endswith(_JS_TEST_DIR_FILES)
                                        and any(seg in _JS_STORY_DIRS for seg in low.split("/")[:-1])):
         return "debug"
-    if any(d in low for d in ("/src/debug/", "/src/mock/", "/src/internal/")) or _PREVIEW_FILE.search(base):
+    if (any(d in low for d in ("/src/debug/", "/src/mock/", "/src/internal/")) or _PREVIEW_FILE.search(base)
+            or _TESTER_SET.search(low) or _TESTER_PLIST.search(base)):
         return "debug"
     # Mock and fake data kept in a shipping source set for previews and tests (com/acme/mock/factories/).
     if any(seg in _MOCK_DIRS for seg in low.split("/")[:-1]):
@@ -196,6 +207,6 @@ def scope_of(path: str) -> str:
         return "debug"
     top = low.lstrip("/").split("/", 1)[0]
     if (top in _TOOLING_TOP or low.endswith((".gradle", ".gradle.kts", "podfile", "package.swift", ".toml"))
-            or _JS_BUILD_FILE.search(base)):
+            or _JS_BUILD_FILE.search(base) or _CODEGEN.search(low)):
         return "build-script"
     return "main"

@@ -804,8 +804,8 @@
       "profiles": [
         "L1"
       ],
-      "why": "Code loaded with `DexClassLoader` or `System.load` from outside your signed package isn't covered by your signature. Whoever can replace that file controls your app, and Google Play forbids downloading executable code.",
-      "fix": "Ship all code inside the signed app. If you must load a file, load it only from a read-only path inside your own package.",
+      "why": "Code loaded with `DexClassLoader` or `System.load` from outside your signed package isn't covered by your signature. Whoever can replace that file controls your app, and Google Play forbids downloading executable code. The same goes for code from another installed app (`createPackageContext`): anyone can publish an app with that package name.",
+      "fix": "Ship all code inside the signed app. If you must load a file, load it only from a read-only path inside your own package. Before running another app's code, check its signing certificate with `hasSigningCertificate`.",
       "verify": "Check where each loaded file comes from and confirm none is downloaded or writable by other code.",
       "effort": "days",
       "book": "§19.5",
@@ -820,11 +820,11 @@
           ".java"
         ],
         "prefilter": "",
-        "regex": "\\b(?:DexClassLoader|InMemoryDexClassLoader|PathClassLoader|DelegateLastClassLoader)\\s*\\(|\\bSystem\\.load\\s*\\(",
+        "regex": "\\b(?:DexClassLoader|InMemoryDexClassLoader|PathClassLoader|DelegateLastClassLoader)\\s*\\(|\\bSystem\\.load\\s*\\(|\\bcreatePackageContext\\s*\\((?!\\s*(?:(?:\\w+\\s*\\.\\s*){0,3}(?:packageName|getPackageName\\s*\\(\\s*\\))|BuildConfig\\s*\\.\\s*APPLICATION_ID)\\s*,)(?:[^;{}()]|\\([^()]{0,80}\\)){0,300}?(?:\\bCONTEXT_INCLUDE_CODE\\b|,\\s*[13]\\s*\\))",
         "flags": "",
         "strings": "blank",
-        "unless_file": "applicationInfo\\s*\\.\\s*(?:sourceDir|splitSourceDirs)\\b|\\bgetApplicationInfo\\s*\\(\\s*\\)\\s*\\.\\s*(?:sourceDir|splitSourceDirs)\\b|\\bgetPackageCodePath\\s*\\(",
-        "message": "Code is loaded at runtime. Check that the file can't come from outside the signed app."
+        "unless_file": "applicationInfo\\s*\\.\\s*(?:sourceDir|splitSourceDirs)\\b|\\bgetApplicationInfo\\s*\\(\\s*\\)\\s*\\.\\s*(?:sourceDir|splitSourceDirs)\\b|\\bgetPackageCodePath\\s*\\(|\\b(?:checkSignatures|hasSigningCertificate)\\s*\\([\\s\\S]{0,1500}?\\bcreatePackageContext\\b",
+        "message": "Code is loaded at runtime, from a file or from another installed app. Check that it can't come from outside the signed app."
       }
     },
     {
@@ -1780,6 +1780,76 @@
       },
       "confidence": "medium",
       "detector": "android_keyboard_cache"
+    },
+    {
+      "id": "AND-077",
+      "title": "Release build is signed with the debug key",
+      "platform": "android",
+      "severity": "medium",
+      "profiles": [
+        "L1"
+      ],
+      "why": "The debug key is made for a developer's own computer, and its password is public. React Native projects even share one debug key, which is in every copy of the template. If an APK signed with a shared key reaches users, anyone can sign an update that installs over it. Google Play refuses builds signed with a debug certificate.",
+      "fix": "Give the release build type its own signing config that reads the keystore and passwords from the environment, and stop the build when they are missing. If your build server or EAS signs the app again, remove the debug line so a local release build can't be mistaken for the real one.",
+      "verify": "Run `apksigner verify --print-certs` on the release APK, or `keytool -printcert -jarfile` on the bundle. The certificate is your upload or release certificate, not `CN=Android Debug`.",
+      "effort": "minutes",
+      "book": "§15.6",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#156-signing-keys-and-release-integrity",
+      "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "// app/build.gradle.kts\nandroid {\n    signingConfigs {\n        create(\"release\") {\n            storeFile = System.getenv(\"UPLOAD_KEYSTORE_PATH\")?.let { file(it) }\n            storePassword = System.getenv(\"UPLOAD_KEYSTORE_PASSWORD\")\n            keyAlias = System.getenv(\"UPLOAD_KEY_ALIAS\")\n            keyPassword = System.getenv(\"UPLOAD_KEY_PASSWORD\")\n        }\n    }\n    buildTypes {\n        release {\n            signingConfig = signingConfigs.getByName(\"release\")\n        }\n    }\n}"
+      },
+      "confidence": "manual",
+      "detector": "android_release_debug_signed"
+    },
+    {
+      "id": "AND-078",
+      "title": "Content provider opens any file the caller names",
+      "platform": "android",
+      "severity": "high",
+      "profiles": [
+        "L1"
+      ],
+      "why": "openFile() turns text from the caller's URI into a file path. Android decodes `..%2F` to `../` before the provider sees it, so another app can walk out of the shared folder and open your databases, preferences, and tokens.",
+      "fix": "Look the file up by an ID in your own list instead of using the caller's text. If the name must come from the URI, resolve `canonicalFile` and refuse any path outside the shared folder. Set `android:exported=\"false\"` when no other app needs the provider, and use `FileProvider` to share single files.",
+      "verify": "Run `adb shell content read --uri 'content://AUTHORITY/..%2F..%2Fshared_prefs%2Fsession.xml'` with your provider's authority and confirm it fails with an error.",
+      "effort": "hours",
+      "book": "§17.4",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#174-content-providers",
+      "maswe": "MASWE-0050",
+      "masvs": "MASVS-CODE-4",
+      "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {\n    val shared = File(requireNotNull(context).filesDir, \"shared\").canonicalFile\n    val file = File(shared, uri.lastPathSegment.orEmpty()).canonicalFile\n    if (!file.path.startsWith(shared.path + File.separator)) {\n        throw FileNotFoundException(\"Outside the shared folder\")\n    }\n    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)\n}"
+      },
+      "confidence": "medium",
+      "detector": "android_provider_open_file"
+    },
+    {
+      "id": "AND-079",
+      "title": "App starts any Intent a link or another app describes",
+      "platform": "android",
+      "severity": "high",
+      "profiles": [
+        "L1"
+      ],
+      "why": "`Intent.parseUri` turns text into an Intent, and an `intent:` link can name any screen, including ones you don't export. The Intent runs as your app, so a web page or another app can open your private screens with data of its choice.",
+      "fix": "Before starting a parsed Intent, add `CATEGORY_BROWSABLE` and set both its component and its selector to null, so it only reaches screens that accept links. Better, open only the https links and app schemes you list, and refuse `intent:` links.",
+      "verify": "Load a page with the link `intent:#Intent;component=YOUR.PACKAGE/.PrivateActivity;end` in the WebView, tap it, and confirm the screen doesn't open.",
+      "effort": "hours",
+      "book": "§17.2",
+      "book_url": "https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#172-intents-explicit-versus-implicit",
+      "maswe": "MASWE-0032",
+      "masvs": "MASVS-PLATFORM-1",
+      "mastg": [],
+      "fix_code": {
+        "lang": "kotlin",
+        "code": "val target = Intent.parseUri(link, Intent.URI_INTENT_SCHEME).apply {\n    addCategory(Intent.CATEGORY_BROWSABLE)   // only screens that accept web links\n    component = null                         // the page can't name a screen of this app\n    selector = null                          // or hide one in the selector\n}\nstartActivity(target)"
+      },
+      "confidence": "medium",
+      "detector": "android_webview_intent_uri"
     }
   ]
 }

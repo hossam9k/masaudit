@@ -1,0 +1,4 @@
+on: push
+jobs:
+  labels:
+    uses: acme/shared/.github/workflows/labels.yml@3d3c42e5aac5ba805825da76410c181273ba90b1 # v1

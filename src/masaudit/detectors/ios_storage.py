@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import re
+from collections import Counter
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
@@ -18,7 +20,7 @@ from masaudit.detectors.ios_project import (
 )
 from masaudit.model import Rule
 from masaudit.parsers import plist
-from masaudit.textscan import bracket_match, holds_any
+from masaudit.textscan import bracket_match, holds_any, text_memo
 
 
 # ============================================================================ storage
@@ -119,6 +121,8 @@ def keychain_migratable(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if re.search(r"(?:==|!=|===|!==)\s*\(?\s*$", before) or re.search(r"\bcase\s+$", before) \
                     or re.match(r"\s*(?:as\s+String\s*)?\)?\s*(?:==|!=)", after):
                 continue
+            if _only_searches(code, m.start()):
+                continue
             line = ctx.line_of(code, m.start())
             yield Hit(path, line, ctx.snippet(path, line),
                       "This Keychain accessibility class has no ThisDeviceOnly suffix.")
@@ -131,6 +135,46 @@ def keychain_migratable(ctx: Context, rule: Rule) -> Iterable[Hit]:
                           "This KeychainAccess keychain never sets .accessibility(...), so its items use the "
                           "library default .afterFirstUnlock, which isn't ThisDeviceOnly.")
     yield from _js_keychain_hits(ctx, always=False)
+
+
+_FUNC_NAME = re.compile(r"func\s+(\w+)")
+_CALLED = re.compile(r"(?<!\w)(?<!func )([A-Za-z_]\w*)\s{0,20}\(")
+# A search call, and the function called for its first argument if there is one: `SecItemUpdate(Self.oldItems(`.
+_SEARCH_CALL = re.compile(r"\bSecItem(?:Update|CopyMatching|Delete)\s{0,20}\(\s{0,200}(?:[A-Za-z_]\w*\s{0,20}\.\s{0,20})?"
+                          r"(?:([A-Za-z_]\w*)\s{0,20}\()?")
+
+
+def _only_searches(code: str, pos: int) -> bool:
+    """The class at `pos` belongs to a query that finds items and never stores one, as when an app looks for items an
+    older version wrote. The dictionary holds kSecClass, which the attributes an update writes can't, and either its
+    function calls SecItem search functions and not SecItemAdd, or every call to its function is such a search."""
+    start = max(0, pos - 1500)
+    depth, opened = 0, -1
+    for i in range(pos - 1, start - 1, -1):
+        if code[i] == "]":
+            depth += 1
+        elif code[i] == "[":
+            if depth == 0:
+                opened = i
+                break
+            depth -= 1
+    if opened == -1 or "kSecClass" not in code[opened:bracket_match(code, opened, "[", "]")]:
+        return False
+    begin, end = _enclosing_function(code, pos)
+    return text_memo(code, ("only_searches", begin, end), lambda: _function_only_searches(code, begin, end))
+
+
+def _function_only_searches(code: str, begin: int, end: int) -> bool:
+    if code.find("SecItemAdd", begin, end) != -1:
+        return False
+    if _SEARCH_CALL.search(code, begin, end):
+        return True
+    name = _FUNC_NAME.match(code, begin, end)
+    if not name:
+        return False
+    calls = text_memo(code, ("calls",), lambda: Counter(_CALLED.findall(code)))[name.group(1)]
+    searches = text_memo(code, ("search_calls",), lambda: Counter(_SEARCH_CALL.findall(code)))[name.group(1)]
+    return 0 < calls == searches
 
 
 _UD_KEY = r"(?![^\"]*(?:fcm|apns|push|device))[^\"]*(?:token|password|passwd|secret|jwt|credential|api_?key|session_?key)[^\"]*"
@@ -461,9 +505,33 @@ _BIO_BINDING = re.compile(r"\.biometry(?:CurrentSet|Any)\b|\.userPresence\b"
                           r"|kSecAccessControl(?:BiometryCurrentSet|BiometryAny|UserPresence|TouchIDCurrentSet|TouchIDAny)\b")
 
 
+# A keychain read made with an LAContext: Security's attribute, or KeychainAccess's `.authenticationContext(context)`.
+_READS_WITH_CONTEXT = re.compile(r"\bkSecUseAuthenticationContext\b|\.authenticationContext\s*\(")
+# A call whose one argument is a plain name: `onSuccess(context)`, `read(with: context)`.
+_SOLE_ARGUMENT = re.compile(r"(?<=\w)\(\s{0,200}(?:\w{1,60}\s{0,20}:\s{0,200})?([A-Za-z_]\w*)\s{0,200}\)")
+_CONTEXT_NAME = re.compile(r"\b([A-Za-z_]\w*)\s*$")
+
+
+def _hands_context_on(code: str, call: re.Match[str]) -> bool:
+    """After evaluatePolicy, its function passes the evaluated context to another call: `onSuccess(context)`."""
+    name = _CONTEXT_NAME.search(code, max(0, call.start() - 80), call.start())
+    if not name:
+        return False
+    passed = text_memo(code, ("sole_arguments",), lambda: _positions(_SOLE_ARGUMENT, code)).get(name.group(1), [])
+    k = bisect.bisect_left(passed, call.end())
+    return k < len(passed) and passed[k] < _enclosing_function(code, call.start())[1]
+
+
+def _positions(rx: re.Pattern[str], code: str) -> Dict[str, List[int]]:
+    out: Dict[str, List[int]] = {}
+    for m in rx.finditer(code):
+        out.setdefault(m.group(1), []).append(m.start())
+    return out
+
+
 @detector("ios_biometric_boolean")
 def biometric_boolean(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    binds_elsewhere = None
+    binds_elsewhere = reads_with_context = None
     for path in ctx.files(*CODE_SUFFIXES):
         raw = ctx.text(path)
         if raw is None or "evaluatePolicy" not in raw:
@@ -475,6 +543,12 @@ def biometric_boolean(ctx: Context, rule: Rule) -> Iterable[Hit]:
             if binds_elsewhere is None:
                 binds_elsewhere = _search_code(ctx, _BIO_BINDING, include_tests=False,
                                                literals=("biometry", "userPresence", "kSecAccessControl"))
+            if binds_elsewhere and _hands_context_on(code, m):
+                if reads_with_context is None:
+                    reads_with_context = _search_code(ctx, _READS_WITH_CONTEXT, include_tests=False,
+                                                      literals=("uthenticationContext",))
+                if reads_with_context:
+                    continue                  # the keychain, not the boolean, decides
             line = ctx.line_of(code, m.start())
             msg = "evaluatePolicy is used, and this file never touches a key protected by SecAccessControl."
             if binds_elsewhere:

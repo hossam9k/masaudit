@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Android rule: SQL built by joining strings (AND-020)."""
+"""Android rules: input that becomes SQL (AND-020), or a file path in a content provider (AND-078)."""
 
 from __future__ import annotations
 
@@ -9,29 +9,28 @@ import re
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
-from masaudit.detect import scope_of
 from masaudit.detectors.android_code import (
     _FUN_HEAD, _MAX_ARGS_SPAN, _args, _camel, _class_at, _function_at, _match, _sites,
 )
 from masaudit.detectors.android_project import (
-    _class_index, _code_files_any, _declared_permissions, _hit, _manifests, _permission_strength, _simple,
+    _class_index, _code_files_any, _hit, _manifests, _open_providers,
 )
+from masaudit.detectors.cross_code import _DDL_START, _NUMERIC_TOKENS, _VALUE_CTX, _in_value_list, _quote_open
 from masaudit.model import Rule
-from masaudit.parsers import manifest, xmlsafe
 from masaudit.textscan import text_memo
 
 
 # ---------------------------------------------------------------------------- SQL
 
-_SQL_CALL = re.compile(r"\b(?:rawQuery|execSQL)\s*\(")
-_DDL_START = re.compile(r"^\s*(?:CREATE|DROP|ALTER|PRAGMA|ANALYZE|REINDEX|VACUUM)\b", re.IGNORECASE)
-_VALUE_CTX = re.compile(r"(?:[=<>]|\bLIKE|\bGLOB|\bMATCH|\bIS|\bDEFAULT|\bLIMIT|\bOFFSET|\bBETWEEN)\s*$", re.IGNORECASE)
-_NUMERIC_TOKENS = {"id", "ids", "index", "count", "size", "limit", "offset", "timestamp", "time", "millis", "ms",
-                   "version", "position", "year", "month", "day", "days", "length", "rank", "num", "number", "total",
-                   "max", "min", "age", "hours", "seconds", "minutes", "pos", "idx", "level", "type", "flags", "code",
-                   "date", "sent", "received", "expiration", "expires", "duration", "ttl", "timeout", "delay", "i",
-                   "j", "k", "n"}
+_SQL_CALL = re.compile(r"\b(?P<raw>rawQuery|execSQL|SimpleSQLiteQuery|RoomRawQuery|compileStatement)\s*\(|"
+                       r"\.\s*(?P<clause>query|delete|update)\s*\(|\.\s*(?P<driver>executeQuery|execute)\s*\(")
+_DATABASE = re.compile(r"\bSQLite(?:Database|OpenHelper|QueryBuilder)\b|\bSupportSQLite\w+|\b(?:get)?(?:[wW]rit|[rR]ead)ableDatabase\b")
+# How many arguments each SQLite call takes, and which one is the WHERE clause.
+_WHERE_AT = {("query", 7): 2, ("query", 8): 2, ("query", 9): 3, ("query", 10): 3, ("delete", 3): 1, ("update", 4): 2,
+             ("update", 5): 3}
+_SQL_START = re.compile(r"\s*(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|WITH)\b", re.IGNORECASE)
 _CONST_TERM = r"(?:\"[^\"\n]*\"|(?:[A-Za-z_]\w*\.)*[A-Z][A-Z0-9_]*)"
+_CHOSEN = r"(?:" + _CONST_TERM + r"|-?\d+)"
 # The `+` between terms is required: an optional one splits a long name in exponentially many ways.
 _CONST_SUM = re.compile(r"\s*" + _CONST_TERM + r"(?:\s*\+\s*" + _CONST_TERM + r")*\s*(?:\+\s*)?")
 # Output that can't contain a quote: Base64, hex, UUIDs.
@@ -45,7 +44,7 @@ def _sql_is_constant(expr: str, code: str, blank: str = "", idx: int = -1) -> bo
     if _QUOTE_FREE.search(e):
         return True
     # (flag) ? "1" : "0"   /   if (flag) "1" else "0"
-    if len(e) < 300 and re.fullmatch(r"\(*.*?(?:\?|\bif\b[^\"]*\))\s*" + _CONST_TERM + r"\s*(?::|\belse\b)\s*" + _CONST_TERM + r"\s*\)*",
+    if len(e) < 300 and re.fullmatch(r"\(*.*?(?:\?|\bif\b[^\"]*\))\s*" + _CHOSEN + r"\s*(?::|\belse\b)\s*" + _CHOSEN + r"\s*\)*",
                     e, re.DOTALL):
         return True
     bare = re.sub(r"\(\)$", "", e)
@@ -57,8 +56,9 @@ def _sql_is_constant(expr: str, code: str, blank: str = "", idx: int = -1) -> bo
     if len(segs) >= 2 and segs[-1] in ("name", "code", "id", "value", "ordinal", "serialize", "tableName", "TABLE") \
             and re.fullmatch(r"[A-Z]\w*", segs[0]):
         return True
-    m = re.search(r"\b(?:const\s+val|val|var|String|final\s+String)\s+" + re.escape(segs[-1]) +
-                  r"\s*(?::\s*String\s*)?=\s*((?:\"[^\"\n]*\"|[^;\n\"]|\+[ \t]*\n)+)", code)
+    m = text_memo(code, ("sql_declared", segs[-1]), lambda: re.search(
+        r"\b(?:const\s+val|val|var|String|final\s+String)\s+" + re.escape(segs[-1]) +
+        r"\s*(?::\s*String\s*)?=\s*((?:\"[^\"\n]*\"|[^;\n\"]|\+[ \t]*\n)+)", code))
     if m and _CONST_SUM.fullmatch(m.group(1)):
         return True
     if m and len(segs) == 1:
@@ -82,10 +82,15 @@ def _param_constant(name: str, code: str, blank: str, idx: int) -> bool:
     if expr_fun is not None:
         close = _match(blank, expr_fun.end() - 1, "(", ")")
         if close < idx and re.match(r"\s*(?::\s*[\w.<>?, ]+)?\s*=", blank[close + 1:idx]):
-            fn, head_open = expr_fun.group("name"), expr_fun.end() - 1
+            fn = expr_fun.group("name")
             lo = close + 1
     if not fn:
         return False
+    return text_memo(blank, ("param_constant", name, fn, lo), lambda: _called_with_constants(name, fn, lo, code, blank))
+
+
+def _called_with_constants(name: str, fn: str, lo: int, code: str, blank: str) -> bool:
+    """Every call in this file to `fn`, whose body starts at lo, passes a constant as `name`."""
     heads = list(re.finditer(r"\b" + re.escape(fn) + r"\s*\(", blank[:lo]))
     if not heads:
         return False
@@ -159,6 +164,16 @@ def _sql_is_numeric(expr: str, code: str = "") -> bool:
     return bool(tokens) and tokens[-1] in _NUMERIC_TOKENS
 
 
+def _template_end(code: str, brace: int, b: int) -> int:
+    """Where the `${…}` whose `{` is at `brace` closes, or b."""
+    depth = 0
+    for m in _TEMPLATE_PART.finditer(code, brace, b):
+        depth += {"{": 1, "}": -1}.get(m.group(), 0)
+        if depth == 0:
+            return m.start()
+    return b
+
+
 def _sql_pieces(code: str, a: int, b: int, kotlin: bool) -> List[Tuple[str, str]]:
     """Split a SQL argument into literal text and interpolated expressions, in order."""
     out: List[Tuple[str, str]] = []
@@ -168,10 +183,15 @@ def _sql_pieces(code: str, a: int, b: int, kotlin: bool) -> List[Tuple[str, str]
         if code.startswith('"""', i):
             end = code.find('"""', i + 3)
             end = b if end == -1 or end > b else end
+            while kotlin and end + 3 < b and code[end + 3] == '"':
+                end += 1
             return i + 3, end, end + 3
         j = i + 1
         while j < b and code[j] != '"' and code[j] != "\n":
-            j += 2 if code[j] == "\\" else 1
+            if kotlin and code.startswith("${", j):     # "… ${ids.joinToString("','")} …" holds strings of its own
+                j = min(_template_end(code, j + 1, b), b - 1) + 1
+            else:
+                j += 2 if code[j] == "\\" else 1
         return i + 1, j, j + 1
 
     def flush(start: int, end: int) -> None:
@@ -243,31 +263,7 @@ def _template_pieces(lit: str, kotlin: bool) -> List[Tuple[str, str]]:
     return out
 
 
-def _quote_open(sql: str) -> bool:
-    """Does the SQL text so far end inside a quoted string?"""
-    q = ""
-    for ch in sql:
-        if q:
-            if ch == q:
-                q = ""
-        elif ch in ("'", '"'):
-            q = ch
-    return bool(q)
-
-
-def _in_value_list(sql: str) -> bool:
-    depth_stack = []
-    for m in re.finditer(r"\(|\)", sql):
-        if m.group(0) == "(":
-            depth_stack.append(m.start())
-        elif depth_stack:
-            depth_stack.pop()
-    if not depth_stack:
-        return False
-    before = sql[:depth_stack[-1]]
-    return bool(re.search(r"\b(?:VALUES|IN)\s*$", before, re.IGNORECASE))
-
-
+_TEMPLATE_PART = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|[{}]")
 _FORMAT_SPEC = re.compile(r"%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?([sdfxXcb])")
 _MIGRATION_FUN = {"migrate", "onUpgrade", "onDowngrade"}
 _MIGRATION_PATH = re.compile(r"(?i)(?:^|/)(?:migrations?|DBUpgrader)[^/]*(?:/|\.(?:kt|java)$)")
@@ -311,6 +307,33 @@ def _enum_typed(ctx: Context, expr: str, code: str) -> bool:
     _subs, _sup, files = _class_index(ctx)
     rx = re.compile(r"\benum\s+(?:class\s+)?" + re.escape(tm.group(1)) + r"\b")
     return any(rx.search(ctx.code(f, False) or "") for f in files.get(tm.group(1), []))
+
+
+def _no_text(ctx: Context, expr: str, code: str) -> bool:
+    """A number, a UUID, a date, or an enum constant's name: judged once per file."""
+    return text_memo(code, ("sql_no_text", expr), lambda: _sql_is_numeric(expr, code) or _plain_typed(expr, code)
+                     or _enum_typed(ctx, expr, code))
+
+
+# Values whose text is digits, letters, and separators, never a quote.
+_PLAIN_TYPE = (r"(?:UUID|Uuid|Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Duration|Int|Long|Short|"
+               r"Byte|Double|Float|Boolean|Integer|int|long|short|byte|double|float|boolean)")
+_QUOTES_EACH = re.compile(r"\bjoinToString\s*\([^{}]{0,200}\"[^\"\n]{0,20}'[^\"\n]{0,20}\"")      # joinToString(prefix = "'")
+_JOINED = re.compile(r"(\w+)\s*\.\s*joinToString\s*\(([^{}]*)\)")
+
+
+def _plain_typed(expr: str, code: str) -> bool:
+    """`id` declared as a UUID, a date, or a number, or `ids.joinToString(…)` over a list of them, wherever this
+    file declares the name."""
+    joined = _JOINED.fullmatch(expr)
+    if not joined and not re.fullmatch(r"\w+", expr):
+        return False
+    name = re.escape(joined.group(1) if joined else expr)
+    many = r"(?:\w*(?:List|Set|Collection|Iterable|Array)\s*<\s*)" if joined else ""
+    kotlin = re.findall(rf"(?<![\w.]){name}\s*:\s*([\w.]+(?:\s*<[^<>\n]{{0,80}}>)?)", code)
+    java = [] if joined else re.findall(rf"(?<![\w.])([A-Za-z]\w*)\s+{name}\s*[,;=)]", code)
+    java = [t for t in java if t not in ("return", "val", "var", "in", "new", "case", "else", "throw")]
+    return bool(kotlin or java) and all(re.fullmatch(rf"(?:[\w.]*\.)?{many}{_PLAIN_TYPE}\s*>?", t) for t in kotlin + java)
 
 
 _JAVA_NUMBER = r"(?:int|long|short|byte|double|float|boolean|Integer|Long|Short|Byte|Double|Float|Boolean)"
@@ -510,17 +533,51 @@ def _sql_initializer(blank: str, name: str, at: int, kotlin: bool) -> Optional[T
     return start, _statement_end(blank, start, kotlin)
 
 
+def _sql_argument(code: str, blank: str, m: "re.Match[str]") -> Optional[Tuple[int, int]]:
+    """The argument of the call at `m` that is SQL: the whole statement, or a WHERE clause; None when it has none."""
+    spans = _args(blank, m.end() - 1)
+    if not spans:
+        return None
+    if m.group("raw"):
+        return spans[0]
+    if m.group("driver"):                         # SQLDelight: driver.executeQuery(null, "SELECT …", mapper, 0)
+        return spans[1] if len(spans) >= 3 and "SqlDriver" in blank else None
+    if not text_memo(blank, ("sqlite_file",), lambda: bool(_DATABASE.search(blank))):
+        return None
+    first = code[spans[0][0]:spans[0][1]]
+    if len(spans) <= 2 and m.group("clause") == "query" and _SQL_START.match(first.lstrip(' "\n')):
+        return spans[0]                           # SupportSQLiteDatabase.query("SELECT …")
+    at = _WHERE_AT.get((m.group("clause"), len(spans)))
+    # A ContentResolver takes a Uri first: the SQL runs in another app's provider, which has its own checks.
+    return None if at is None or re.search(r"[uU]ri\b|URI\b", first) else spans[at]
+
+
+# `FROM "$table"`, `ADD "$column"`, `FROM "a" x, "$b"`: double quotes around a name, not a value.
+_QUOTED_NAME = re.compile(r"(?:\b(?:FROM|JOIN|INTO|UPDATE|TABLE|INDEX|VIEW|TRIGGER|EXISTS|ON|ADD|COLUMN|TO|RENAME)\s*|"
+                          r"\bFROM\s[^;()'=]{0,200},\s*)\"\w*$", re.IGNORECASE)
+_URI_SEGMENT = re.compile(r"\b(?:getLastPathSegment|lastPathSegment|pathSegments|getPathSegments)\b")
+
+
+def _matched_number(expr: str, code: str, blank: str) -> bool:
+    """A URI segment, or a variable that holds one, that the UriMatcher's `/#` patterns already limit to digits."""
+    if "UriMatcher" not in blank or '/#"' not in code or '/*"' in code:
+        return False
+    if re.fullmatch(r"\w+", expr):
+        held = re.findall(rf"\b(?:val|var|String)\s+{expr}\s*(?::\s*String\??\s*)?=\s*([^;\n]*)", blank)
+        return bool(held) and all(_URI_SEGMENT.search(h) for h in held)
+    return bool(_URI_SEGMENT.search(expr))
+
+
 @detector("android_sql_concat")
 def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    for path, code, blank in _code_files_any(ctx, ("rawQuery", "execSQL")):
-        if "rawQuery" not in blank and "execSQL" not in blank:
-            continue
+    for path, code, blank in _code_files_any(ctx, ("rawQuery", "execSQL", "SQLite", "ableDatabase", "RoomRawQuery",
+                                                   "SqlDriver")):
         kotlin = path.endswith(".kt")
         for m in _sites(_SQL_CALL.finditer(blank)):
-            spans = _args(blank, m.end() - 1)
-            if not spans:
+            argument = _sql_argument(code, blank, m)
+            if argument is None:
                 continue
-            a, b = spans[0]
+            a, b = argument
             var = _sql_variable(blank[a:b])
             if var:
                 init = _sql_initializer(blank, var, m.start(), kotlin)
@@ -560,7 +617,7 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
             sql = ""
             bad = None
             ddl = None
-            for kind, text in pieces[:400]:
+            for kind, text in pieces[:200]:
                 if kind == "lit":
                     sql += text
                     continue
@@ -572,14 +629,20 @@ def sql_concat(ctx: Context, rule: Rule) -> Iterable[Hit]:
                 quoted = _quote_open(sql)
                 sql_before = sql
                 sql += "X"
-                if _sql_is_constant(expr, code, blank, m.start()) or _sql_is_numeric(expr, code) \
-                        or _enum_typed(ctx, expr, code) or _numeric_here(expr, blank, m.start()) \
+                if _sql_is_constant(expr, code, blank, m.start()) or _no_text(ctx, expr, code) \
+                        or _numeric_here(expr, blank, m.start()) \
                         or _numeric_getter(ctx, expr, code) or _own_numeric_getter(expr, blank, m.start()):
                     continue
-                if quoted:
+                if quoted and _QUOTED_NAME.search(sql_before):
+                    continue
+                if quoted or _QUOTES_EACH.search(expr):
                     bad = expr
                     break
+                if _matched_number(expr, code, blank):
+                    continue
                 tail = sql_before.rstrip()
+                if ddl and tail.upper().endswith("DEFAULT"):
+                    continue          # a schema statement can't take bind arguments
                 if _VALUE_CTX.search(sql_before) or (tail.endswith(",") and _in_value_list(sql_before)):
                     bad = expr
                     break
@@ -612,28 +675,6 @@ _QB_STRICT = re.compile(r"\bsetStrict\s*\(\s*true\s*\)|\b(?:isStrict|strict)\s*=
 _PROVIDER_QUERY = re.compile(r"(?:\boverride\s+fun|\bpublic\s+(?:final\s+)?(?:@\w+\s+)?Cursor)\s+query\s*\(")
 
 
-def _open_providers(ctx: Context) -> Set[str]:
-    """Simple class names of content providers any app can query: exported, with no read permission (or only
-    one any app can request) and no path permissions."""
-    def compute() -> Set[str]:
-        declared = _declared_permissions(ctx)
-        out: Set[str] = set()
-        for path, root in _manifests(ctx):
-            if scope_of(path) == "test":
-                continue
-            for c in manifest.components(root, ("provider",)):
-                if not xmlsafe.is_true(c.get("android:exported")) or \
-                        any(ch.tag == "path-permission" for ch in c.children):
-                    continue
-                perms = [c.get(a) for a in ("android:readPermission", "android:permission") if c.get(a)]
-                if any(manifest.is_placeholder(p) or _permission_strength((p or "").strip(), declared) != "weak"
-                       for p in perms):
-                    continue
-                out.add(_simple(c.get("android:name") or ""))
-        return out
-    return ctx.memo("open_providers", compute)
-
-
 def _query_builder(ctx: Context) -> Iterator[Hit]:
     """SQLiteQueryBuilder in a content provider: a WHERE fragment built from input (appendWhere), and a caller's
     selection passed to query() by a provider any app can call, with the builder not in strict mode."""
@@ -650,7 +691,7 @@ def _query_builder(ctx: Context) -> Iterator[Hit]:
                     continue
                 if expr not in safe:
                     safe[expr] = _sql_is_constant(expr, code, blank, m.start()) or _sql_is_numeric(expr, code) \
-                        or _enum_typed(ctx, expr, code)
+                        or _enum_typed(ctx, expr, code) or _matched_number(expr, code, blank)
                 if safe[expr]:
                     continue
                 shown = re.sub(r"\s+", " ", expr)[:60]
@@ -690,3 +731,85 @@ def _query_builder(ctx: Context) -> Iterator[Hit]:
                            f"The exported provider {cls} passes the caller's selection to SQLiteQueryBuilder.query() "
                            "without setStrict(true), so another app can add SQL that reads other tables.")
                 break
+
+
+# ---------------------------------------------------------------------------- files a content provider opens
+
+_OPEN_FILE = re.compile(r"\b(?:fun|ParcelFileDescriptor|AssetFileDescriptor)\s+(?:openFile|openAssetFile|openTypedAssetFile)"
+                        r"\s*\(\s*(?:@\w+\s+)?(?:final\s+)?(?:Uri\s+(\w+)|(\w+)\s*:\s*Uri\b)")
+_URI_TEXT = (r"\s*(?:!!|\?)?\s*\.\s*(?:(?:lastPathSegment|path|encodedPath|pathSegments)\b(?:\s*(?:\[[^\[\]]{0,40}\]|\.\s*(?:last|get|first)"
+             r"\s*\([^()]{0,40}\)))?|get(?:LastPathSegment|Path|EncodedPath)\s*\(\s*\)|getPathSegments\s*\(\s*\)\s*\.\s*get\s*"
+             r"\([^()]{0,60}(?:\(\s*\))?[^()]{0,20}\)|getQueryParameter\s*\([^()]{0,60}\))"
+             r"(?!\s*(?:!!|\?)?\s*\.\s*(?:to(?:Int|Long)\w*|replace|substringAfterLast)\b)")
+_PATH_SINK = re.compile(r"\b(?:File|FileInputStream|RandomAccessFile|Paths\s*\.\s*get|Path\s*\.\s*of)\s*\(|\.\s*resolve\s*\(")
+_PATH_CHECKED = re.compile(r"canonical(?:Path|File)|getCanonical|toRealPath|\bnormalize\s*\(|[\"']\.\.[/\"']|[aA]llowed|[wW]hitelist"
+                           r"|\b\w*[sS]aniti[sz]e\w*|\b[vV]alidate\w*|\bis(?:Valid|Safe)\w*")
+# Keeps only the last part of the name, or makes a new one.
+_ONE_NAME = re.compile(r"\.name\b(?!\s*\()|\bgetName\s*\(\s*\)|replace(?:All)?\s*\(|\bUUID\b|\.substringAfterLast\s*\(\s*['\"/]")
+_NESTED_CALL = re.compile(r"(?<![\w.])(?!(?:requireNotNull|checkNotNull)\b)[\w.]+\s*(?:\([^()\[\]]*\)|\[[^()\[\]]*\])")
+
+
+@detector("android_provider_open_file")
+def provider_open_file(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, code, blank in _code_files_any(ctx, ("openFile", "openAssetFile", "openTypedAssetFile")):
+        for m in _sites(_OPEN_FILE.finditer(blank)):
+            close = _match(blank, blank.find("(", m.start()), "(", ")")
+            head = re.compile(r"[^{}=;]{0,200}([{=])").match(blank, close + 1)
+            if not head:
+                continue
+            if head.group(1) == "{":
+                end = _match(blank, head.start(1), "{", "}")
+            else:                                 # fun openFile(uri: Uri, mode: String) = ParcelFileDescriptor.open(…)
+                following = re.compile(r"\b(?:fun|val|var|class|object)\b").search(blank, head.end(), head.end() + 1000)
+                end = following.start() if following else min(len(blank), head.end() + 1000)
+            body = code[head.end():min(end, head.end() + 20_000)]
+            at = _uri_path_sink(body, m.group(1) or m.group(2))
+            # With only `/#` patterns, every URI the provider accepts ends in digits.
+            if at is None or _PATH_CHECKED.search(body) or (
+                    "/#\"" in code and "/*\"" not in code and "UriMatcher" in blank):
+                continue
+            cls = _class_at(blank, m.start())
+            if not _provider_is_open(ctx, cls):
+                continue
+            yield _hit(ctx, path, ctx.line_of(blank, head.end() + at),
+                       "openFile() builds a file path from the caller's URI. `..%2F` in the URI arrives here as `../`, so "
+                       f"another app can open any file {cls or 'this provider'} can read.")
+
+
+def _uri_path_sink(body: str, uri: str) -> Optional[int]:
+    """Where text taken from `uri` becomes a file path in an openFile() body, or None."""
+    text = re.compile(r"(?<![\w.])" + re.escape(uri) + _URI_TEXT)
+    marked = text.sub(lambda t: "\x01".ljust(len(t.group(0))), body)       # same length, so offsets hold
+    names: Set[str] = set()
+    for _ in range(2):
+        held = re.compile(r"\x01" + "".join(rf"|(?<![\w.]){re.escape(n)}\b(?!\s*[(=])" for n in sorted(names)[:20]))
+        for a in re.finditer(r"\b(?:val|var|String)\s+(\w+)\s*(?::\s*String\??\s*)?=\s*([^;\n]*)", marked):
+            if held.search(_NESTED_CALL.sub(" ", a.group(2))) and not _ONE_NAME.search(a.group(2)):
+                names.add(a.group(1))
+    held = re.compile(r"\x01" + "".join(rf"|(?<![\w.]){re.escape(n)}\b(?!\s*[(=])" for n in sorted(names)[:20]))
+    for sink in _sites(_PATH_SINK.finditer(marked)):
+        close = marked.find(")", sink.end(), sink.end() + 400)
+        while 0 <= close and marked.count("(", sink.end(), close) > marked.count(")", sink.end(), close):
+            close = marked.find(")", close + 1, sink.end() + 400)
+        if close < 0 or re.match(r"\s*\.\s*(?:name\b|getName\s*\()", marked[close + 1:close + 20]):
+            continue                              # File(name).name keeps only the last segment
+        if held.search(_NESTED_CALL.sub(" ", marked[sink.end():close])):
+            return sink.start()
+    return None
+
+
+def _provider_is_open(ctx: Context, cls: str) -> bool:
+    """Any app can open `cls` or a subclass of it; also when there is no manifest to check."""
+    if not any(True for _ in _manifests(ctx)):
+        return True
+    subclasses = _class_index(ctx)[0]
+    seen: Set[str] = set()
+    todo = [cls]
+    while todo and len(seen) < 200:
+        c = todo.pop()
+        if c in _open_providers(ctx):
+            return True
+        if c not in seen:
+            seen.add(c)
+            todo.extend(sorted(subclasses.get(c, ())))
+    return False

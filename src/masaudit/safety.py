@@ -48,6 +48,7 @@ SCANNED_SUFFIXES = {
     ".xcprivacy",
     ".sq", ".sqm",    # SQLDelight tables and migrations
     ".c", ".cc", ".cpp", ".mk", ".podspec", ".storyboard", ".xib", ".sh",
+    ".rules",         # Firebase Security Rules (firestore.rules, storage.rules)
     ".html", ".htm",  # pages bundled with the app and shown in a WebView
 }
 SCANNED_NAMES = {"Podfile", "Package.swift", "Cartfile", "gradlew", "CODEOWNERS", "Fastfile",
@@ -342,6 +343,8 @@ def read_head(root: str, rel: str, size: int) -> Optional[bytes]:
 # Secret-looking values are masked in every output (reports, SARIF, terminal).
 # Two passes: known token formats first, then any long base64/hex-like run that contains a digit.
 _MASK_WINDOW = 400
+MASKED = "…[masked]"
+SNIPPET_MAX = 160
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
@@ -372,7 +375,7 @@ _NAMED_SECRET = re.compile(
 
 def _hide(val: str) -> str:
     shown = val[:4] if len(val) > 8 else ""
-    return f"{shown}…[masked]"
+    return shown + MASKED
 
 
 def mask(text: str) -> str:
@@ -385,12 +388,12 @@ def mask(text: str) -> str:
     def long_value(m: "re.Match[str]") -> str:
         val = m.group(0)
         # Long runs without a digit are identifiers (NSAllowsArbitraryLoadsInWebContent), not secrets.
-        if "…[masked]" in val or not any(ch.isdigit() for ch in val):
+        if MASKED in val or not any(ch.isdigit() for ch in val):
             return val
         return _hide(val)
 
     line = _LONG_VALUE.sub(long_value, line)
-    return line[:160]
+    return line[:SNIPPET_MAX]
 
 
 def mask_names(snippet: str) -> str:
@@ -401,7 +404,7 @@ def mask_names(snippet: str) -> str:
         g = next(name for name in ("v1", "v2", "v3") if m.group(name) is not None)
         val = m.group(g)
         key = (m.group("key") or "").lower() if g == "v1" else ""
-        if ("…[masked]" in val or val.strip().lower() in _NOT_A_SECRET or "://" in val or " " in val.strip()
+        if (MASKED in val or val.strip().lower() in _NOT_A_SECRET or "://" in val or " " in val.strip()
                 or key.endswith(_NAME_NOT_SECRET)):
             return m.group(0)               # a URL, a sentence, or a name like tokenEndpoint or passwordHint
         start, end = m.start(g) - m.start(), m.end(g) - m.start()
@@ -528,5 +531,5 @@ def as_dict(value: Any) -> Dict[str, Any]:
 def mask_value(snippet: str, value: str) -> str:
     """Mask `value` in a snippet even when it is too short for the generic masker."""
     if value and value in snippet:
-        return snippet.replace(value, (value[:4] if len(value) > 8 else "") + "…[masked]")
+        return snippet.replace(value, (value[:4] if len(value) > 8 else "") + MASKED)
     return snippet

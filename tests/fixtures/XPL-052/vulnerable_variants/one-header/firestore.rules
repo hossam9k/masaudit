@@ -1,0 +1,7 @@
+service cloud.firestore {
+  match /databases/{database}/documents/{document=**} {
+    function open() { return true; }
+    allow get, list: if open();
+    allow create: if (true);
+  }
+}

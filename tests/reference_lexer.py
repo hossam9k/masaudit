@@ -76,6 +76,8 @@ def strip(code: str, lang: str, keep_strings: bool = True) -> str:
         if triple:
             end = code.find(triple, i + 3)
             end = n if end == -1 else end + 3
+            while lang == "kotlin" and end < n and code[end] == '"':      # `"""name = "$x""""`: the last three close it
+                end += 1
             out.append(_blank(code[i:end], keep_strings, 3))
             i = end
             continue

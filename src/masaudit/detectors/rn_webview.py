@@ -18,6 +18,7 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from masaudit.detect import scope_of
 from masaudit.detectors.reactnative import (UNKNOWN, Element, imports, in_dev, js_files, jsx_elements, literal)
+from masaudit.detectors.cross_code import weak_host_tests
 from masaudit.context import Context, Hit, Rule, detector
 from masaudit.textscan import bracket_match
 
@@ -95,7 +96,9 @@ class _File:
             for m in _FUNC_DEF.finditer(self.blank):
                 name = next(g for g in m.groups() if g)
                 ix["func"].setdefault(name, m.end())
-            ix["checked"] = bool(_CHECKED.search(self.blank))
+            weak = weak_host_tests(self.code, self.blank, 0, len(self.blank))
+            ix["weak"] = weak[0].example if weak and not _EXACT_HOST.search(self.blank) else ""
+            ix["checked"] = bool(_CHECKED.search(self.blank)) and not ix["weak"]
             self._index = ix
         return self._index
 
@@ -388,6 +391,8 @@ _CHECKED = re.compile(r"\bnew\s+URL\s*\(|\bURL\s*\.\s*parse\s*\(|\burl-parse\b|\
                       r"\b(?:is|check|validate|verify|assert)[A-Za-z]{0,30}(?:Url|URL|Host|Origin|Domain|Link)"
                       r"[A-Za-z]{0,20}\s*\(")
 
+_EXACT_HOST = re.compile(r"\b(?:hostname|host|origin)\s*[!=]==?")
+
 
 def _url_origin(f: _File, src: _Source) -> str:
     """How the variable URL reaches the WebView, when the file shows it: "route" (navigation or route params,
@@ -440,6 +445,9 @@ def webview_variable_url(ctx: Context, rule: Rule) -> Iterator[Hit]:
         else:
             msg = (f"The WebView loads `{shown}`, a URL the user types, with no host check and no "
                    "onShouldStartLoadWithRequest.")
+        weak = f.index()["weak"]
+        if weak:
+            msg = msg.replace("no host check", f"a host check that look-alike domains such as {weak} pass", 1)
         if re.search(r"\bheaders\b[\s\S]{0,300}?\b(?:Authorization|Cookie|token)\b", f.value(s, "source") or "", re.I):
             msg += " The request also sends credentials in its headers to that URL."
         yield _hit(ctx, f, s, src.uri_at, msg)

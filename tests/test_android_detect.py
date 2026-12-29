@@ -41,6 +41,14 @@ class AndroidFromImports(unittest.TestCase):
                                                  "val note = \"import android.os.Bundle\"\n")
         self.assertNotIn("android", self._platforms())
 
+    def test_a_semicolon_after_an_sdk_version_is_not_part_of_it(self):
+        from masaudit.context import Context
+        from masaudit.detectors.android_project import _sdk_value
+        from masaudit.model import Project
+        self._write("app/build.gradle", "android { defaultConfig {\n  minSdk = 24;\n  targetSdkVersion 35;\n} }\n")
+        ctx = Context(Project(root=self.root, platforms=["android"], files=["app/build.gradle"]))
+        self.assertEqual((_sdk_value(ctx, "minSdk"), _sdk_value(ctx, "targetSdk")), (24, 35))
+
     def test_android_import_only_in_tests_is_not_enough(self):
         self._write("src/test/kotlin/LoginTest.kt", "import android.content.Context\n")
         self._write("src/main/kotlin/Login.kt", "import kotlinx.coroutines.flow.Flow\n")

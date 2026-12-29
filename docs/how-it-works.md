@@ -104,6 +104,8 @@ finding.
   and the `.storybook` folder) and code inside `if (__DEV__)` count as debug code, and bundler and Babel
   configs as build scripts. A backend kept in the same repository (`server/`, `backend/`, or
   `api-server/`) isn't scanned as app code.
+- **Firebase rules:** Firestore and Cloud Storage rules (`.rules`), `database.rules.json`, and the files `firebase.json`
+  names. It reads only the files in your repository, not the rules that are live in your Firebase project.
 - **SQL files:** SQLDelight files (`.sq`, `.sqm`), and `.sql` files that ship with the app: in an `assets`,
   `res/raw`, `Resources`, or `composeResources` folder, or under `ios/`. Any other `.sql` file is most often a server's,
   so it isn't read.

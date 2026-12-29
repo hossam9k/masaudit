@@ -113,7 +113,7 @@ def _rule_findings(ctx: Context, rule: Rule) -> Iterator[Finding]:
             rule=rule,
             location=Location(path=h.path, line=h.line,
                               snippet=safety.clean_text(safety.mask_names(h.snippet)),
-                              fingerprint_text=h.snippet),
+                              fingerprint_text=h.snippet, hidden=ctx.hidden_part(h.path, h.line, h.snippet)),
             message=safety.clean_text(h.message),
             scope=_shipped(ctx, h.path, h.scope or (_scope_at(ctx, h.path, h.line) if h.path else "main")),
             acknowledged=h.acknowledged,
@@ -150,7 +150,7 @@ def run(project: Project, rules: List[Rule], profile: Optional[Profile] = None,
             ctx.note_unknown(f"{rule.id} ({rule.title}) stopped because of a bug in masaudit, so this check is "
                              f"incomplete: {project.failed[rule.id]}. Please report it: {REPO_URL}/issues")
     unused.lower(ctx, findings)
-    return _dedupe(findings)
+    return dedupe(findings)
 
 
 # Code that only runs in the IDE's preview pane: a Jetpack Compose function annotated @Preview (or a
@@ -233,7 +233,7 @@ def run_pattern(ctx: Context, rule: Rule) -> Iterable[Hit]:
             yield Hit(path=path, line=line, snippet=ctx.snippet(path, line), message=p.get("message", ""))
 
 
-def _dedupe(findings: List[Finding]) -> List[Finding]:
+def dedupe(findings: List[Finding]) -> List[Finding]:
     seen = set()
     out = []
     for f in findings:
@@ -255,6 +255,10 @@ def _import_detectors() -> None:
 SCOPE_DOWNGRADE = {"main": 0, "build-script": 0, "ci": 0, "unknown": 0, "debug": 2, "test": 4, "unshipped": 4,
                    "unused": 4}
 
+
+# Settings only a build for developers or testers reads. A secret there is still in the repository, so code and other
+# files in the same folders keep the smaller step.
+_TESTERS_ONLY = re.compile(r"/src/\w+/(?:AndroidManifest\.xml|res/xml[\w-]*/[^/]+)$|\.plist$")
 
 _LOWERED = {
     "debug": "Lowered because it's in debug code. ",
@@ -283,7 +287,9 @@ def calibrate(findings: List[Finding], profile: Profile) -> List[Finding]:
             )
             continue
         base = f.severity if f.severity in SEVERITY_RANK else rule.severity
-        rank = SEVERITY_RANK[base] + SCOPE_DOWNGRADE.get(f.scope, 0) + (1 if f.acknowledged else 0)
+        testers_only = f.scope == "debug" and _TESTERS_ONLY.search("/" + f.location.path)
+        lower = SCOPE_DOWNGRADE["test"] if testers_only else SCOPE_DOWNGRADE.get(f.scope, 0)
+        rank = SEVERITY_RANK[base] + lower + (1 if f.acknowledged else 0)
         f.effective_severity = SEVERITIES[min(rank, len(SEVERITIES) - 1)]
         if f.effective_severity in ("critical", "high"):
             f.bucket = "fix-before-release"

@@ -879,6 +879,69 @@ Verify: Type a test value into the field, then start typing it again in another 
 
 Book: [§6.5](https://github.com/hossam9k/mobile-app-security/blob/main/book/02-data-at-rest.md#65-the-leaks-that-are-not-about-encryption)
 
+## AND-077: Release build is signed with the debug key
+
+Give the release build type its own signing config that reads the keystore and passwords from the environment, and stop the build when they are missing. If your build server or EAS signs the app again, remove the debug line so a local release build can't be mistaken for the real one.
+
+```kotlin
+// app/build.gradle.kts
+android {
+    signingConfigs {
+        create("release") {
+            storeFile = System.getenv("UPLOAD_KEYSTORE_PATH")?.let { file(it) }
+            storePassword = System.getenv("UPLOAD_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("UPLOAD_KEY_ALIAS")
+            keyPassword = System.getenv("UPLOAD_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+```
+
+Verify: Run `apksigner verify --print-certs` on the release APK, or `keytool -printcert -jarfile` on the bundle. The certificate is your upload or release certificate, not `CN=Android Debug`.
+
+Book: [§15.6](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#156-signing-keys-and-release-integrity)
+
+## AND-078: Content provider opens any file the caller names
+
+Look the file up by an ID in your own list instead of using the caller's text. If the name must come from the URI, resolve `canonicalFile` and refuse any path outside the shared folder. Set `android:exported="false"` when no other app needs the provider, and use `FileProvider` to share single files.
+
+```kotlin
+override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+    val shared = File(requireNotNull(context).filesDir, "shared").canonicalFile
+    val file = File(shared, uri.lastPathSegment.orEmpty()).canonicalFile
+    if (!file.path.startsWith(shared.path + File.separator)) {
+        throw FileNotFoundException("Outside the shared folder")
+    }
+    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+}
+```
+
+Verify: Run `adb shell content read --uri 'content://AUTHORITY/..%2F..%2Fshared_prefs%2Fsession.xml'` with your provider's authority and confirm it fails with an error.
+
+Book: [§17.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#174-content-providers)
+
+## AND-079: App starts any Intent a link or another app describes
+
+Before starting a parsed Intent, add `CATEGORY_BROWSABLE` and set both its component and its selector to null, so it only reaches screens that accept links. Better, open only the https links and app schemes you list, and refuse `intent:` links.
+
+```kotlin
+val target = Intent.parseUri(link, Intent.URI_INTENT_SCHEME).apply {
+    addCategory(Intent.CATEGORY_BROWSABLE)   // only screens that accept web links
+    component = null                         // the page can't name a screen of this app
+    selector = null                          // or hide one in the selector
+}
+startActivity(target)
+```
+
+Verify: Load a page with the link `intent:#Intent;component=YOUR.PACKAGE/.PrivateActivity;end` in the WebView, tap it, and confirm the screen doesn't open.
+
+Book: [§17.2](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#172-intents-explicit-versus-implicit)
+
 ## XPL-004: AES in ECB mode, or with no mode named
 
 Use AES-GCM (`AES/GCM/NoPadding`) with a Keystore key, or Tink's AEAD, or CryptoKit's `AES.GCM` on iOS. Re-encrypt existing data under the new scheme.
@@ -1186,3 +1249,58 @@ val rtlOverride = "\u202E"
 Verify: Run `grep -rnP '[\x{202A}-\x{202E}\x{2066}-\x{2069}]' .` in the repository: it should print nothing outside translation files, and the line should read the same in your editor and in `cat -v`.
 
 Book: [§15.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs)
+
+## XPL-054: Web page gets the camera, microphone, or location without a check
+
+Read the origin of the request and grant only when it is https and an exact host you own. Refuse the rest, or ask the user and name the site. Grant only the resource you expect.
+
+```kotlin
+override fun onPermissionRequest(request: PermissionRequest) {
+    val site = request.origin
+    val camera = PermissionRequest.RESOURCE_VIDEO_CAPTURE
+    if (site.scheme == "https" && site.host in allowedHosts && camera in request.resources) {
+        request.grant(arrayOf(camera))
+    } else {
+        request.deny()
+    }
+}
+```
+
+Verify: Open a page from a host you don't own in the web view, call `navigator.mediaDevices.getUserMedia` or `navigator.geolocation`, and confirm it is refused.
+
+Book: [§16.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#164-loading-untrusted-content)
+
+## XPL-055: Build downloads dependencies over plain HTTP
+
+Use the server's `https://` address, and delete `isAllowInsecureProtocol`. If the server has none, copy the library to a repository you control. Turn on Gradle dependency verification, so a swapped file fails the build.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://nexus.example.com/releases") }   // never http://
+    }
+}
+```
+
+Verify: Search the build files for `http://`, `git://`, and `allowInsecureProtocol`: no repository or dependency uses them. Then run a clean build.
+
+Book: [§15.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/06-the-build-and-release-pipeline.md#154-dependencies-and-build-inputs)
+
+## XPL-056: Session replay records the screen without masking
+
+Delete the line, so the default masking applies. Then unmask only the views you checked, and stop the recording on screens that show card numbers, codes, or ID documents.
+
+```kotlin
+SentryAndroid.init(context) { options ->
+    options.sessionReplay.sessionSampleRate = 0.1
+    // Masking is on by default: don't set maskAllText or maskAllImages to false.
+}
+balanceView.sentryReplayMask()   // also hide a view the defaults don't cover
+```
+
+Verify: Record a session in a test build, open it in the replay dashboard, and confirm that text and images are blocked out.
+
+Book: [§18.4](https://github.com/hossam9k/mobile-app-security/blob/main/book/07-platform-surfaces-and-new-frontiers.md#184-third-party-sdks-are-your-responsibility)

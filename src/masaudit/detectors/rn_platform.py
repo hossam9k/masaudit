@@ -15,6 +15,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.detect import scope_of
 from masaudit.detectors import reactnative as rn
+from masaudit.detectors.cross_code import weak_host_tests
 from masaudit.detectors.reactnative import call_args, has_dep, imports, js_files, jsx_elements
 from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
@@ -674,6 +675,10 @@ _VALIDATED = re.compile(r"(?i)\.\s*(?:hostname|host|origin|protocol)\b|allow_?li
                         r"|validat\w*|sanitiz\w*|isSafe\w*|\.\s*test\s*\("
                         r"|startsWith\s*\(\s*['\"`](?:https?:|[a-z][\w+.-]*://)")
 
+# A check weak_host_tests doesn't read: a comparison with one exact host, a regex, or a fixed start.
+_OTHER_CHECK = re.compile(r"(?i)sanitiz\w*|\.\s*test\s*\(|startsWith\s*\(\s*['\"`](?:https?:|[a-z][\w+.-]*://)"
+                          r"|\b(?:hostname|host|origin)\s*[!=]==?")
+
 
 class _Fn:
     __slots__ = ("params", "start", "end")
@@ -924,8 +929,13 @@ class _DeepLinks:
 
     def follow(self, f: _FileFlow, s: int, e: int, names: Set[str], label: str, depth: int, state: Set[str]) -> None:
         names = {n for n in names if n}
-        if not names or _VALIDATED.search(f.code[s:e]):
+        if not names:
             return
+        if _VALIDATED.search(f.code[s:e]):
+            weak = weak_host_tests(f.code, f.blank, s, e)
+            if not weak or _OTHER_CHECK.search(f.code[s:e]):
+                return
+            label = f"{label}, checked only by a test that look-alike domains such as {weak[0].example} pass,"
         blank = f.blank
         for _ in range(2):
             for m in _DECL.finditer(blank, s, e):
@@ -1001,7 +1011,8 @@ class _DeepLinks:
                        "WebView's bridge and cookies.",
         }[kind]
         self.hits[key] = Hit(f.path, line, self.ctx.snippet(f.path, line),
-                             f"{label} reaches this line with no allowlist check, and {what}",
+                             f"{label} reaches this line" + ("" if label.endswith(",") else " with no allowlist check,")
+                             + f" and {what}",
                              scope="debug" if rn.in_dev(f.code, f.blank, at) else "")
 
 

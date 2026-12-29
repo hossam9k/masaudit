@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import itertools
 import re
+from collections import Counter
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
-from masaudit.detectors import flutter, rn_expo
+from masaudit.detectors import dart_project, rn_expo
 from masaudit.detectors.ios_code import (
     _IDENT, _NON_TRACKING_PATH, _PP, CondEnv, _code_hits, _cond_env, _directive_cond, _enclosing_function, _eval_cond,
     _functions, _paren_balance_cut, _paren_end, _release_code, _search_code,
@@ -20,6 +21,7 @@ from masaudit.detectors.ios_project import (
 from masaudit.model import Rule
 from masaudit.parsers import plist, xcconfig
 from masaudit.textscan import bracket_match, holds_any
+
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
@@ -133,8 +135,29 @@ _ATS_KEY = re.compile(
 )
 
 
+# XcodeGen's project.yml and Tuist's Project.swift write the Info.plist, which then often isn't committed.
+_GENERATED_ATS = re.compile(r"[\"']?\bNSAllowsArbitraryLoads(InWebContent)?[\"']?\s*:\s*(?:\.boolean\s*\(\s*)?(?:true|YES|yes)\b")
+
+
+def _generator_ats(ctx: Context) -> Iterator[Hit]:
+    paths = [p for name in ("project.yml", "project.yaml", "Project.swift") for p in ctx.files(name=name)]
+    for path in paths:
+        code = ctx.code(path) or ""
+        if _is_test_path(path) or "NSAppTransportSecurity" not in code:
+            continue
+        narrower = re.search(r"NSAllowsArbitraryLoadsInWebContent|NSAllowsArbitraryLoadsForMedia|NSAllowsLocalNetworking", code)
+        for m in _GENERATED_ATS.finditer(code):
+            if m.group(1) or not narrower:
+                line = ctx.line_of(code, m.start())
+                yield Hit(path, line, ctx.snippet(path, line),
+                          "The Info.plist written from this file lets every web view load plain HTTP." if m.group(1) else
+                          "The Info.plist written from this file turns off App Transport Security for every host.")
+
+
 @detector("ios_ats_arbitrary_loads")
 def ats_arbitrary_loads(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    if not any(True for _ in _ats_docs(ctx)):
+        yield from _generator_ats(ctx)
     for doc, ats in _ats_docs(ctx):
         web = plist.truthy(ats.get("NSAllowsArbitraryLoadsInWebContent"))
         # On iOS 10+, NSAllowsArbitraryLoads is ignored when any of the narrower keys is present.
@@ -377,7 +400,7 @@ def cleartext_socket(ctx: Context, rule: Rule) -> Iterable[Hit]:
 
 
 _CHALLENGE = re.compile(
-    r"didReceive\s+challenge\s*:\s*URLAuthenticationChallenge"
+    r"didReceive\s+\w+\s*:\s*URLAuthenticationChallenge"
     r"|didReceive(?:Authentication)?Challenge\s*:\s*\(\s*NSURLAuthenticationChallenge"
 )
 _TRUST_CREDENTIAL = re.compile(r"URLCredential\s*(?:\.init)?\s*\(\s*trust\s*:|credentialForTrust\s*:|initWithTrust\s*:")
@@ -447,16 +470,122 @@ def _without_unwrap_rejects(code: str) -> str:
     return "".join(parts) + code[pos:]
 
 
+# `SecTrustEvaluateWithError(trust, &error)` as a statement of its own: its answer is dropped, unless the variable
+# it fills in is read afterwards.
+_BARE_EVALUATE = re.compile(r"(?m)^[ \t]*(?:_[ \t]*=[ \t]*|\([ \t]*void[ \t]*\)[ \t]*)?SecTrustEvaluate(?:WithError)?[ \t]*"
+                            r"\(([^(){};]{0,200})\)[ \t]*;?[ \t]*$")
+
+
+def _without_ignored_evaluations(code: str) -> str:
+    """Blank each call to SecTrustEvaluate… whose result nothing reads."""
+    parts, pos = [], 0
+    names = Counter(_IDENT.findall(code)) if _BARE_EVALUATE.search(code) else Counter()
+    for m in _BARE_EVALUATE.finditer(code):
+        out = re.search(r"&\s*(\w+)", m.group(1))
+        # Declared, then filled in: a third mention is where the code looks at it.
+        if out and names[out.group(1)] > 2:
+            continue
+        parts += [code[pos:m.start()], re.sub(r"[^\n]", " ", m.group(0))]
+        pos = m.end()
+    return "".join(parts) + code[pos:]
+
+
+# Settings of the common networking libraries, and of Network.framework, that turn certificate checks off.
+_LIBRARY_TRUST_ALL: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bDisabled(?:Trust)?Evaluator\s*\(|\bServerTrustPolicy\s*\.\s*disableEvaluation\b"),
+     "Alamofire doesn't check this host's certificate at all."),
+    (re.compile(r"\ballowInvalidCertificates\s*=\s*(?:YES|true)\b|\bsetAllowInvalidCertificates\s*:\s*YES\b"),
+     "AFNetworking accepts any certificate, even a self-signed one, because allowInvalidCertificates is on."),
+    (re.compile(r"\bvalidatesDomainName\s*=\s*(?:NO|false)\b|\bsetValidatesDomainName\s*:\s*NO\b"),
+     "AFNetworking doesn't check the host name, so a valid certificate for any other site is accepted."),
+    (re.compile(r"\bFoundationSecurity\s*\(\s*allowSelfSigned\s*:\s*true\b|\bdisableSSLCertValidation\s*=\s*true\b"
+                r"|(?<=\.)selfSigned\s*\(\s*true\s*\)"),
+     "The WebSocket client accepts self-signed certificates, so anyone on the network can read the connection."),
+    (re.compile(r"\bcertificateVerification\s*[=:]\s*\.none\b"),
+     "SwiftNIO doesn't check the server's certificate at all."),
+    (re.compile(r"\bkCFStreamSSLValidatesCertificateChain\b[^,;\n]{0,40}?[:,=]\s*"
+                r"(?:false\b|kCFBooleanFalse\b|@NO\b|@\(NO\)|NSNumber\s*\(\s*value\s*:\s*false)"),
+     "The stream doesn't check the server's certificate chain."),
+    (re.compile(r"\bsetAllowsAnyHTTPSCertificate\s*:\s*YES\b"),
+     "This private setting accepts any certificate for the host."),
+    (re.compile(r"\bSecTrustSetExceptions\s*\(\s*\w+\s*,\s*SecTrustCopyExceptions\s*\("),
+     "The trust's own errors are recorded as exceptions, so any certificate passes the check that follows."),
+]
+_LIBRARY_WORDS = ("Disabled", "disableEvaluation", "nvalidCertificates", "alidatesDomainName", "allowSelfSigned",
+                  "disableSSLCertValidation", "selfSigned", "certificateVerification", "kCFStreamSSLValidates",
+                  "AllowsAnyHTTPSCertificate", "SecTrustSetExceptions", "sec_protocol_options_set_verify_block")
+# AFNetworking with pins still compares the certificate; a SwiftNIO server has no server certificate to check.
+_STILL_CHECKED = re.compile(r"\bAFSSLPinningMode(?:Certificate|PublicKey)\b|\bpinningMode\s*:\s*\.(?:certificate|publicKey)\b"
+                            r"|\bpinnedCertificates\b|\bmakeServerConfiguration\b|\bforServer\s*\(|\bNIOSSLServerHandler\b")
+_HOST_KEY = re.compile(r"\"([^\"\\\n]{1,253})\"\s*:\s*$")
+_VERIFY_BLOCK = re.compile(r"\bsec_protocol_options_set_verify_block\s*\(")
+_VERIFY_NAME = re.compile(r"\s*(?:\[[^\]\n]{0,80}\]\s*)?\(?[^{}()\n]{0,160}?\b(\w+)\s*\)?\s*in\b")
+_VERIFY_OBJC = re.compile(r"\^\s*\([^(){}]{0,300}?\b(\w+)\s*\)\s*\{")
+_DECIDES = re.compile(r"\b(?:if|guard|switch|SecTrust\w*|sec_trust\w*|sec_certificate\w*)\b|\?")
+
+
+def _verify_block_accepts_all(code: str, open_paren: int) -> bool:
+    """The block given to sec_protocol_options_set_verify_block answers true and looks at nothing."""
+    close = bracket_match(code, open_paren, "(", ")")
+    if close - open_paren > 4000:
+        return False
+    objc = _VERIFY_OBJC.search(code, open_paren, close)
+    if objc:
+        name, start = objc.group(1), objc.end() - 1
+    else:
+        start = code.find("{", open_paren, close + 40)
+        head = _VERIFY_NAME.match(code, start + 1) if start >= 0 else None
+        if head is None:
+            return False
+        name = head.group(1)
+    body = code[start:min(bracket_match(code, start, "{", "}"), start + 4000)]
+    answers = re.findall(rf"(?<![\w.]){re.escape(name)}\s*\(\s*(\w*)", body)
+    return bool(answers) and set(answers) <= {"true", "YES"} and not _DECIDES.search(body)
+
+
+def _library_trust_all(ctx: Context) -> Iterator[Hit]:
+    for path in ctx.files(*CODE_SUFFIXES):
+        if _is_test_path(path) or not holds_any(ctx, path, _LIBRARY_WORDS):
+            continue
+        code = _release_code(ctx, path, keep_strings=False)
+        full = _release_code(ctx, path, keep_strings=True)
+        if code is None or full is None:
+            continue
+        seen: Set[Tuple[int, int]] = set()
+        for regex, message in _LIBRARY_TRUST_ALL:
+            for m in regex.finditer(code):
+                span = _enclosing_function(code, m.start())
+                host = _HOST_KEY.search(full, max(0, m.start() - 300), m.start())
+                if span in seen or host and _non_local_host(f'"{host.group(1)}"') is None:
+                    continue                     # one finding per function; localhost and the office network are fine
+                if _STILL_CHECKED.search(code, span[0], min(span[1], span[0] + 20000)):
+                    continue
+                if span[1] - span[0] < len(code):
+                    seen.add(span)
+                line = ctx.line_of(code, m.start())
+                yield Hit(path, line, ctx.snippet(path, line), message)
+        for m in _VERIFY_BLOCK.finditer(code):
+            if _verify_block_accepts_all(code, m.end() - 1):
+                line = ctx.line_of(code, m.start())
+                yield Hit(path, line, ctx.snippet(path, line),
+                          "This verify block answers true for every certificate, so the connection has no server check.")
+
+
 @detector("ios_trust_all")
 def trust_all(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    yield from _library_trust_all(ctx)
     env = _cond_env(ctx)
     for path, line, body, _code, _m, _s in _functions(ctx, _CHALLENGE):
         for text, conds in _branch_variants(body, env):
             if not (_TRUST_CREDENTIAL.search(text) and _USE_CREDENTIAL.search(text)):
                 continue
-            if _EVALUATES.search(text) or _REJECTS.search(_without_unwrap_rejects(text)):
+            read = _without_ignored_evaluations(text)
+            if _EVALUATES.search(read) or _REJECTS.search(_without_unwrap_rejects(read)):
                 continue
-            if _pin_markers(text):
+            if read != text:
+                msg = ("This handler calls SecTrustEvaluate but never looks at the result, and returns .useCredential "
+                       "for any server trust.")
+            elif _pin_markers(text):
                 msg = ("This handler compares pins but never validates the chain (no SecTrustEvaluateWithError), "
                        "so an expired or self-signed certificate carrying a pinned key is accepted.")
             else:
@@ -555,7 +684,7 @@ def _native_pinning_evidence(ctx: Context, code_files: List[str]) -> bool:
 
 @detector("ios_pinning_missing")
 def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
-    is_flutter = flutter.is_flutter(ctx)
+    is_flutter = dart_project.is_flutter(ctx)
     is_rn = not is_flutter and rn_expo.is_rn_app(ctx)
     if not is_flutter and not is_rn and ctx.files(name="package.json"):
         ctx.note_unknown("React Native project: iOS pinning may live in JavaScript; IOS pinning check skipped.")
@@ -575,10 +704,10 @@ def pinning_missing(ctx: Context, rule: Rule) -> Iterable[Hit]:
         return
     if not code_files:
         return
-    if is_flutter and flutter.dart_pinning_evidence(ctx):
+    if is_flutter and dart_project.dart_pinning_evidence(ctx):
         return
     if _native_pinning_evidence(ctx, code_files):
-        if is_flutter and not flutter.uses_native_http(ctx):
+        if is_flutter and not dart_project.uses_native_http(ctx):
             ctx.note_unknown("iOS pinning is configured natively, but Flutter's Dart HttpClient has its own "
                              "TLS stack and ignores it; confirm the Dart side pins too.")
         return

@@ -1,0 +1,6 @@
+name: app
+homepage: http://www.acme-libs.com
+repository: http://github.com/acme/app
+dependencies:
+  acme:
+    hosted: https://pub.acme-libs.com

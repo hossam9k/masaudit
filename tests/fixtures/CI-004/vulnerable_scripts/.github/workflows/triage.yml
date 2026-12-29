@@ -1,0 +1,18 @@
+on:
+  issues:
+    types: [opened]
+permissions: {}
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        with:
+          script: |
+            const title = "${{ github.event.issue.title }}";
+            const body = `Text: ${{ toJSON(github.event.issue.body) }}`;
+            console.log(title, body);
+      - uses: ./.github/actions/label
+        with:
+          text: ${{ github.event.issue.title }}
+          number: ${{ github.event.issue.number }}

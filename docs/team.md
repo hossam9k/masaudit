@@ -24,15 +24,15 @@ Every key is described in the [config file reference](config.md).
 
 ## Suppress a finding, with a reason
 
-When a finding doesn't apply, put a comment on its line or on the line above, with a reason your team
-can review later:
+When a finding doesn't apply, put a comment on its line, or alone on the line above, with a reason your
+team can review later:
 
 - Kotlin, Java, or Swift: `// masaudit:ignore AND-004 test server only, never in release`
 - XML: `<!-- masaudit:ignore AND-015 reachable only with our signature permission -->`
 - YAML, such as a workflow: `# masaudit:ignore CI-001 internal action, reviewed 2026-10`
 
 To suppress several rules on one line, separate the IDs with commas. Block comments (`/* */`) work
-too.
+too. A comment after code covers only its own line.
 
 A finding without a line number, such as *No certificate pinning* on iOS, can't be suppressed with a
 comment. Accept it with a [baseline](#adopt-masaudit-in-an-older-app) instead.
@@ -54,17 +54,25 @@ masaudit . --update-baseline                        # saves findings to .masaudi
 masaudit . --baseline .masaudit-baseline.json       # shows them as Accepted; fails only on new ones
 ```
 
-Commit `.masaudit-baseline.json` and fix the accepted findings over time. In CI, pass the file with
-`--baseline`, or with the Action's `baseline` input:
+Commit `.masaudit-baseline.json` and fix the accepted findings over time. To use it in every scan, on
+every machine and in CI, name it in `.masaudit.ini`:
+
+```ini
+[masaudit]
+baseline = .masaudit-baseline.json
+```
+
+Or pass it with `--baseline`, or with the Action's `baseline` input:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.12.1
+- uses: hossam9k/masaudit@<commit-sha> # v0.13.0
   with:
     app-type: banking
     baseline: .masaudit-baseline.json
 ```
 
-A finding stays accepted while its file path and the text of its line stay the same.
+A finding stays accepted while its file path and the text of its line stay the same. A new secret in place
+of an accepted one counts as a new finding, even though the report masks both.
 
 Say why each finding is accepted, and until when. The reason appears wherever the finding is listed as
 accepted: in the report, the SARIF suppression, and the Action's job summary, where a pull request's
@@ -86,7 +94,8 @@ Each entry in the file can also be edited by hand:
 - **`expires`:** after this date the finding counts again and the report says the entry expired.
   `--update-baseline` never moves the date: renew it on purpose, with a new reason.
 - **Stale entries:** an entry whose finding is gone (fixed, moved, or excluded) is listed in the
-  report and the JSON `baseline.stale` count. Run `--update-baseline` to remove it.
+  report and the JSON `baseline.stale` count. Run `--prune-baseline` to
+  remove it; `--update-baseline` would also accept every new finding.
 
 Files from earlier versions (without `reason` or `expires`) still work.
 

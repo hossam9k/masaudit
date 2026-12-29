@@ -1,0 +1,1 @@
+{ "rules": { "$room": { ".read": true, ".write": "auth != null" } } }

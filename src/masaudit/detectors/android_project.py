@@ -152,7 +152,7 @@ def _sdk_entries(ctx: Context, rule_key: str) -> List[Tuple[str, int, Optional[i
                 prefix = code[max(0, m.start() - 12):m.start()]
                 if skip.holds(m.start()) or re.search(r"(?:lint|testOptions|lintOptions)\.$", prefix):
                     continue
-                val = m.group("val")
+                val = m.group("val").rstrip(";")
                 while val.endswith(")") and val.count("(") < val.count(")"):
                     val = val[:-1]
                 found_in_gradle = True
@@ -339,6 +339,28 @@ def _component_reach(ctx: Context) -> Tuple[Set[str], Set[str]]:
                         (exported if reach else private).add(n)
         return exported, private
     return ctx.memo("component_reach", compute)
+
+
+def _open_providers(ctx: Context) -> Set[str]:
+    """Simple class names of content providers any app can query: exported, with no read permission (or only
+    one any app can request) and no path permissions."""
+    def compute() -> Set[str]:
+        declared = _declared_permissions(ctx)
+        out: Set[str] = set()
+        for path, root in _manifests(ctx):
+            if scope_of(path) == "test":
+                continue
+            for c in manifest.components(root, ("provider",)):
+                if not xmlsafe.is_true(c.get("android:exported")) or \
+                        any(ch.tag == "path-permission" for ch in c.children):
+                    continue
+                perms = [c.get(a) for a in ("android:readPermission", "android:permission") if c.get(a)]
+                if any(manifest.is_placeholder(p) or _permission_strength((p or "").strip(), declared) != "weak"
+                       for p in perms):
+                    continue
+                out.add(_simple(c.get("android:name") or ""))
+        return out
+    return ctx.memo("open_providers", compute)
 
 
 _KT_SUPER = re.compile(r"\bclass\s+(?P<name>[A-Z]\w*)(?:\s*<[^>{}]*>)?[^{:\n]*?(?:\([^{}]*?\))?\s*:\s*(?P<sup>(?:[a-z]\w*\.)*[A-Z][\w.]*)")
@@ -644,3 +666,30 @@ def _play_floor(ctx: Context, path: str, phone: int) -> Tuple[int, str]:
                 return floor, f" for {device}"
     return phone, ""
 
+
+# ---------------------------------------------------------------------------- network security config
+
+def _nsc_names(ctx: Context) -> Set[str]:
+    """Names of the network security config files the manifests point at (`@xml/<name>`)."""
+    def compute() -> Set[str]:
+        out: Set[str] = set()
+        for _path, root in _manifests(ctx):
+            for app in manifest.applications(root):
+                ref = (app.get("android:networkSecurityConfig") or "").strip()
+                if ref.startswith("@xml/"):
+                    out.add(ref[5:])
+        return out
+    return ctx.memo("nsc_names", compute)
+
+
+def _nsc_files(ctx: Context) -> Iterator[Tuple[str, Element]]:
+    """Network security config files that a build uses. When the manifests name one, only those files
+    (and their `_debug` variants) count; templates nobody references are noted, not reported."""
+    names = _nsc_names(ctx)
+    for path, root in _res_xml(ctx, "network-security-config"):
+        if names:
+            stem = path.rsplit("/", 1)[-1][:-4]
+            if stem not in names and not (stem.endswith("_debug") and stem[:-6] in names):
+                ctx.note_unknown(f"{path} is a network security config no manifest references; not evaluated.")
+                continue
+        yield path, root

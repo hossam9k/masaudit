@@ -1,1 +1,2 @@
-{"vulnerable": 2, "clean": 0, "nearmiss": 0, "mustfire": 5}
+{"vulnerable": 2, "clean": 0, "nearmiss": 0, "mustfire": 5, "own_folder": 4, "mustfire_workflow_run": 7,
+ "mustfire_issue_comment": 7, "nearmiss_privileged": 0}

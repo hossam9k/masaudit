@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from masaudit.context import Context, Hit, detector
 from masaudit.detectors import rn_expo
+from masaudit.detectors.cross_code import lets_matching_host_through, weak_host_tests
 from masaudit.detectors.ios_code import (
     _ASSIGNED, _body, _code_hits, _enclosing_function, _functions, _paren_balance_cut, _paren_end, _release_code,
     _stored_properties,
@@ -326,6 +327,27 @@ def deeplink_webview(ctx: Context, rule: Rule) -> Iterable[Hit]:
         yield Hit(path, hit_line, ctx.snippet(path, hit_line),
                   f"A URL that arrives through a deep link or universal link (handler at line {line}) is loaded "
                   "into a web view with no exact host allowlist.")
+
+
+# WKNavigationDelegate: webView(_:decidePolicyFor:decisionHandler:) and the async form, Swift and Objective-C.
+_DECIDE_POLICY = re.compile(r"\bdecidePolicyFor\s+(?:\w+\s*:\s*)?(?:\w+\s*:\s*)?WKNavigationAction\b"
+                            r"|\bdecidePolicyForNavigationAction\s*:")
+_POLICY_ALLOW = re.compile(r"\.allow\b|\bWKNavigationActionPolicyAllow\b")
+_POLICY_CANCEL = re.compile(r"\.cancel\b|\bWKNavigationActionPolicyCancel\b")
+
+
+@detector("ios_webview_weak_host")
+def webview_weak_host(ctx: Context, rule: Rule) -> Iterable[Hit]:
+    for path, _line, body, blank, _m, start in _functions(ctx, _DECIDE_POLICY, literals=("decidePolicyFor",)):
+        code = _release_code(ctx, path, keep_strings=True) or ""
+        for w in weak_host_tests(code, blank, start, start + len(body)):
+            if not lets_matching_host_through(blank, w, start, start + len(body), _POLICY_ALLOW, _POLICY_CANCEL):
+                continue
+            line = ctx.line_of(code, w.start)
+            yield Hit(path, line, ctx.snippet(path, line),
+                      f"This check decides which pages the web view may open, and it also accepts look-alike domains "
+                      f"such as {w.example}.")
+            break
 
 
 # ============================================================================ deep links

@@ -6,9 +6,9 @@ Developers ignore a scanner that raises many false alarms, so the maintainers me
 real apps before each release.
 
 These numbers come from the apps the rules were tuned on, after their false alarms were fixed, so they
-are the best case. On 18 apps no rule was tuned on, 26% of the sampled app-code findings in the fix lists were false
-alarms in December 2026 (likely range 17–37%), and 29% for 0.7.0. Six rounds on 105 such apps are in
-[Benchmark on unseen apps](benchmark.md).
+are the best case. On apps no rule was tuned on, expect about 1 in 3 app-code findings in the fix lists to be a false
+alarm: 41% (31–53%) in the latest round and 26% (17–37%) in the one before, both in December 2026. Seven rounds on 123
+such apps are in [Benchmark on unseen apps](benchmark.md).
 
 ## Method
 
@@ -81,7 +81,7 @@ Open findings (fix before release or fix soon) in shipping code and CI. "Apps" i
 | AND-072 | App requests fraud-relevant permissions | 6 | 6 | 100% |
 | CI-001 | Action is pinned to a tag or branch, not a commit SHA | 440 | 12 | 100% of 62 sampled |
 | CI-002 | Workflow token permissions are not restricted | 76 | 11 | 100% of 24 sampled |
-| CI-003 | pull_request_target workflow checks out the pull request's code | 2 | 2 | 100% |
+| CI-003 | Workflow with secrets checks out the pull request's code | 2 | 2 | 100% |
 | CI-004 | Untrusted event text is pasted into a run script | 6 | 1 | 100% |
 | CI-005 | actions/checkout leaves the job token on disk | 159 | 15 | 100% of 42 sampled |
 | CI-006 | Signing key or signing password is committed to the repository | 2 | 2 | 100% |

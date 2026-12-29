@@ -84,7 +84,7 @@ insecure on purpose. Here is what masaudit says about it:
 $ uvx masaudit examples/acme-wallet --app-type news
 App type:   content (from --app-type)
 Platforms:  android, ios, ci
-Rules:      2.8.0, for OWASP MAS profiles L1+P
+Rules:      2.9.0, for OWASP MAS profiles L1+P
 Clue:       Found a payment SDK (Stripe) in android/app/build.gradle.kts - ecommerce may fit
 
 Not ready to release: fix 8 issues first.
@@ -99,7 +99,7 @@ Top fixes:
      android/app/build.gradle.kts:17 (AND-002)
   2. [critical] WebView ignores TLS certificate errors
      .../WalletApi.kt:40 (AND-004)
-  3. [critical] pull_request_target workflow checks out the pull request's code
+  3. [critical] Workflow with secrets checks out the pull request's code
      .github/workflows/release.yml:10 (CI-003)
 ```
 
@@ -135,7 +135,7 @@ MCP server's own code, or skills installed only on your computer.
 
 ## What it checks
 
-219 rules: 70 Android, 47 iOS, 20 React Native, 51 cross-platform code, 8 Flutter, 17 CI and supply
+228 rules: 73 Android, 48 iOS, 20 React Native, 56 cross-platform code, 8 Flutter, 17 CI and supply
 chain, 6 Kotlin Multiplatform. They cover 52 of the 78 weaknesses in OWASP's MASWE catalog and
 cite 140 OWASP MASTG tests.
 
@@ -161,7 +161,7 @@ and fix, and its OWASP IDs where they apply.
 [CI guide](https://github.com/hossam9k/masaudit/blob/main/docs/ci.md) has the complete workflow, and other CI systems:
 
 ```yaml
-- uses: hossam9k/masaudit@<commit-sha> # v0.12.1
+- uses: hossam9k/masaudit@<commit-sha> # v0.13.0
   with:
     app-type: banking
     fail-on: high
@@ -190,9 +190,9 @@ Gemini CLI, and other [Agent Skills](https://agentskills.io) tools can
 
 | Measured on | Result |
 |---|---|
-| 18 apps the rules had never seen (December 2026) | 26% of the sampled app-code findings in the fix lists were false alarms (likely range 17–37%). Another 37% were true but matter less than they sound. |
-| CI findings in the same apps | 2 of 30 were false alarms |
-| Apps that are vulnerable on purpose, also used to improve the rules | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
+| 18 apps the rules had never seen (latest round, December 2026) | 41% of the sampled app-code findings in the fix lists were false alarms (likely range 31–53%). Another 34% were true but matter less than they sound. The round before, on 18 other apps: 26% and 37%. 33 of the 38 false alarms found in the latest round are fixed since. |
+| CI findings in the same apps | None of 30 was a false alarm; 2 of 30 in the round before |
+| Apps that are vulnerable on purpose, also used to improve the rules (measured on 0.5.0 and 0.6.0) | Found 126 of 133 planted weaknesses (95%), and 21 of 28 in React Native apps (75%) |
 
 AI reviewers judged the first two samples, not independent human experts. Every verdict is published so you
 can check it: [benchmark](https://github.com/hossam9k/masaudit/blob/main/docs/benchmark.md), and

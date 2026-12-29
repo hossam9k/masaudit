@@ -9,8 +9,8 @@ import a topic. A name with a leading underscore is private to this package, not
 # The modules that register rules. Listed, not discovered: a zipapp can't list its files on every supported Python.
 MODULES = (
     "agents", "android_build", "android_ipc", "android_keys", "android_network", "android_privacy", "android_sql",
-    "android_storage", "android_webview", "cards", "ci", "cross_crypto", "cross_input", "cross_logging",
-    "cross_network", "cross_random", "cross_resilience", "cross_secrets", "cross_storage", "flutter", "ios_build",
-    "ios_network", "ios_privacy", "ios_storage", "ios_webview", "kmp", "rn_build", "rn_network", "rn_platform",
-    "rn_storage", "rn_webview",
+    "android_storage", "android_webview", "cards", "ci", "cross_build", "cross_crypto", "cross_firebase", "cross_input",
+    "cross_logging", "cross_network", "cross_random", "cross_replay", "cross_resilience", "cross_secrets", "cross_storage", "flutter",
+    "ios_build", "ios_network", "ios_privacy", "ios_storage", "ios_webview", "kmp", "rn_build", "rn_network",
+    "rn_platform", "rn_storage", "rn_webview",
 )

@@ -434,6 +434,15 @@ class ImportSarif(unittest.TestCase):
         self.assertEqual(new[0]["effective_severity"], "high")          # from level "error"
         self.assertEqual(new[0]["bucket"], "fix-before-release")
         self.assertNotIn("AKIAIOSFODNN7EXAMPLE", read(out))
+        # A finding in a file the project's exclude setting leaves out isn't listed, whichever tool it's from.
+        repo = os.path.join(self.dir, "repo")
+        shutil.copytree(VULN, repo)
+        with open(os.path.join(repo, ".masaudit.ini"), "w") as fh:
+            fh.write("[masaudit]\nexclude = other\n")
+        run_cli(repo, "--app-type", "banking", "--format", "json", "--output", out, "--import-sarif", path)
+        data = json.loads(read(out))
+        self.assertFalse([f for f in data["findings"] if f["path"] == "other/res/xml/nsc.xml"])
+        self.assertTrue(any("1 imported finding(s)" in n for n in data["notes"]), data["notes"])
 
     def test_zizmor_ids_map_by_title(self):
         from masaudit import importers

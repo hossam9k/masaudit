@@ -1,0 +1,77 @@
+name: Build
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  outsiders:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+  own-folder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: pr
+      - run: npm ci && npm test
+        working-directory: pr
+        env:
+          TOKEN: ${{ secrets.NPM }}
+  same-repo:
+    if: github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+  branch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+  patched-checkout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+  patched-but-allowed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          allow-unsafe-pr-checkout: true
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+  fork-repository:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+          repository: ${{ github.event.workflow_run.head_repository.full_name }}
+      - run: ./gradlew assembleRelease
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}

@@ -1,0 +1,18 @@
+allprojects {
+    repositories {
+        maven { url "https://repo.acme-libs.com/releases" }
+        maven { url "http://localhost:8081/repository" }
+        maven { url "http://192.168.1.20:8081/repository" }
+        // maven { url "http://repo.acme-libs.com/old" }
+    }
+}
+publishing {
+    publications {
+        maven(MavenPublication) {
+            pom {
+                url = "http://www.acme-libs.com"
+                licenses { license { url = "http://www.apache.org/licenses/LICENSE-2.0.txt" } }
+            }
+        }
+    }
+}

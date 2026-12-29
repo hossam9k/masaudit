@@ -10,14 +10,18 @@ Writes:
   plugin/skills/masaudit/references/fixes-*.md     paste-ready fixes by platform (MIT-0)
   docs/rules.md                                    the same rule catalog for humans
   docs/sample-report-banking.md / -news.md         the demo app scanned under two profiles
+  README.md                                        its rule counts and OWASP coverage
+  tests/fixture_snapshot.json                      every fixture's findings: read its diff before you commit
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -130,6 +134,30 @@ def fixes(rules) -> dict:
     return out
 
 
+def readme_numbers(rules) -> None:
+    """The rule counts and OWASP coverage README.md states (tests/test_docs.py checks them)."""
+    path = os.path.join(ROOT, "README.md")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    with open(os.path.join(ROOT, "src", "masaudit", "rules", "_maswe.json"), encoding="utf-8") as fh:
+        weaknesses = len(json.load(fh))
+    live = [r for r in rules if not r.retired]
+    by = Counter(r.platform for r in live)
+    maswe = {r.maswe for r in live if r.maswe}
+    mastg = {t for r in rules for t in r.mastg if t.startswith("MASTG-TEST")}
+    for pattern, number in (
+            (r"\d+(?=\s+rules:\s+\d+\s+Android)", len(live)), (r"\d+(?=\s+Android,\s+\d+\s+iOS)", by["android"]),
+            (r"\d+(?=\s+iOS,\s+\d+\s+React)", by["ios"]), (r"\d+(?=\s+React\s+Native,\s+\d+\s+cross)", by["react-native"]),
+            (r"\d+(?=\s+cross-platform\s+code,)", by["cross"]), (r"\d+(?=\s+Flutter,\s+\d+\s+CI)", by["flutter"]),
+            (r"\d+(?=\s+CI\s+and\s+supply\s+chain,)", by["ci"]), (r"(?<=chain, )\d+(?=\s+Kotlin)", by["kmp"]),
+            (r"\d+(?=\s+of\s+the\s+\d+\s+weaknesses)", len(maswe)), (r"(?<=of the )\d+(?=\s+weaknesses)", weaknesses),
+            (r"(?<=cite )\d+(?=\s+OWASP\s+MASTG\s+tests)", len(mastg))):
+        text, n = re.subn(pattern, str(number), text)
+        if n != 1:
+            raise SystemExit(f"README.md: expected one match for {pattern}, found {n}")
+    write(path, text)
+
+
 def _slug(text: str) -> str:
     import re
     t = re.sub(r"[^\w\- ]", "", text.lower())
@@ -152,6 +180,10 @@ def main() -> None:
         if name.endswith(".txt"):
             with open(os.path.join(ROOT, "LICENSES", name), encoding="utf-8") as fh:
                 write(os.path.join(ROOT, "plugin", "LICENSES", name), fh.read())
+
+    readme_numbers(rules)
+    subprocess.run([sys.executable, os.path.join(ROOT, "tests", "test_fixture_snapshot.py"), "--write"], check=True)
+    print("wrote tests/fixtures snapshot; check its diff: every changed line is a finding that changed")
 
     subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "build_zipapp.py"),
                     "--output", os.path.join(SKILL, "scripts", "masaudit.pyz")], check=True,

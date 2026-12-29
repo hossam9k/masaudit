@@ -36,7 +36,7 @@ def _source_set(path: str) -> str:
 
 
 _APP_PLUGIN = re.compile(r"com\.android\.application|android[.-]application")
-_LIB_PLUGIN = re.compile(r"com\.android\.library|android[.-]library|com\.android\.test\b|java-library"
+_LIB_PLUGIN = re.compile(r"com\.android\.library|android[.-]lib(?:rary)?\b|com\.android\.test\b|java-library"
                          r"|kotlin\(\s*\"jvm\"\s*\)|kotlin\(\s*\"multiplatform\"\s*\)")
 
 

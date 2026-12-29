@@ -15,11 +15,11 @@ Read [docs/writing-rules.md](docs/writing-rules.md), then:
 2. Add a `pattern`, or a detector in the `src/masaudit/detectors/` file for its topic, such as `android_storage.py`
    or `cross_logging.py` ([which file](docs/writing-rules.md#which-file)).
 3. Add `tests/fixtures/<RULE-ID>/vulnerable/`, `clean/` (near-misses that must not fire), and `expected.json`.
-4. Run the tests and regenerate the derived files:
+4. Regenerate the derived files, check their diff, then run the tests:
 
 ```bash
+python3 scripts/generate.py                    # docs, the plugin's copy, README numbers, and the fixture snapshot
 cd tests && python3 -m unittest -q && cd ..
-python3 scripts/generate.py
 uvx ruff@0.17.8 check src tests fuzz scripts   # the linter CI runs
 uvx mypy@2.5.0                                 # the type checker CI runs
 python3 fuzz/slow_inputs.py [RULE-ID ...]       # no crafted file may make a rule slow

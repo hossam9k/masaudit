@@ -106,6 +106,35 @@ class Inline(unittest.TestCase):
         self.assertEqual(f.status, "suppressed")
 
 
+    def _status(self, *lines):
+        """The status of a finding on the last of these lines."""
+        _write(os.path.join(self.tmp.name, "A.kt"), "\n".join(lines) + "\n")
+        f = Finding(rule=rule(), location=Location(path="A.kt", line=len(lines)))
+        suppress.apply_inline([f], self.tmp.name)
+        return f.status
+
+    def test_a_comment_after_code_covers_only_its_own_line(self):
+        for above in ("ok() // masaudit:ignore AND-001 reviewed", "/* first */ ok() // masaudit:ignore AND-001 reviewed",
+                      "/* masaudit:ignore AND-001 reviewed */ ok()", "<!-- masaudit:ignore AND-001 reviewed --><a/>"):
+            with self.subTest(above=above):
+                self.assertEqual(self._status(above, "bad()"), "open")
+        for above in ("  // masaudit:ignore AND-001 reviewed", "# masaudit:ignore AND-001 reviewed",
+                      "/* masaudit:ignore AND-001 reviewed */", " * masaudit:ignore AND-001 reviewed",
+                      "{/* masaudit:ignore AND-001 reviewed */}", "; masaudit:ignore AND-001 reviewed"):
+            with self.subTest(above=above):
+                self.assertEqual(self._status(above, "bad()"), "suppressed")
+
+    def test_text_in_a_string_is_not_a_comment(self):
+        for line in ('bad("masaudit:ignore AND-001 reviewed")', 'bad("// masaudit:ignore AND-001 reviewed")',
+                     'bad("https://a.example/masaudit:ignore AND-001 reviewed")'):
+            with self.subTest(line=line):
+                self.assertEqual(self._status(line), "open")
+        for line in ('bad("https://a.example") // masaudit:ignore AND-001 reviewed',
+                     "bad('\"') // masaudit:ignore AND-001 reviewed", 'bad("a\\"b") /* masaudit:ignore AND-001 ok then */'):
+            with self.subTest(line=line):
+                self.assertEqual(self._status(line), "suppressed")
+
+
 class Baseline(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -117,7 +146,7 @@ class Baseline(unittest.TestCase):
         path = os.path.join(self.tmp.name, "base.json")
         a = Finding(rule=rule(), location=Location(path="a.xml", line=1, snippet="<a/>"))
         b = Finding(rule=rule(), location=Location(path="b.xml", line=1, snippet="<b/>"), status="suppressed")
-        self.assertEqual(suppress.write_baseline(path, [a, b]), 1)
+        self.assertEqual(suppress.write_baseline(path, [a, b]).added, [a])
         fps = suppress.load_baseline(path)
         self.assertEqual(fps, {a.fingerprint()})
         fresh = Finding(rule=rule(), location=Location(path="a.xml", line=9, snippet="<a/>"))
@@ -192,7 +221,7 @@ class BaselineReasonsAndExpiry(unittest.TestCase):
         suppress.write_baseline(self.path, [a], reason="legacy host, fixed in 3.0", expires="2027-01-31")
         entry = json.loads(_read(self.path))["findings"][a.fingerprint()]
         self.assertEqual((entry["reason"], entry["expires"]), ("legacy host, fixed in 3.0", "2027-01-31"))
-        self.assertEqual(json.loads(_read(self.path))["schema_version"], 3)
+        self.assertEqual(json.loads(_read(self.path))["schema_version"], suppress.BASELINE_SCHEMA)
         # A refresh keeps hand-written reasons; a new entry gets this run's reason.
         b = self.finding("b.xml")
         previous = suppress.load_baseline(self.path)
@@ -271,6 +300,129 @@ class BaselineReasonsAndExpiry(unittest.TestCase):
         data = json.loads(_read(jout))
         self.assertEqual(data["baseline"]["stale"], 1)
         self.assertTrue(any("no longer match a finding" in n for n in data["notes"]))
+
+
+class BaselineSafety(unittest.TestCase):
+    """What must never turn a new finding into an accepted one, or lose what a baseline file says."""
+    SOURCE = 'val apiSecret = "%s"\n'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, "p")
+        os.makedirs(os.path.join(self.root, "app/src/main/java"))
+        _write(os.path.join(self.root, "app/build.gradle"), "plugins { id 'com.android.application' }\n")
+        self.write_source("q8Zt5vLp2XwRk9NdA1")
+        self.base = os.path.join(self.root, ".masaudit-baseline.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_source(self, value, name="A.kt"):
+        _write(os.path.join(self.root, "app/src/main/java", name), self.SOURCE % value)
+
+    def scan(self, *argv):
+        out = os.path.join(self.tmp.name, "r.json")
+        code, _out, err = run_cli(self.root, "--app-type", "banking", "--format", "json", "--output", out, *argv)
+        return code, err, json.loads(_read(out)) if code != 2 else {}
+
+    def statuses(self, data):
+        return sorted(f["status"] for f in data["findings"] if f["rule_id"] == "XPL-003")
+
+    def test_a_new_secret_in_the_same_place_is_a_new_finding(self):
+        self.scan("--update-baseline")
+        self.assertEqual(self.statuses(self.scan("--baseline", self.base)[2]), ["baselined"])
+        self.write_source("q8ZtMm7Yc3TfHb6PsE")               # masked, the two lines read the same
+        self.assertEqual(self.statuses(self.scan("--baseline", self.base)[2]), ["open"])
+
+    def test_a_baseline_from_schema_3_still_matches_a_masked_line(self):
+        res = cli.scan(self.root, cli_type="banking", allow_prompt=False)
+        found = next(f for f in res.findings if f.rule.id == "XPL-003")
+        self.assertNotEqual(found.fingerprint(), found.fingerprint(3))
+        _write(self.base, json.dumps({"schema_version": 3, "tool": "masaudit", "findings": {found.fingerprint(3): {}}}))
+        self.assertEqual(self.statuses(self.scan("--baseline", self.base)[2]), ["baselined"])
+        # An update keeps the entry, and its reason, under the new fingerprint.
+        doc = json.loads(_read(self.base))
+        doc["findings"][found.fingerprint(3)]["reason"] = "legacy key"
+        _write(self.base, json.dumps(doc))
+        self.scan("--update-baseline")
+        self.assertEqual(json.loads(_read(self.base))["findings"][found.fingerprint()]["reason"], "legacy key")
+
+    def test_prune_removes_what_is_gone_and_accepts_nothing(self):
+        self.scan("--update-baseline")
+        before = json.loads(_read(self.base))["findings"]
+        os.remove(os.path.join(self.root, "app/src/main/java/A.kt"))
+        self.write_source("Zk4Wn8Jd2QxVb7RmT5", "B.kt")
+        _code, _err, data = self.scan("--prune-baseline")
+        after = json.loads(_read(self.base))["findings"]
+        self.assertLess(set(after), set(before))
+        self.assertEqual(self.statuses(data), ["open"])
+        self.assertTrue(any("accepted 0 new findings, kept" in n for n in data["notes"]), data["notes"])
+
+    def test_update_says_how_many_it_accepted(self):
+        _code, _err, data = self.scan("--update-baseline")
+        self.assertTrue(any("accepted " in n and " critical" in n or " high" in n for n in data["notes"]), data["notes"])
+
+    def test_an_unreadable_baseline_is_never_written_over(self):
+        _write(self.base, '{"schema_version": 4, "findings": {,}}')
+        for option in ("--update-baseline", "--prune-baseline"):
+            with self.subTest(option=option):
+                code, err, _data = self.scan(option)
+                self.assertEqual(code, 2)
+                self.assertIn("The baseline wasn't changed", err)
+                self.assertEqual(_read(self.base), '{"schema_version": 4, "findings": {,}}')
+        code, err, _data = self.scan("--prune-baseline", "--update-baseline")
+        self.assertEqual((code, "use one" in err), (2, True))
+
+    def test_the_config_file_names_the_baseline(self):
+        self.scan("--update-baseline")
+        data = self.scan()[2]
+        self.assertEqual(self.statuses(data), ["open"])
+        self.assertTrue(any("wasn't used" in n and "baseline" in n for n in data["notes"]), data["notes"])
+        ini = os.path.join(self.root, ".masaudit.ini")
+        _write(ini, "[masaudit]\nbaseline = .masaudit-baseline.json\n")
+        self.assertEqual(self.statuses(self.scan()[2]), ["baselined"])
+        _write(ini, "[masaudit]\nbaseline = ../outside.json\n")
+        code, err, _data = self.scan()
+        self.assertEqual(code, 2)
+        self.assertIn("inside the scanned folder", err)
+
+    def test_a_config_file_below_the_root_is_named(self):
+        _write(os.path.join(self.root, "app/.masaudit.ini"), "[masaudit]\nfail_on = high\n")
+        self.assertTrue(any(n.startswith("app/.masaudit.ini wasn't used") for n in self.scan()[2]["notes"]))
+
+    def test_safe_fixes_skip_accepted_findings(self):
+        manifest = os.path.join(self.root, "app/src/main/AndroidManifest.xml")
+        _write(manifest, '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                         '  <application android:debuggable="true"/>\n</manifest>\n')
+        os.makedirs(os.path.join(self.tmp.name, "elsewhere"), exist_ok=True)
+        code, out, _err = run_cli(self.root, "--app-type", "banking", "--fix-safe")
+        self.assertIn("debuggable", out)
+        self.scan("--update-baseline")
+        code, out, _err = run_cli(self.root, "--app-type", "banking", "--fix-safe", "--baseline", self.base)
+        self.assertNotIn("debuggable", out)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_printed_apply_command_works_from_another_folder(self):
+        import shlex
+        import subprocess
+        manifest = os.path.join(self.root, "app/src/main/AndroidManifest.xml")
+        _write(manifest, '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                         '  <application android:debuggable="true"/>\n</manifest>\n')
+        for repo in (self.tmp.name, self.root):                        # the scanned folder may be below the git root
+            with self.subTest(repo=os.path.basename(repo)):
+                subprocess.run(["git", "init", "-q", repo], check=True)
+                patch = os.path.join(self.tmp.name, "a.patch")
+                _code, _out, err = run_cli(self.root, "--app-type", "banking", "--fix-safe", "--write-patch", patch)
+                subprocess.run(shlex.split(err.split("Apply it with: ")[1].splitlines()[0]), check=True, cwd=os.sep)
+                self.assertNotIn("debuggable", _read(manifest))
+                _write(manifest, _read(manifest).replace("<application", '<application android:debuggable="true"'))
+
+    def test_the_file_name_picks_the_format(self):
+        for name, key in (("r.sarif", "runs"), ("r.json", "findings")):
+            with self.subTest(name=name):
+                out = os.path.join(self.tmp.name, name)
+                run_cli(self.root, "--app-type", "banking", "--output", out)
+                self.assertIn(key, json.loads(_read(out)))
 
 if __name__ == "__main__":
     unittest.main()

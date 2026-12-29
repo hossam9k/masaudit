@@ -17,9 +17,10 @@ from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tu
 
 from masaudit import carddata
 from masaudit.detect import scope_of
-from masaudit.detectors.android_storage import _is_prefs_editor
 from masaudit.detectors.cross_code import APPLE, DART, JVM, _enclosing_function, _files_with, _hit_at, _js_sources, _line_span, _test_file
-from masaudit.detectors.cross_storage import _FILE_PROTECTED, _NOT_A_FILE_WRITE, _current_core_data_models, _file_writes, _js_file_writes
+from masaudit.detectors.storage_code import (
+    _FILE_PROTECTED, _NOT_A_FILE_WRITE, _current_core_data_models, _file_writes, _is_prefs_editor, _js_file_writes,
+)
 from masaudit.context import Context, Hit, detector
 from masaudit.model import Rule
 from masaudit.textscan import bracket_match

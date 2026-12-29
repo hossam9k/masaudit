@@ -44,6 +44,12 @@ CASES = [  # (rule, files, Android project, time before the fix)
      "0.9 s; 4.3 s on a CI runner"),
     ("AND-020", {"app/src/main/java/A.java": "class A{long getId(){" * (N // 40)
                     + 'db.rawQuery("SELECT * FROM t WHERE a=" + getKey(), null);' * 200}, True, "new"),
+    ("AND-020", {K: 'fun f() { db.rawQuery("SELECT ' + "${a" * (N // 3) + '", null) }\n'}, True, "new"),
+    ("AND-020", {K: 'fun f() { db.rawQuery("SELECT * FROM t WHERE a=\'${a.joinToString("\n' * (N // 60)}, True, "new"),
+    ("AND-020", {K: 'fun f(ids: List<UUID>) { db.rawQuery("SELECT * FROM ' + "a, " * (N // 3) + "'${ids.joinToString()}'"
+                    + '\", null) }\n'}, True, "new"),
+    ("AND-020", {K: 'fun f() { db.rawQuery("SELECT 1 ' + "".join(f"${{a{i}}}" for i in range(N // 10)) + '", null) }\n'},
+     True, "new"),
     ("AND-020", {K: "class A(" * (N // 40) + "{\n" + 'db.rawQuery("SELECT * FROM t WHERE a=" + getId(), null)\n' * 200},
      True, "new"),
     ("AND-074", {K: "val b = KeyGenParameterSpec.Builder(a, 1).setUserAuthenticationRequired(true)"
@@ -123,6 +129,19 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-010", {K: "fun f() {\nif (" + rep("!(") + "BuildConfig.DEBUG)\nLog.d(t, password)\n}\n"}, True, "new"),
     ("XPL-010", {K: "fun f() {\nif (a) b\n" + rep("else if (!BuildConfig.DEBUG) a\n") + "Log.d(t, password)\n}\n"}, True, "new"),
     ("XPL-003", {K: rep('val PASSWORD = "a')}, True, "new"),
+    ("IOS-009", {"App/A.swift": "func f() {\n" + rep("[kSecClass: a, kSecAttrAccessible: kSecAttrAccessibleWhenUnlocked]\n") + "}\n"}, False, "new"),
+    ("IOS-009", {"App/A.swift": "".join(f"func f{i}() {{ [kSecClass: a, kSecAttrAccessible: kSecAttrAccessibleWhenUnlocked] }}\n" for i in range(N // 90))},
+     False, "new"),
+    ("IOS-009", {"App/A.swift": rep("[") + "kSecAttrAccessibleWhenUnlocked\n" * 2000}, False, "new"),
+    ("IOS-012", {"App/A.swift": "let p = [.biometryCurrentSet]\n" + "".join(
+        f"c{i}.evaluatePolicy(.a, localizedReason: r)\nf(c{i} )\n" for i in range(N // 60)),
+        "App/B.swift": ".authenticationContext(c)"}, False, "new"),
+    ("XPL-009", {K: "".join(f'private const val A{i} = "http://a{i}.com/x"\n' for i in range(N // 45))}, True, "new"),
+    ("AND-025", {K: "import androidx.biometric.BiometricPrompt\n" + rep("p.authenticate(i, c) ?: p.authenticate(i)\n")},
+     True, "new"),
+    ("CI-003", {".github/workflows/a.yml": "on: pull_request_target\njobs:\n  a:\n    steps:\n" + rep(
+        "      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.head_ref }}\n          path: pr\n"
+        "      - run: npm ci\n")}, False, "new"),
     # AI coding-agent files: commands that nearly run a download, quotes that never close, and nested settings.
     ("CI-015", {".claude/skills/a/a.sh": rep("curl a ")}, True, "new"),
     ("CI-015", {".claude/skills/a/a.sh": rep("curl " + "x" * 250 + " | sudo -a -a -a -a ")}, True, "new"),
@@ -147,6 +166,42 @@ CASES = [  # (rule, files, Android project, time before the fix)
      True, "new"),
     ("CI-017", {".mcp.json": '{"mcpServers":{' + ",".join(f'"a{i}":{{"url":"http://a.b"}}' for i in range(N // 30)) + "}}"},
      True, "new"),
+    # Certificate checks turned off by a library, or by a catch that carries on (0.13.0).
+    ("IOS-004", {"App/A.swift": "import Alamofire\n" + rep('let a = ["b": DisabledTrustEvaluator()]\n')}, False, "new"),
+    ("IOS-004", {"App/A.swift": rep("sec_protocol_options_set_verify_block(o, { a, b, c in c(true)")}, False, "new"),
+    ("IOS-004", {"App/A.swift": rep("func f() { x.certificateVerification = .none }\n")}, False, "new"),
+    ("IOS-004", {"App/A.swift": "func f(didReceive c: URLAuthenticationChallenge) {\n" + rep("SecTrustEvaluateWithError(t, &e)\n")
+                 + "URLCredential(trust: t); x(.useCredential)\n}\n"}, False, "new"),
+    ("AND-005", {K: rep("fun checkServerTrusted(a: B) { try { ")}, True, "new"),
+    ("AND-005", {K: "fun checkServerTrusted(a: B) { " + rep("Log.d(a, b); ") + "x() }\n"}, True, "new"),
+    ("AND-005", {K: rep("fun checkServerTrusted(a: B) { Log.d(")}, True, "new"),
+    ("AND-005", {K: rep("HostnameVerifier { a, b -> Log.d(")}, True, "new"),
+    ("AND-004", {K: rep("fun onReceivedSslError(a: B) ")}, True, "new"),
+    ("FLT-001", {"pubspec.yaml": "name: a\n", "lib/a.dart": rep("onBadCertificate: (c) { print(a); ")}, False, "new"),
+    ("FLT-001", {"pubspec.yaml": "name: a\n", "lib/a.dart": rep("onBadCertificate: (c) => true, ")}, False, "new"),
+    # Secrets in bundled files, and keys that reach a cipher through a name.
+    ("XPL-001", {"app/src/main/assets/a.json": rep('"eyJhbGciOiJIUzI1NiJ9.eyJhbGciOiJIUzI1NiJ9.')}, True, "new"),
+    ("XPL-001", {"app/src/main/assets/a.json": "eyJ" + "a" * N}, True, "new"),
+    ("XPL-001", {K: rep('val a = "postgres://a:')}, True, "new"),
+    ("XPL-001", {K: rep("SG.aaaaaaaaaaaaaaaaaaaa")}, True, "new"),
+    ("XPL-001", {"App/Info.plist": "<plist>" + rep("$(A)") + "</plist>",
+                 "App/a.xcconfig": "".join(f"K{i} = 1\n" for i in range(20_000))}, False, "new"),
+    ("XPL-001", {"pubspec.yaml": rep("    - a/")}, False, "new"),
+    ("XPL-003", {"app/build.gradle": rep('buildConfigField "String", "A_SECRET", "')}, True, "new"),
+    ("XPL-011", {K: rep("SecretKeySpec(A.KEY.toByteArray(), ")}, True, "new"),
+    ("XPL-011", {K: "".join(f'val key{i} = "aaaaaaaa{i}"\nval b{i} = SecretKeySpec(key{i}, "AES")\n' for i in range(4000))}, True,
+     "new"),
+    ("XPL-011", {K: 'const val KEY = "q8Zt5vLp2XwRk9Nd"\n' + rep("fun f(a: B) = SecretKeySpec(KEY.toByteArray())\n")}, True, "new"),
+    ("XPL-011", {"App/A.m": rep("CCCrypt(a, b, c, (((((((((((")}, False, "new"),
+    ("XPL-011", {"lib/a.dart": rep("openDatabase(a, password")}, False, "new"),
+    ("XPL-055", {"build.gradle": rep("maven { url ")}, True, "new"),
+    ("XPL-055", {"build.gradle": rep("maven(\n")}, True, "new"),
+    ("XPL-055", {"build.gradle": rep('maven { url "http://a')}, True, "new"),
+    ("XPL-055", {"Package.swift": rep('.package(name: "a", ')}, False, "new"),
+    ("XPL-055", {"Podfile": rep("source ") + rep(":git => 'http://a.com'\n")}, False, "new"),
+    ("XPL-055", {"pubspec.yaml": rep(" ") + rep("  url: http://a.com\n") + rep(" # ")}, False, "new"),
+    ("XPL-056", {K: "// replay\nval replay = 1\n" + rep("maskAllText = false\n")}, True, "new"),
+    ("XPL-056", {K: "val replay = 1\n" + rep("autoMaskedViews = setOf<")}, True, "new"),
 ]
 
 

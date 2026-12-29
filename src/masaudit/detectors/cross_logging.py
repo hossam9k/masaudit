@@ -468,6 +468,8 @@ _DECLARES = re.compile(r"\b(?:fun|func|void|function)\s+(?:[\w<>]+\.)*$")
 # a website's or a wallet's address.
 _ABOUT_DATA = re.compile(r"\b(?:[A-Z][a-z]\w*|(?:is|has|should|can|did)[A-Z]\w*|\w+(?:Exceptions?|Errors?|Count|Type|Status|"
                          r"Repository|ViewModel)|(?:\w*(?:[sS]ite|[wW]eb|[sS]erver|[wW]allet|[cC]ontract|[mM]ac|[iI]p|[hH]ost))Address\w*)\b")
+_PLACE_VALUE = re.compile(r"\s*,?\s*(?:value\s*=\s*)?(?:\w+\s*\.\s*)?\w*"
+                          r"(?:[sS]ite|[wW]eb|[sS]erver|[wW]allet|[cC]ontract|[mM]ac|[iI]p|[hH]ost)Address")
 _CALLEE = re.compile(r"\b([a-z]\w*)(?=\s*\()")
 
 
@@ -492,7 +494,9 @@ def _event_pii(code: str, blank: str, open_paren: int, path: str) -> List[str]:
     if len(args) < 2 and not after:
         return []                             # an event name alone carries no user data
     region_code, region_blank = code[open_paren:end], blank[open_paren:end]
-    keys = [k1 or k2 for k1, k2 in _EVENT_KEY.findall(region_code)]
+    # `"entered_address" to siteAddress`: the value says whose address it is.
+    keys = [m.group(1) or m.group(2) for m in _EVENT_KEY.finditer(region_code)
+            if not _PLACE_VALUE.match(region_code, m.end())]
     var = re.fullmatch(r"\s*([A-Za-z_]\w*)\s*", blank[args[-1][0]:args[-1][1]]) if len(args) >= 2 else None
     if var:
         start = max(_enclosing_function(blank, open_paren, path)[0], open_paren - 4000)

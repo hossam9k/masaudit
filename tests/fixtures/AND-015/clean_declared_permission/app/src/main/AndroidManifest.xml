@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.acme.bank">
+    <permission android:name="${applicationId}.permission.SYNC" android:protectionLevel="signature" />
+    <application>
+        <service android:name=".SyncService" android:exported="true" android:permission="com.acme.bank.permission.SYNC" />
+        <service android:name=".PushService" android:exported="true" android:permission="${applicationId}.permission.SYNC" />
+        <service android:name=".LibService" android:exported="true" android:permission="com.other.lib.permission.PUSH" />
+    </application>
+</manifest>
