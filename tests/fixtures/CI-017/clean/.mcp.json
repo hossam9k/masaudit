@@ -1,0 +1,44 @@
+{
+  "mcpServers": {
+    "tickets": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp"
+    },
+    "local": {
+      "type": "http",
+      "url": "http://localhost:8080/mcp"
+    },
+    "loop": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp"
+    },
+    "six": {
+      "type": "http",
+      "url": "http://[::1]:3000/mcp"
+    },
+    "docker": {
+      "type": "http",
+      "url": "http://host.docker.internal:9000/mcp"
+    },
+    "compose": {
+      "type": "http",
+      "url": "http://mcp:8080/mcp"
+    },
+    "env": {
+      "type": "http",
+      "url": "http://${MCP_HOST}/mcp"
+    },
+    "bridge": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.1.29",
+        "https://tools.example.com/sse"
+      ]
+    },
+    "bad": {
+      "type": "http",
+      "url": "http://[oops"
+    }
+  }
+}

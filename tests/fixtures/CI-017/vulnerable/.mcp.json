@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "tickets": {
+      "type": "http",
+      "url": "http://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${TICKETS_TOKEN}"
+      }
+    },
+    "bridge": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.1.29",
+        "http://tools.example.com/sse",
+        "--allow-http"
+      ]
+    },
+    "live": {
+      "type": "ws",
+      "url": "ws://live.example.com/mcp"
+    }
+  }
+}

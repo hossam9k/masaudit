@@ -140,7 +140,7 @@ other [Agent Skills](https://agentskills.io) tools can use the same skill:
 
 ## What it checks
 
-216 rules: 70 Android, 47 iOS, 20 React Native, 51 cross-platform code, 8 Flutter, 14 CI and supply
+219 rules: 70 Android, 47 iOS, 20 React Native, 51 cross-platform code, 8 Flutter, 17 CI and supply
 chain, 6 Kotlin Multiplatform. They cover 52 of the 78 weaknesses in OWASP's MASWE catalog and
 cite 140 OWASP MASTG tests.
 
@@ -153,7 +153,7 @@ cite 140 OWASP MASTG tests.
 | **Sign-in** | Fingerprint or face checks that can be bypassed |
 | **Privacy** | Sensitive permissions, tracking without consent, missing privacy manifests |
 | **Build and CI** | Debuggable releases, committed signing keys, unsafe GitHub Actions workflows |
-| **AI coding agents** | Unpinned MCP servers, hidden instructions in `AGENTS.md`, settings that allow any command |
+| **AI coding agents** | Skills and hooks that download and run code, MCP servers that are unpinned or use plain HTTP, hidden instructions in `AGENTS.md`, settings that allow any command |
 | **React Native and Expo** | Tokens in AsyncStorage, secrets in the app bundle, unsigned over-the-air updates |
 | **Tampering** | Root, debugger, and hooking detection, for the app types that need it |
 
@@ -187,6 +187,9 @@ independent human experts, and every verdict is published so you can check it:
 - **It doesn't scan web or Windows tills.** For point of sale, it reads the Android, iOS, React Native,
   Kotlin Multiplatform, or Flutter app. It doesn't check the payment terminal itself, or whether a shop
   meets PCI DSS.
+- **It can't tell you that a skill or MCP server is trustworthy.** It reads the ones set up in your
+  project for known risky patterns. It doesn't read an MCP server's own code, or skills installed only on
+  your computer.
 - **It skips build output, dependencies, and tool folders without listing them.** Your own code in a
   package named `build` or `generated` is scanned: see
   [what masaudit reads](https://github.com/hossam9k/masaudit/blob/main/docs/how-it-works.md#what-masaudit-reads-and-what-it-doesnt). The report does list

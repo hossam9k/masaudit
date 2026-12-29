@@ -1915,12 +1915,23 @@
   "AND-027": 1,
   "CI-008": 2
  },
+ "CI-009/agents": {
+  "CI-008": 1,
+  "CI-009": 3
+ },
+ "CI-009/agents_clean": {
+  "CI-008": 1
+ },
  "CI-009/clean": {
   "CI-008": 1
  },
  "CI-009/vulnerable": {
   "CI-008": 1,
   "CI-009": 7
+ },
+ "CI-010/agents": {
+  "CI-008": 1,
+  "CI-010": 2
  },
  "CI-010/clean": {
   "CI-008": 1
@@ -1939,11 +1950,22 @@
  "CI-012/clean": {
   "CI-008": 1
  },
+ "CI-012/skills": {
+  "CI-008": 1,
+  "CI-012": 5
+ },
  "CI-012/vulnerable": {
   "CI-008": 1,
   "CI-012": 3
  },
  "CI-013/clean": {
+  "CI-008": 1
+ },
+ "CI-013/skills": {
+  "CI-008": 1,
+  "CI-013": 6
+ },
+ "CI-013/skills_clean": {
   "CI-008": 1
  },
  "CI-013/vulnerable": {
@@ -1953,9 +1975,37 @@
  "CI-014/clean": {
   "CI-008": 1
  },
+ "CI-014/other_tools": {
+  "CI-008": 1,
+  "CI-014": 12
+ },
+ "CI-014/other_tools_clean": {
+  "CI-008": 1
+ },
  "CI-014/vulnerable": {
   "CI-008": 1,
   "CI-014": 3
+ },
+ "CI-015/clean": {
+  "CI-008": 1
+ },
+ "CI-015/vulnerable": {
+  "CI-008": 1,
+  "CI-015": 9
+ },
+ "CI-016/clean": {
+  "CI-008": 1
+ },
+ "CI-016/vulnerable": {
+  "CI-008": 1,
+  "CI-016": 3
+ },
+ "CI-017/clean": {
+  "CI-008": 1
+ },
+ "CI-017/vulnerable": {
+  "CI-008": 1,
+  "CI-017": 5
  },
  "FLT-001/clean": {},
  "FLT-001/nearmiss_pinned_callback": {},

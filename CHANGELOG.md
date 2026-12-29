@@ -3,6 +3,28 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
+## Unreleased
+
+**Reads AI agent skills, and more of what an agent runs by itself.** 219 rules: three new ones, and six that read more
+files. A project with committed agent files can get new findings; no other finding changes.
+
+- **Skills that download and run code (new, CI-015):** a script in a skill that feeds a download to a shell, `eval`, or
+  `exec`, and a command Claude Code runs as soon as the skill is used (`` !`command` ``).
+- **Instructions that say to do it (new, CI-016):** a `curl … | sh` in a skill or in `AGENTS.md`. It goes under
+  *Check by hand*, because many are ordinary install steps.
+- **Plain HTTP (new, CI-017):** an MCP server or hook reached over `http://` or `ws://` on another machine.
+- **More skill folders:** `.agents`, `.github`, `.gemini`, and `.cursor` as well as `.claude`, and the rule, command, and
+  agent folders beside them. Hidden text and hidden orders (CI-011, CI-012) are now found there too.
+- **Codex's MCP servers:** `.codex/config.toml`, and servers listed in a Claude Code subagent, are checked for unpinned
+  packages and secrets (CI-009, CI-010).
+- **Permission to run anything (CI-013):** `Bash` or `Bash(*)` in a skill's or command's `allowed-tools`, a subagent with
+  `bypassPermissions`, a trusted MCP server in Gemini CLI, and `*:*` in Cursor.
+- **Hooks (CI-014):** Codex, Copilot, Gemini CLI, and Cursor hooks, hook scripts, and other settings that run a command,
+  such as `statusLine`, `apiKeyHelper`, and an MCP server's own start command.
+- **Fewer false alarms (CI-014):** a hook that only reads a download, such as `curl … | python3 -m json.tool`, is no
+  longer reported.
+- **Not found:** a script that saves a download to a file and runs it in a later step, or that hides the command.
+
 ## 0.11.0 — 2026-12-29
 
 **Reads more loggers on every platform, and knows a logger that writes only in debug builds.** Rules 2.7.0, 216 rules:

@@ -1,0 +1,12 @@
+model = "x"
+
+[mcp_servers.context7]
+command = "npx"
+args = [
+  "-y",  # yes
+  "@upstash/context7-mcp",
+]
+
+[mcp_servers."with space"]
+command = 'uvx'
+args = ['some-server']

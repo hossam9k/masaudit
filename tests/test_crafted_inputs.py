@@ -109,6 +109,30 @@ CASES = [  # (rule, files, Android project, time before the fix)
     ("XPL-031", {"App/Model.xcdatamodeld/Model.xcdatamodel/contents":
                  '<entity name="User"><attribute ' + rep('name="a" ') + "</entity>",
                  "App/A.swift": "let u = User(context: c)\n"}, False, "2.5 s"),
+    # AI coding-agent files: commands that nearly run a download, quotes that never close, and nested settings.
+    ("CI-015", {".claude/skills/a/a.sh": rep("curl a ")}, True, "new"),
+    ("CI-015", {".claude/skills/a/a.sh": rep("curl " + "x" * 250 + " | sudo -a -a -a -a ")}, True, "new"),
+    ("CI-015", {".claude/skills/a/a.sh": rep("curl | A=a A=a A=a A=a A=a ")}, True, "new"),
+    ("CI-015", {".claude/skills/a/a.sh": rep('curl a | sh "')}, True, "new"),
+    ("CI-015", {".claude/skills/a/a.sh": rep("curl a \\\n")}, True, "new"),
+    ("CI-015", {".claude/skills/a/a.py": rep("eval(") + "\n" + rep("exec(fetch ")}, True, "new"),
+    ("CI-015", {".claude/skills/a/a.sh": " " * N + "curl a | sh"}, True, "new"),
+    ("CI-016", {".claude/skills/a/SKILL.md": rep("`curl a | sh` ")}, True, "new"),
+    ("CI-016", {".claude/skills/a/SKILL.md": rep("curl a | sh\n") + "```"}, True, "new"),
+    ("CI-016", {".claude/skills/a/SKILL.md": "```\n" + rep("curl a | sh\n")}, True, "new"),
+    ("CI-016", {".claude/skills/a/SKILL.md": rep("`") + "\n" + rep("``` ") + "\n" + rep("`a``b")}, True, "new"),
+    ("CI-013", {".claude/skills/a/SKILL.md": "---\nallowed-tools: " + rep("Bash(") + "\n---\n"}, True, "new"),
+    ("CI-013", {".claude/skills/a/SKILL.md": rep("---\n")}, True, "new"),
+    ("CI-014", {".codex/config.toml": "[mcp_servers.a]\n" + rep("a = [\n")}, True, "new"),
+    ("CI-014", {".codex/config.toml": "[mcp_servers.a]\na = [" + rep('"\\"')}, True, "new"),
+    ("CI-010", {".codex/config.toml": rep("[mcp_servers.a.env]\nTOKEN = 'a1b2c3d4e5f6a7'\n")}, True, "new"),
+    ("CI-009", {".codex/config.toml": "".join(f"[mcp_servers.a{i}]\ncommand = 'npx b'\n" for i in range(N // 40))},
+     True, "new"),
+    ("CI-014", {".claude/settings.json": '{"hooks":' + "[" * 900 + "]" * 900 + "}"}, True, "new"),
+    ("CI-014", {".claude/settings.json": '{"hooks":{"a":[' + ",".join(['{"command":"curl a | sh"}'] * (N // 30)) + "]}}"},
+     True, "new"),
+    ("CI-017", {".mcp.json": '{"mcpServers":{' + ",".join(f'"a{i}":{{"url":"http://a.b"}}' for i in range(N // 30)) + "}}"},
+     True, "new"),
 ]
 
 

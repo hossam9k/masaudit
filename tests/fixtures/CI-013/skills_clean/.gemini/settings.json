@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "db": {
+      "command": "./db-mcp",
+      "trust": false
+    }
+  }
+}

@@ -1,0 +1,3 @@
+[mcp_servers.docs]
+url = "http://docs.example.com/mcp"  # internal
+bearer_token_env_var = "DOCS_TOKEN"

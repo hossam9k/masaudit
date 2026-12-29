@@ -128,6 +128,13 @@ def check(data: bytes) -> None:
     reactnative.DevGuard(js_code, js_blank)
     rn_storage._load_json(text)
     # AI-agent configs (MCP servers, settings, instruction files) and hidden Unicode.
+    list(agents.codex_tables(text))
+    agents.front_matter("---\n" + text)
+    agents.is_cleartext(text)
+    list(agents.downloads_and_runs(text))
+    list(agents.downloads_and_runs(text, shell=False))
+    list(agents.markdown_commands(text))
+    agents._tools(text)
     config = agents.load_jsonc(text)
     if isinstance(config, dict):
         for _name, server in agents._servers(config):
@@ -135,6 +142,7 @@ def check(data: bytes) -> None:
             agents.unpinned_package(command, agents._strings(server.get("args")))
             list(agents._secret_values(server))
         list(agents._hook_commands(config.get("hooks")))
+        list(agents._http_hook_urls(config.get("hooks")))
     words = text.split()[:40]
     if words:
         agents.unpinned_package(words[0], words[1:])

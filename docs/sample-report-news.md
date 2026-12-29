@@ -855,7 +855,10 @@ These checks ran and found nothing to fix.
 - Agent instruction file holds text a reviewer can't see (`CI-011`)
 - Agent instruction file has a hidden comment that gives orders (`CI-012`)
 - Committed agent settings let it run commands without asking (`CI-013`)
-- Committed agent hook downloads and runs code (`CI-014`)
+- Committed agent hook or setting downloads and runs code (`CI-014`)
+- Agent skill downloads and runs code (`CI-015`)
+- Agent instructions include a command that downloads and runs code (`CI-016`)
+- MCP server or agent hook is reached over plain HTTP (`CI-017`)
 
 ## Residual risk
 

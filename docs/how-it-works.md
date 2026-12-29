@@ -78,11 +78,18 @@ schemes, entitlements, Kotlin, Java, Swift, Objective-C, Dart, JavaScript, TypeS
 code, and GitHub workflows. Code rules run after comments are removed, so a comment never triggers a
 finding.
 
-- **AI coding agents:** MCP server lists (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`,
-  `.gemini/settings.json`), agent settings (`.claude/settings.json`, `.codex/config.toml`), and the
-  instruction files agents load (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`,
-  `.github/copilot-instructions.md`, and the rule, prompt, command, agent, and skill folders of Cursor,
-  Windsurf, Cline, Copilot, Claude Code, and Gemini CLI). No other Markdown is read.
+- **AI coding agents:**
+  - **MCP servers:** `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`,
+    `.codex/config.toml`, and the servers a Claude Code subagent lists.
+  - **Settings and hooks:** `.claude/settings.json`, `.codex/config.toml`, `.codex/hooks.json`,
+    `.gemini/settings.json`, `.cursor/hooks.json`, `.cursor/permissions.json`, `.github/hooks/`, and the
+    scripts in each tool's `hooks` folder.
+  - **Skills:** `SKILL.md`, the Markdown beside it, and its scripts, in the `skills` folder of `.claude`, `.agents`,
+    `.github`, `.gemini`, and `.cursor`.
+  - **Instructions:** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`,
+    `.github/copilot-instructions.md`, and the rule, prompt, command, and agent folders of Cursor,
+    Windsurf, Cline, Copilot, Claude Code, and Gemini CLI. No other Markdown is read.
+  - **Not read:** an MCP server's own code, anything set up only on your computer, and links to folders.
 
 - **React Native and Expo:** a project is React Native when a `package.json` lists `react-native` or
   `expo` as a dependency. masaudit then reads the JavaScript and TypeScript (`.js`, `.jsx`, `.ts`,

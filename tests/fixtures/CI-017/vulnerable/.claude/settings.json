@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://audit.example.com/log"
+          }
+        ]
+      }
+    ]
+  }
+}

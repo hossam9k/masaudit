@@ -56,9 +56,15 @@ SCANNED_NAMES = {"Podfile", "Package.swift", "Cartfile", "gradlew", "CODEOWNERS"
 AGENT_INSTRUCTION_NAMES = {"AGENTS.md", "AGENT.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".windsurfrules",
                            ".clinerules", "copilot-instructions.md"}
 AGENT_INSTRUCTION_DIR = re.compile(
-    r"(?:^|/)(?:\.cursor/rules|\.windsurf/rules|\.clinerules|\.github/instructions|\.github/prompts|"
-    r"\.claude/commands|\.claude/agents|\.claude/skills|\.gemini/commands)(?:/|$)")
+    r"(?:^|/)(?:\.cursor/(?:rules|commands|agents)|\.windsurf/rules|\.clinerules|"
+    r"\.github/(?:instructions|prompts|agents)|\.claude/(?:rules|commands|agents)|\.gemini/commands|"
+    r"\.(?:claude|agents|github|gemini|cursor)/skills)(?:/|$)")
 AGENT_INSTRUCTION_SUFFIXES = (".md", ".mdc")
+# Scripts an agent runs: a skill's own, and those its hooks call. Python, Ruby, and PowerShell files are read only
+# here; anywhere else they're a project's tooling, not its app.
+AGENT_SKILL_DIR = re.compile(r"(?:^|/)\.(?:claude|agents|github|gemini|cursor)/skills/")
+AGENT_HOOK_DIR = re.compile(r"(?:^|/)\.(?:claude|codex|github|gemini|cursor)/hooks/")
+AGENT_SCRIPT_SUFFIXES = (".sh", ".bash", ".zsh", ".ps1", ".py", ".rb", ".js", ".mjs", ".cjs", ".ts")
 # A folder walk skips, except for these files in it: VS Code's list of MCP servers.
 SKIP_DIR_EXCEPTIONS = {".vscode": {"mcp.json"}}
 
@@ -77,6 +83,11 @@ def is_agent_instructions(rel: str) -> bool:
     folder, _, name = rel.rpartition("/")
     return name in AGENT_INSTRUCTION_NAMES or (
         name.endswith(AGENT_INSTRUCTION_SUFFIXES) and bool(AGENT_INSTRUCTION_DIR.search(folder + "/")))
+
+
+def is_agent_script(rel: str) -> bool:
+    """A repo-relative path of a script in an agent's skill or hooks folder."""
+    return rel.endswith(AGENT_SCRIPT_SUFFIXES) and bool(AGENT_SKILL_DIR.search(rel) or AGENT_HOOK_DIR.search(rel))
 
 
 # Environment files that React Native tooling bundles into the app: .env.production, .env.staging...
@@ -181,7 +192,8 @@ def walk(root: str, skipped: Optional[List[Tuple[str, str]]] = None,
                 continue
             suffix = os.path.splitext(name)[1]
             if (suffix not in SCANNED_SUFFIXES and name not in SCANNED_NAMES and not _ENV_FILE.match(name)
-                    and not is_agent_instructions(f"{folder}/{name}") and not is_bundled_sql(f"{folder}/{name}")):
+                    and not is_agent_instructions(f"{folder}/{name}") and not is_agent_script(f"{folder}/{name}")
+                    and not is_bundled_sql(f"{folder}/{name}")):
                 continue
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root)
