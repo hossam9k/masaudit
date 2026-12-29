@@ -3,7 +3,9 @@
 All notable changes, newest first. Versions follow [SemVer](https://semver.org/); the rules have
 their own version (`rules_version`), shown in every report.
 
-## Unreleased
+## 0.14.1 — 2026-12-29
+
+**Two fixes to the reports.** The rules are the same as in 0.14.0 (2.10.0), so the findings and ratings don't change.
 
 - `--format text` wraps its lines to the terminal's width, as the default summary does. In a pipe or a file, lines stay
   whole.
